@@ -31,14 +31,16 @@ public final class ConnectModel {
     public var isInsecure: Bool { server?.url.scheme == "http" }
 
     public var canCheckServer: Bool { !isWorking && !address.trimmingCharacters(in: .whitespaces).isEmpty }
-    public var canSignIn: Bool { !isWorking && server != nil && !username.isEmpty && !password.isEmpty }
+    public var canSignIn: Bool {
+        !isWorking && server?.status.allowsPasswordLogin == true && !username.isEmpty && !password.isEmpty
+    }
 
     public func checkServer() async {
         guard canCheckServer else { return }
         await run {
             let url = try AuthService.serverURL(from: address)
             let status = try await app.auth.status(of: url)
-            guard status.allowsPasswordLogin else { throw CabsError.passwordLoginDisabled }
+            guard status.allowsPasswordLogin || status.allowsSSO else { throw CabsError.passwordLoginDisabled }
             server = FoundServer(url: url, status: status)
         }
     }
@@ -52,12 +54,25 @@ public final class ConnectModel {
         }
     }
 
+    /// `authenticate` shows the provider's page in a browser sheet and returns the URL the
+    /// server sent the browser to (`cabs://oauth?…`); it throws CancellationError if dismissed.
+    public func signInWithSSO(authenticate: (URL) async throws -> URL) async {
+        guard let server, server.status.allowsSSO, !isWorking else { return }
+        await run {
+            let sso = SSOSignIn(server: server.url)
+            let callback = try await authenticate(try await sso.providerURL())
+            try app.didSignIn(try await sso.credentials(from: callback))
+        }
+    }
+
     private func run(_ work: () async throws -> Void) async {
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
         do {
             try await work()
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

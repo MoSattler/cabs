@@ -61,8 +61,8 @@ import Testing
         #expect(store.load()?.refreshToken == "r")
     }
 
-    @Test func connectExplainsSSOOnlyServer() async {
-        let server = StubServer { _ in (200, StubServer.status(authMethods: ["openid"])) }
+    @Test func connectExplainsServerWithoutSignInMethods() async {
+        let server = StubServer { _ in (200, StubServer.status(authMethods: [])) }
         let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), transport: server.transport))
 
         connect.address = "abs.test"

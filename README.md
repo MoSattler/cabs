@@ -32,6 +32,14 @@ ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
 ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password scripts/test.sh --filter LiveServer
 ```
 
+`SSO=1` also starts a stand-in OpenID Connect provider and turns on SSO, so the SSO test runs too:
+
+```bash
+SSO=1 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
+```
+
 ```bash
 scripts/dev-server.sh stop
 ```
+
+SSO on a real server: an admin adds `cabs://oauth` under Settings › Authentication › Allowed Mobile Redirect URIs.

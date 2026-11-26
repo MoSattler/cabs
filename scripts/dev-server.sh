@@ -2,26 +2,39 @@
 # Throwaway Audiobookshelf server in Docker for development and the live tests.
 #
 #   scripts/dev-server.sh start   # http://localhost:13378, user root / cabs-dev-password
-#   scripts/dev-server.sh stop    # removes the container and its data
+#   scripts/dev-server.sh stop    # removes the containers and their data
 #
 # ACCESS_TOKEN_EXPIRY (seconds) shortens access tokens to exercise refresh.
+# SSO=1 also starts a stand-in OpenID Connect provider (http://localhost:8080) that signs
+# anyone in as "ssoreader" without a form, and turns on SSO with cabs://oauth allowed.
 set -euo pipefail
 
 name=cabs-dev-abs
+sso_name=cabs-dev-oidc
+network=cabs-dev
 port="${ABS_PORT:-13378}"
+sso_port="${OIDC_PORT:-8080}"
 image=ghcr.io/advplyr/audiobookshelf:2.38.0
+sso_image=ghcr.io/navikt/mock-oauth2-server:7.0.2
 username=root
 password=cabs-dev-password
 url="http://localhost:$port"
 
 case "${1:-start}" in
 stop)
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$sso_name" >/dev/null 2>&1 || true
   echo "Stopped $name"
   ;;
 start)
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --rm --name "$name" -p "127.0.0.1:$port:80" \
+  docker rm -f "$name" "$sso_name" >/dev/null 2>&1 || true
+  docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
+  if [[ -n "${SSO:-}" ]]; then
+    # The browser reaches the provider at localhost; Audiobookshelf reaches it as "oidc" on the network.
+    docker run -d --rm --name "$sso_name" --network "$network" --network-alias oidc -p "127.0.0.1:$sso_port:8080" \
+      -e JSON_CONFIG='{"interactiveLogin":false,"tokenCallbacks":[{"issuerId":"default","tokenExpiry":3600,"requestMappings":[{"requestParam":"grant_type","match":"*","claims":{"sub":"sso-reader","preferred_username":"ssoreader","email":"ssoreader@example.com","email_verified":true,"name":"SSO Reader","aud":"cabs-dev"}}]}]}' \
+      "$sso_image" >/dev/null
+  fi
+  docker run -d --rm --name "$name" --network "$network" -p "127.0.0.1:$port:80" \
     -e ACCESS_TOKEN_EXPIRY="${ACCESS_TOKEN_EXPIRY:-3600}" -e RATE_LIMIT_AUTH_MAX=0 "$image" >/dev/null
   docker exec "$name" mkdir -p /audiobooks /podcasts
 
@@ -66,6 +79,24 @@ start)
   read -r oldest middle _ <<<"$episodes"
   api PATCH "/api/me/progress/$field_notes/$oldest" '{"currentTime":40,"duration":40,"progress":1,"isFinished":true}' >/dev/null
   api PATCH "/api/me/progress/$field_notes/$middle" '{"currentTime":12,"duration":40,"progress":0.3,"isFinished":false}' >/dev/null
+
+  if [[ -n "${SSO:-}" ]]; then
+    api PATCH /api/auth-settings '{
+      "authActiveAuthMethods": ["local", "openid"],
+      "authOpenIDIssuerURL": "http://oidc:8080/default",
+      "authOpenIDAuthorizationURL": "http://localhost:'"$sso_port"'/default/authorize",
+      "authOpenIDTokenURL": "http://oidc:8080/default/token",
+      "authOpenIDUserInfoURL": "http://oidc:8080/default/userinfo",
+      "authOpenIDJwksURL": "http://oidc:8080/default/jwks",
+      "authOpenIDClientID": "cabs-dev",
+      "authOpenIDClientSecret": "cabs-dev-secret",
+      "authOpenIDButtonText": "Sign in with Test SSO",
+      "authOpenIDAutoRegister": true,
+      "authOpenIDSubfolderForRedirectURLs": "",
+      "authOpenIDMobileRedirectURIs": ["audiobookshelf://oauth", "cabs://oauth"]
+    }' >/dev/null
+    echo "SSO provider at http://localhost:$sso_port (signs in as ssoreader)"
+  fi
 
   echo "Audiobookshelf running at $url (user $username, password $password)"
   echo "Live tests: ABS_TEST_URL=$url ABS_TEST_USERNAME=$username ABS_TEST_PASSWORD=$password scripts/test.sh --filter LiveServer"

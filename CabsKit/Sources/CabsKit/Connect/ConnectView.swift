@@ -1,9 +1,12 @@
+import AuthenticationServices
 import SwiftUI
 
-/// "Connect to server" from the design: server address first, then username and password.
+/// "Connect to server" from the design: server address first, then username and password
+/// and/or single sign-on, whichever the server allows.
 struct ConnectView: View {
     @State private var model: ConnectModel
     @FocusState private var focus: Field?
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     private enum Field { case address, username, password }
 
@@ -17,7 +20,7 @@ struct ConnectView: View {
                 header
                 VStack(alignment: .leading, spacing: 16) {
                     serverField
-                    if model.server != nil {
+                    if model.server?.status.allowsPasswordLogin == true {
                         credentialFields
                     }
                     if let message = model.errorMessage {
@@ -26,6 +29,9 @@ struct ConnectView: View {
                             .foregroundStyle(Theme.accent)
                     }
                     actionButton
+                    if model.server?.status.allowsSSO == true {
+                        ssoButton
+                    }
                 }
             }
             .padding(.horizontal, 24)
@@ -124,7 +130,7 @@ struct ConnectView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!model.canCheckServer)
-        } else {
+        } else if model.server?.status.allowsPasswordLogin == true {
             Button {
                 Task { await model.signIn() }
             } label: {
@@ -132,6 +138,43 @@ struct ConnectView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!model.canSignIn)
+        }
+    }
+
+    @ViewBuilder
+    private var ssoButton: some View {
+        if let status = model.server?.status {
+            if status.allowsPasswordLogin {
+                HStack(spacing: 12) {
+                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                    Text("or").font(.system(size: 13)).foregroundStyle(Theme.tertiary)
+                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                }
+                .accessibilityHidden(true)
+            }
+            Button {
+                Task { await model.signInWithSSO(authenticate: authenticate) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock")
+                    Text(status.ssoButtonTitle)
+                }
+                .font(.system(size: 16, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(status.allowsPasswordLogin ? Theme.text : Theme.onAccent)
+                .background(status.allowsPasswordLogin ? Theme.raised : Theme.accent, in: .rect(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isWorking)
+        }
+    }
+
+    /// The provider's page in a browser sheet; dismissing it is a cancel, not an error.
+    private func authenticate(_ url: URL) async throws -> URL {
+        do {
+            return try await webAuthenticationSession.authenticate(using: url, callbackURLScheme: SSOSignIn.callbackScheme)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            throw CancellationError()
         }
     }
 

@@ -14,6 +14,7 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case network(String)
     case unexpectedResponse
     case unsupportedAudioFormat
+    case ssoRedirectNotAllowed
 
     public var errorDescription: String? {
         switch self {
@@ -26,7 +27,7 @@ public enum CabsError: Error, Equatable, LocalizedError {
         case .serverTooOld(let version):
             "Cabs needs Audiobookshelf \(AuthService.minimumServerVersion) or newer. This server runs \(version)."
         case .passwordLoginDisabled:
-            "This server only allows single sign-on, which Cabs doesn't support yet."
+            "This server doesn't allow signing in with a password or SSO."
         case .invalidCredentials:
             "Wrong username or password."
         case .tooManyAttempts:
@@ -39,6 +40,8 @@ public enum CabsError: Error, Equatable, LocalizedError {
             message
         case .unexpectedResponse:
             "The server sent a response Cabs doesn't understand."
+        case .ssoRedirectNotAllowed:
+            "The server doesn't allow Cabs to use SSO yet. An admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
         case .unsupportedAudioFormat:
             "This audio format needs the server to convert it while streaming, which Cabs doesn't support yet."
         }

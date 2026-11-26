@@ -23,8 +23,15 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
     public let serverVersion: String
     public let isInit: Bool
     public let authMethods: [String]
+    public let authFormData: AuthFormData?
+
+    public struct AuthFormData: Decodable, Sendable, Equatable {
+        public let authOpenIDButtonText: String?
+    }
 
     public var allowsPasswordLogin: Bool { authMethods.contains("local") }
+    public var allowsSSO: Bool { authMethods.contains("openid") }
+    public var ssoButtonTitle: String { authFormData?.authOpenIDButtonText.flatMap(\.nonEmpty) ?? "Sign in with SSO" }
 }
 
 public struct Library: Decodable, Sendable, Equatable, Identifiable {

@@ -1,0 +1,37 @@
+# Cabs
+
+An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around a Castro-style Inbox → Queue triage model. See [docs/PLAN.md](docs/PLAN.md) and the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Cabs.xcodeproj`, `Cabs/` | iOS app target (iOS 17+). Only the `@main` entry point lives here. |
+| `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
+| `Config/Info.plist` | Keys Xcode can't generate (App Transport Security). |
+| `design/` | Claude Design canvas source. |
+| `scripts/` | Test runner and a throwaway Audiobookshelf server. |
+
+## Run
+
+Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run the **Cabs** scheme.
+
+## Test
+
+```bash
+scripts/test.sh
+```
+
+Works with full Xcode or just the Command Line Tools. Live tests against a real server:
+
+```bash
+ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
+```
+
+```bash
+ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password scripts/test.sh --filter LiveServer
+```
+
+```bash
+scripts/dev-server.sh stop
+```

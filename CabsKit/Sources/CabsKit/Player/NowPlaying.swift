@@ -69,11 +69,19 @@ final class NowPlaying {
         guard let item else { return }
         Task {
             guard let data = try? await client.cover(of: item, width: 600), let image = UIImage(data: data) else { return }
-            artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            artwork = Self.artwork(image)
             if let player { update(from: player) }
         }
         #endif
     }
+
+    #if os(iOS)
+    /// Built outside the main actor: iOS asks for the image on a background queue, and a closure
+    /// made on the main actor would be isolated to it and trap when called there.
+    private nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+    #endif
 
     func clear() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

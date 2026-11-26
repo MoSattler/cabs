@@ -101,7 +101,8 @@ Rules that keep it simple:
 
 ## Risks to spike early (in M0/M2)
 
-- **Multi-file books:** gapless track hand-off and seeking across files with `AVQueuePlayer`; fall back to ABS HLS transcode if direct play is unreliable.
+- **Multi-file books:** handled in M2 with `AVQueuePlayer`, one item per file; crossing and seeking across files is covered by a live test. Gapless hand-off still needs a listen on a device.
+- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA) need the server's HLS transcode, which needs authenticated segment requests. M2 shows an error for these.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 

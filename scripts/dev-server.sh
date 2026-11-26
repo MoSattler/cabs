@@ -22,7 +22,7 @@ stop)
 start)
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --rm --name "$name" -p "127.0.0.1:$port:80" \
-    -e ACCESS_TOKEN_EXPIRY="${ACCESS_TOKEN_EXPIRY:-3600}" "$image" >/dev/null
+    -e ACCESS_TOKEN_EXPIRY="${ACCESS_TOKEN_EXPIRY:-3600}" -e RATE_LIMIT_AUTH_MAX=0 "$image" >/dev/null
   docker exec "$name" mkdir -p /audiobooks /podcasts
 
   for _ in $(seq 1 60); do

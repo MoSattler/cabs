@@ -13,6 +13,7 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case server(status: Int)
     case network(String)
     case unexpectedResponse
+    case unsupportedAudioFormat
 
     public var errorDescription: String? {
         switch self {
@@ -38,6 +39,8 @@ public enum CabsError: Error, Equatable, LocalizedError {
             message
         case .unexpectedResponse:
             "The server sent a response Cabs doesn't understand."
+        case .unsupportedAudioFormat:
+            "This audio format needs the server to convert it while streaming, which Cabs doesn't support yet."
         }
     }
 }

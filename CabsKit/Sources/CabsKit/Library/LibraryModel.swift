@@ -106,6 +106,18 @@ enum Format {
         return "\(total)s"
     }
 
+    /// "12:41", "1:02:05".
+    static func clock(_ seconds: Double) -> String {
+        let total = max(Int(seconds.rounded(.down)), 0)
+        let hours = total / 3600, minutes = total % 3600 / 60, secs = total % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%d:%02d", minutes, secs)
+    }
+
+    /// "1.0×", "1.5×".
+    static func rate(_ rate: Float) -> String {
+        String(format: "%.1f×", rate)
+    }
+
     static func percent(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))%"
     }

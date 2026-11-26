@@ -257,6 +257,7 @@ struct AccountSheet: View {
     let client: APIClient
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(Player.self) private var player
     @State private var isSigningOut = false
 
     var body: some View {
@@ -279,7 +280,10 @@ struct AccountSheet: View {
             .background(Theme.surface, in: .rect(cornerRadius: 14))
             Button(role: .destructive) {
                 isSigningOut = true
-                Task { await app.signOut() }
+                Task {
+                    await player.stop() // saves the position while the session is still valid
+                    await app.signOut()
+                }
             } label: {
                 Text("Sign out")
                     .font(.system(size: 16, weight: .semibold))

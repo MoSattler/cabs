@@ -1,0 +1,87 @@
+import Foundation
+import MediaPlayer
+
+/// Lock screen, Control Center and headphone controls for the Player.
+@MainActor
+final class NowPlaying {
+    private weak var player: Player?
+    #if os(iOS)
+    private var artwork: MPMediaItemArtwork?
+    #endif
+
+    func connect(_ player: Player) {
+        self.player = player
+        let commands = MPRemoteCommandCenter.shared()
+        commands.playCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.player?.resume() }
+            return .success
+        }
+        commands.pauseCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.player?.pause() }
+            return .success
+        }
+        commands.togglePlayPauseCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.player?.togglePlayPause() }
+            return .success
+        }
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: Player.skipBackSeconds)]
+        commands.skipBackwardCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.perform { await $0.skip(by: -Player.skipBackSeconds) } }
+            return .success
+        }
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: Player.skipForwardSeconds)]
+        commands.skipForwardCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.perform { await $0.skip(by: Player.skipForwardSeconds) } }
+            return .success
+        }
+        commands.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
+            MainActor.assumeIsolated { self?.perform { await $0.seek(to: position) } }
+            return .success
+        }
+    }
+
+    func update(from player: Player) {
+        guard let session = player.session else {
+            clear()
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: player.currentChapter?.title ?? session.displayTitle,
+            MPMediaItemPropertyAlbumTitle: session.displayTitle,
+            MPMediaItemPropertyPlaybackDuration: player.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: player.currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: player.isPlaying ? Double(player.rate) : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(player.rate),
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if let author = session.displayAuthor { info[MPMediaItemPropertyArtist] = author }
+        #if os(iOS)
+        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        #endif
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
+    }
+
+    func loadArtwork(for item: LibraryItem?, client: APIClient) {
+        #if os(iOS)
+        artwork = nil
+        guard let item else { return }
+        Task {
+            guard let data = try? await client.cover(of: item, width: 600), let image = UIImage(data: data) else { return }
+            artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            if let player { update(from: player) }
+        }
+        #endif
+    }
+
+    func clear() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
+    private func perform(_ action: @escaping @MainActor (Player) async -> Void) {
+        guard let player else { return }
+        Task { await action(player) }
+    }
+}

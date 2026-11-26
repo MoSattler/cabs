@@ -31,6 +31,15 @@ struct MainTabView: View {
     let app: AppModel
     let client: APIClient
 
+    @State private var player: Player
+    @State private var showsPlayer = false
+
+    init(app: AppModel, client: APIClient) {
+        self.app = app
+        self.client = client
+        _player = State(initialValue: Player(client: client))
+    }
+
     var body: some View {
         TabView {
             EmptyStateView(
@@ -39,6 +48,7 @@ struct MainTabView: View {
                 heading: "Nothing up next",
                 message: "Books and episodes you queue play here in order."
             )
+            .miniPlayerInset(client: client) { showsPlayer = true }
             .tabItem { Label("Queue", systemImage: "list.bullet") }
 
             EmptyStateView(
@@ -47,11 +57,24 @@ struct MainTabView: View {
                 heading: "Inbox zero",
                 message: "New episodes from your podcasts and books added to your libraries show up here."
             )
+            .miniPlayerInset(client: client) { showsPlayer = true }
             .tabItem { Label("Inbox", systemImage: "tray") }
 
             LibraryView(app: app, client: client)
+                .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
         }
+        .environment(player)
+        .fullScreen(isPresented: $showsPlayer) {
+            PlayerView(client: client).environment(player)
+        }
+        .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(player.errorMessage ?? "")
+        }
+        // Signed out or session expired: stop the audio, which plays from public session URLs.
+        .onDisappear { Task { await player.stop() } }
     }
 }
 

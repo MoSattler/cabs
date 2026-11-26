@@ -1,0 +1,83 @@
+import Foundation
+
+/// `POST /api/items/:id/play[/:episodeId]`: a server-side listening session. Its tracks are
+/// served at `/public/session/:id/track/:index` without a token (the session id is the key),
+/// so a long listen doesn't break when the access token expires. Closing the session ends that.
+public struct PlaybackSession: Decodable, Sendable {
+    public let id: String
+    public let libraryItemId: String
+    public let episodeId: String?
+    public let displayTitle: String
+    public let displayAuthor: String?
+    public let duration: Double
+    /// Where the server says to start: the saved position, or 0 for finished items.
+    public let currentTime: Double
+    public let chapters: [Chapter]
+    public let audioTracks: [AudioTrack]
+    /// 0 direct play, 1 direct stream, 2 transcode (HLS), 3 local.
+    public let playMethod: Int
+    /// The item, expanded; used for the cover and titles.
+    public let libraryItem: LibraryItem?
+
+    public var isDirectPlay: Bool { playMethod == 0 }
+}
+
+public struct AudioTrack: Decodable, Sendable, Hashable {
+    public let index: Int
+    public let startOffset: Double
+    public let duration: Double
+    public let mimeType: String?
+}
+
+/// Formats AVPlayer plays natively; anything else would need the server's HLS transcode.
+let supportedMimeTypes = [
+    "audio/mpeg", "audio/mp4", "audio/m4b", "audio/x-m4b", "audio/x-m4a", "audio/aac",
+    "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/aiff", "audio/x-aiff",
+]
+
+extension APIClient {
+    public func startPlayback(itemID: String, episodeID: String?, deviceID: String) async throws -> PlaybackSession {
+        struct DeviceInfo: Encodable {
+            let deviceId: String
+            let clientName = "Cabs"
+            let clientVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        }
+        struct Body: Encodable {
+            let deviceInfo: DeviceInfo
+            let mediaPlayer = "AVPlayer"
+            let forceDirectPlay = false
+            let supportedMimeTypes: [String]
+        }
+        let path = ["api/items", itemID, "play", episodeID].compactMap(\.self).joined(separator: "/")
+        let body = Body(deviceInfo: DeviceInfo(deviceId: deviceID), supportedMimeTypes: supportedMimeTypes)
+        return try await send(path, method: "POST", json: body).decode(PlaybackSession.self)
+    }
+
+    /// Reports position and seconds actually listened since the last sync. The server stores
+    /// progress and marks the item finished near the end.
+    public func syncSession(_ sessionID: String, currentTime: Double, timeListened: Double, duration: Double) async throws {
+        _ = try await send("api/session/\(sessionID)/sync", method: "POST", json: SyncBody(currentTime: currentTime, timeListened: timeListened, duration: duration))
+    }
+
+    public func closeSession(_ sessionID: String, currentTime: Double, timeListened: Double, duration: Double) async throws {
+        _ = try await send("api/session/\(sessionID)/close", method: "POST", json: SyncBody(currentTime: currentTime, timeListened: timeListened, duration: duration))
+    }
+
+    /// Saves a position without a session, for when the session is gone (server restarted).
+    public func updateProgress(itemID: String, episodeID: String?, currentTime: Double, duration: Double) async throws {
+        struct Body: Encodable { let currentTime: Double; let duration: Double; let progress: Double }
+        let path = ["api/me/progress", itemID, episodeID].compactMap(\.self).joined(separator: "/")
+        let progress = duration > 0 ? min(currentTime / duration, 1) : 0
+        _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: progress))
+    }
+
+    public nonisolated func trackURL(session: PlaybackSession, track: AudioTrack) -> URL {
+        serverURL.appending(path: "public/session/\(session.id)/track/\(track.index)")
+    }
+}
+
+private struct SyncBody: Encodable {
+    let currentTime: Double
+    let timeListened: Double
+    let duration: Double
+}

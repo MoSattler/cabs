@@ -91,7 +91,8 @@ Rules that keep it simple:
 | | Scope | Done when |
 |---|---|---|
 | M0 | Xcode project, APIClient, Connect screen (password), Keychain, token refresh | Signs in with a password, survives token expiry, signs out |
-| M1 | SSO sign-in, Library + detail screens, cover cache | Browse every library on a real server |
+| M1 | Library + detail screens, cover cache | Browse every library on a real server |
+| M1b | SSO sign-in (OAuth + PKCE via `ASWebAuthenticationSession`) | Signs in through an OIDC provider in the dev setup |
 | M2 | PlaybackEngine, mini player + Player, session sync, Now Playing, speed, sleep timer | Plays a multi-file book across track boundaries; progress shows in ABS web UI |
 | M3 | Queue: add, reorder, auto-advance, remove when finished | Finishing an item plays the next one; a book finished on another device drops out |
 | M4 | Inbox: detection, triage, per-show routing, Undo | New episode lands in Inbox; routing rules respected |

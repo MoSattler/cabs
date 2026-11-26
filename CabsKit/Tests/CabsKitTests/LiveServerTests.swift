@@ -43,6 +43,43 @@ struct LiveServerTests {
         await #expect(throws: CabsError.sessionExpired) { try await auth.refresh(rotated) }
     }
 
+    /// M1's bar: every library, every item and every cover the server has can be loaded and decoded.
+    @Test func browseEveryLibrary() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let progress = try await client.mediaProgress()
+
+        let libraries = try await client.libraries()
+        #expect(!libraries.isEmpty)
+        for library in libraries {
+            var items: [LibraryItem] = []
+            var page = 0
+            repeat {
+                let next = try await client.items(in: library.id, page: page, limit: 2)
+                items += next.results
+                page += 1
+                if items.count >= next.total || next.results.isEmpty { break }
+            } while true
+            #expect(!items.isEmpty, "library \(library.name) is empty")
+            #expect(Set(items.map(\.id)).count == items.count)
+            _ = try await client.continueListening(in: library.id)
+
+            for item in items {
+                let detail = try await client.item(item.id)
+                #expect(detail.mediaType == library.mediaType)
+                switch library.mediaType {
+                case .book: #expect(detail.media.chapters != nil, "\(item.title) has no chapter list")
+                case .podcast: #expect(detail.media.episodes?.isEmpty == false, "\(item.title) has no episodes")
+                }
+                let cover = try await client.cover(of: item, width: 200)
+                #expect((cover != nil) == item.hasCover, "\(item.title) cover")
+            }
+        }
+        // The seeded progress: one book part-way, one episode finished, one part-way.
+        #expect(progress.values.contains { $0.episodeId == nil && !$0.isFinished })
+        #expect(progress.values.contains { $0.episodeId != nil && $0.isFinished })
+    }
+
     /// The whole app below the views, as someone uses it: first launch, Connect screen mistakes,
     /// sign-in, relaunch from the Keychain, token expiry, then a sign-out from another device.
     @MainActor

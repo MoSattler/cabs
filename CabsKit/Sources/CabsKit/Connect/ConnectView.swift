@@ -48,7 +48,7 @@ struct ConnectView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "list.bullet.below.rectangle")
+            Image(systemName: "text.line.first.and.arrowtriangle.forward")
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Theme.onAccent)
                 .frame(width: 64, height: 64)
@@ -155,6 +155,7 @@ struct ConnectView: View {
 private struct FieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content
+            .textFieldStyle(.plain)
             .font(.system(size: 16))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)

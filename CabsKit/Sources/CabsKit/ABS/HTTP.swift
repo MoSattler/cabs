@@ -26,8 +26,12 @@ struct HTTPResponse {
 }
 
 extension URLRequest {
-    init(url base: URL, path: String, method: String, headers: [String: String] = [:], json body: (any Encodable)? = nil) throws {
-        self.init(url: base.appending(path: path))
+    init(
+        url base: URL, path: String, method: String, query: [URLQueryItem] = [],
+        headers: [String: String] = [:], json body: (any Encodable)? = nil
+    ) throws {
+        let url = base.appending(path: path)
+        self.init(url: query.isEmpty ? url : url.appending(queryItems: query))
         httpMethod = method
         timeoutInterval = 30
         for (name, value) in headers {

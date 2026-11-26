@@ -1,0 +1,117 @@
+import Foundation
+
+/// A book or a podcast in a library. List endpoints return it minified (counts, no chapters or
+/// episodes); `GET /api/items/:id?expanded=1` fills in `chapters` or `episodes`.
+public struct LibraryItem: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let libraryId: String
+    public let mediaType: Library.MediaType
+    /// Milliseconds since 1970. Part of the cover URL, so an edited cover is fetched again.
+    public let updatedAt: Double
+    public let media: Media
+    /// Set on items in episode shelves: the episode the shelf is about.
+    public let recentEpisode: Episode?
+
+    public struct Media: Decodable, Sendable, Hashable {
+        public let metadata: Metadata
+        public let coverPath: String?
+        public let duration: Double?
+        public let numChapters: Int?
+        public let numEpisodes: Int?
+        public let chapters: [Chapter]?
+        public let episodes: [Episode]?
+    }
+
+    public struct Metadata: Decodable, Sendable, Hashable {
+        public let title: String
+        public let subtitle: String?
+        /// Books.
+        public let authorName: String?
+        /// Podcasts.
+        public let author: String?
+        public let narratorName: String?
+        public let seriesName: String?
+        public let description: String?
+    }
+
+    public var title: String { media.metadata.title }
+    public var author: String? { (media.metadata.authorName ?? media.metadata.author).flatMap(\.nonEmpty) }
+    public var narrator: String? { media.metadata.narratorName.flatMap(\.nonEmpty) }
+    public var series: String? { media.metadata.seriesName.flatMap(\.nonEmpty) }
+    public var hasCover: Bool { media.coverPath != nil }
+}
+
+public struct Chapter: Decodable, Sendable, Hashable, Identifiable {
+    public let id: Int
+    public let start: Double
+    public let end: Double
+    public let title: String
+}
+
+public struct Episode: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let libraryItemId: String
+    public let title: String
+    public let description: String?
+    /// Milliseconds since 1970.
+    public let publishedAt: Double?
+    public let duration: Double?
+
+    public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+}
+
+/// Where someone is in a book or episode, as the server records it.
+public struct MediaProgress: Decodable, Sendable, Hashable {
+    public let libraryItemId: String
+    public let episodeId: String?
+    public let duration: Double
+    public let progress: Double
+    public let currentTime: Double
+    public let isFinished: Bool
+
+    public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
+    public var remaining: Double { max(duration - currentTime, 0) }
+}
+
+/// Progress is per book, or per episode of a podcast.
+public struct ProgressKey: Hashable, Sendable {
+    public let itemID: String
+    public let episodeID: String?
+
+    public init(itemID: String, episodeID: String? = nil) {
+        self.itemID = itemID
+        self.episodeID = episodeID
+    }
+}
+
+/// One page of `GET /api/libraries/:id/items`.
+public struct ItemsPage: Decodable, Sendable {
+    public let results: [LibraryItem]
+    public let total: Int
+}
+
+/// One row of `GET /api/libraries/:id/personalized`. Only shelves of books, podcasts or episodes
+/// are kept; series and author shelves hold other kinds of entities and decode with no items.
+struct Shelf: Decodable {
+    let id: String
+    let items: [LibraryItem]
+
+    private enum CodingKeys: String, CodingKey { case id, type, entities }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        let type = try container.decode(String.self, forKey: .type)
+        items = ["book", "podcast", "episode"].contains(type)
+            ? try container.decode([LibraryItem].self, forKey: .entities)
+            : []
+    }
+}
+
+struct MePayload: Decodable {
+    let mediaProgress: [MediaProgress]
+}
+
+extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}

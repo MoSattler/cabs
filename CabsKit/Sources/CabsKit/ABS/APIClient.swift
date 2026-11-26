@@ -43,6 +43,48 @@ public actor APIClient {
         try await send("api/libraries").decode(LibrariesPayload.self).libraries
     }
 
+    /// Newest first. `page` counts from 0.
+    public func items(in libraryID: String, page: Int, limit: Int) async throws -> ItemsPage {
+        try await send("api/libraries/\(libraryID)/items", query: [
+            URLQueryItem(name: "minified", value: "1"),
+            URLQueryItem(name: "sort", value: "addedAt"),
+            URLQueryItem(name: "desc", value: "1"),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "page", value: String(page)),
+        ]).decode(ItemsPage.self)
+    }
+
+    /// Books, or podcasts with their in-progress episode, from the library's Continue Listening shelf.
+    public func continueListening(in libraryID: String) async throws -> [LibraryItem] {
+        let shelves = try await send("api/libraries/\(libraryID)/personalized").decode([Shelf].self)
+        return shelves.first { $0.id == "continue-listening" }?.items ?? []
+    }
+
+    /// One item with its chapters (books) or episodes (podcasts).
+    public func item(_ id: String) async throws -> LibraryItem {
+        try await send("api/items/\(id)", query: [URLQueryItem(name: "expanded", value: "1")]).decode(LibraryItem.self)
+    }
+
+    /// All of the signed-in user's progress, keyed by book or episode.
+    public func mediaProgress() async throws -> [ProgressKey: MediaProgress] {
+        let progress = try await send("api/me").decode(MePayload.self).mediaProgress
+        return Dictionary(progress.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Cover image bytes, or nil when the item has none. Served from the URL cache when possible:
+    /// the URL carries `updatedAt`, so a changed cover gets a new cache entry.
+    public func cover(of item: LibraryItem, width: Int) async throws -> Data? {
+        guard item.hasCover else { return nil }
+        do {
+            return try await send("api/items/\(item.id)/cover", query: [
+                URLQueryItem(name: "width", value: String(width)),
+                URLQueryItem(name: "ts", value: String(Int(item.updatedAt))),
+            ], cachePolicy: .returnCacheDataElseLoad).data
+        } catch CabsError.server(status: 404) {
+            return nil
+        }
+    }
+
     /// Ends the session on the server and forgets it on this device.
     public func logout() async {
         refreshTask?.cancel()
@@ -52,12 +94,25 @@ public actor APIClient {
 
     // MARK: Plumbing
 
-    func send(_ path: String, method: String = "GET", json body: (any Encodable)? = nil) async throws -> HTTPResponse {
+    func send(
+        _ path: String, method: String = "GET", query: [URLQueryItem] = [], json body: (any Encodable)? = nil,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async throws -> HTTPResponse {
+        func perform(token: String) async throws -> HTTPResponse {
+            var request = try URLRequest(
+                url: serverURL, path: path, method: method, query: query,
+                headers: ["Authorization": "Bearer \(token)"],
+                json: body
+            )
+            request.cachePolicy = cachePolicy
+            return try await CabsKit.send(request, using: transport)
+        }
+
         let token = credentials.accessToken
-        var response = try await perform(path, method: method, body: body, token: token)
+        var response = try await perform(token: token)
         if response.status == 401 {
             let fresh = try await refreshed(replacing: token)
-            response = try await perform(path, method: method, body: body, token: fresh.accessToken)
+            response = try await perform(token: fresh.accessToken)
             if response.status == 401 {
                 expire()
                 throw CabsError.sessionExpired
@@ -65,15 +120,6 @@ public actor APIClient {
         }
         guard response.isSuccess else { throw CabsError.server(status: response.status) }
         return response
-    }
-
-    private func perform(_ path: String, method: String, body: (any Encodable)?, token: String) async throws -> HTTPResponse {
-        let request = try URLRequest(
-            url: serverURL, path: path, method: method,
-            headers: ["Authorization": "Bearer \(token)"],
-            json: body
-        )
-        return try await CabsKit.send(request, using: transport)
     }
 
     private func refreshed(replacing staleToken: String) async throws -> Credentials {

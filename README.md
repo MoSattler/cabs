@@ -22,7 +22,7 @@ Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run th
 scripts/test.sh
 ```
 
-Works with full Xcode or just the Command Line Tools. Live tests against a real server:
+Works with full Xcode or just the Command Line Tools. Live tests against a real server (the dev server comes with four sample books, two podcasts and some listening progress):
 
 ```bash
 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start

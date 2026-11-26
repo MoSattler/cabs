@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cabs — Connect to server</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+input::placeholder{color:#858993}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0D0E11; color: #F2F1EE; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; padding: 96px 24px 34px">
+
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <div aria-hidden="true" style="width: 64px; height: 64px; border-radius: 16px; background: {{ accent }}; color: #1A1203; display: flex; align-items: center; justify-content: center">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M4 12h12M4 18h7"></path><path d="M15 15.5l5 3-5 3z" fill="currentColor"></path></svg>
+    </div>
+    <h1 style="margin: 8px 0 0; font-family: Fraunces, Georgia, serif; font-size: 40px; font-weight: 600; letter-spacing: -0.01em">Cabs</h1>
+    <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #A3A6AD">Your Audiobookshelf books and podcasts, in one queue.</p>
+  </div>
+
+  <form style="margin-top: 36px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <label for="server" style="font-size: 13px; font-weight: 600; color: #A3A6AD">Server address</label>
+      <div style="display: flex; align-items: center; gap: 8px; height: 52px; border-radius: 12px; background: #17191E; border: 1px solid #2A2D34; padding: 0 14px">
+        <input id="server" type="url" inputmode="url" autocapitalize="off" autocomplete="url" value="https://abs.home.arpa" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #F2F1EE; font-family: inherit; font-size: 16px">
+        <span style="display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #7BD389">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+          Found
+        </span>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <label for="username" style="font-size: 13px; font-weight: 600; color: #A3A6AD">Username</label>
+      <input id="username" type="text" autocapitalize="off" autocomplete="username" placeholder="Username" style="height: 52px; box-sizing: border-box; border-radius: 12px; background: #17191E; border: 1px solid #2A2D34; padding: 0 14px; color: #F2F1EE; font-family: inherit; font-size: 16px; outline: none">
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <label for="password" style="font-size: 13px; font-weight: 600; color: #A3A6AD">Password</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Password" style="height: 52px; box-sizing: border-box; border-radius: 12px; background: #17191E; border: 1px solid #2A2D34; padding: 0 14px; color: #F2F1EE; font-family: inherit; font-size: 16px; outline: none">
+    </div>
+
+    <a href="Main.dc.html" style="margin-top: 8px; height: 54px; border-radius: 14px; background: {{ accent }}; color: #1A1203; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700">Sign in</a>
+
+    <div aria-hidden="true" style="display: flex; align-items: center; gap: 12px; font-size: 13px; color: #858993">
+      <span style="flex: 1; height: 1px; background: #2A2D34"></span>or<span style="flex: 1; height: 1px; background: #2A2D34"></span>
+    </div>
+
+    <a href="Main.dc.html" style="height: 54px; border-radius: 14px; background: #1F2228; color: #F2F1EE; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 16px; font-weight: 600">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+      Sign in with SSO
+    </a>
+  </form>
+
+  <p style="margin: auto 0 0; font-size: 13px; line-height: 1.45; color: #858993; text-align: center">Cabs talks only to your own server. Your sign-in stays in the iOS Keychain.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F4A72A","options":["#F4A72A","#6CB4FF","#7BD389","#F28B82"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#F4A72A' };
+  }
+}
+</script>
+</body>
+</html>

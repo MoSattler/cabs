@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cabs — Library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0D0E11; color: #F2F1EE; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; position: relative">
+
+  <header style="padding: 62px 20px 12px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em">Library</h1>
+      <button aria-label="Server and account" style="height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: #1F2228; color: #F2F1EE; display: flex; align-items: center; gap: 8px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer">
+        <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #7BD389"></span>
+        Home server
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <div role="tablist" aria-label="Libraries" style="display: flex; gap: 8px">
+      <sc-for list="{{ libraries }}" as="lib" hint-placeholder-count="2">
+        <button role="tab" aria-selected="{{ lib.selected }}" onClick="{{ lib.pick }}" style="height: 36px; padding: 0 16px; border-radius: 18px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border: 1px solid {{ lib.border }}; background: {{ lib.bg }}; color: {{ lib.fg }}">{{ lib.name }}</button>
+      </sc-for>
+    </div>
+  </header>
+
+  <main style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 20px; padding-top: 4px">
+    <section style="display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; padding: 0 20px; font-size: 20px; font-weight: 700">{{ shelfTitle }}</h2>
+      <div style="display: flex; gap: 12px; padding: 0 20px; overflow: hidden">
+        <sc-for list="{{ shelf }}" as="item" hint-placeholder-count="3">
+          <a href="{{ item.href }}" style="width: 124px; flex: none; display: flex; flex-direction: column; gap: 8px">
+            <div aria-hidden="true" style="width: 124px; height: 124px; border-radius: 10px; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; background: {{ item.bg }}; color: {{ item.fg }}">
+              <span style="font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 15px; line-height: 1.1">{{ item.title }}</span>
+              <span style="font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8">{{ item.author }}</span>
+            </div>
+            <div aria-hidden="true" style="height: 3px; border-radius: 2px; background: #2A2D34; overflow: hidden"><div style="height: 3px; background: {{ accent }}; width: {{ item.pct }}%"></div></div>
+            <span style="font-size: 12px; color: #A3A6AD">{{ item.left }}</span>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px">
+        <h2 style="margin: 0; font-size: 20px; font-weight: 700">{{ gridTitle }}</h2>
+        <button style="height: 44px; padding: 0 8px; border: 0; background: transparent; color: #A3A6AD; display: flex; align-items: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer">
+          Recently added
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"></path></svg>
+        </button>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 16px">
+        <sc-for list="{{ grid }}" as="item" hint-placeholder-count="6">
+          <a href="{{ item.href }}" aria-label="{{ item.title }}, {{ item.author }}" style="aspect-ratio: 1 / 1; border-radius: 10px; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; position: relative; background: {{ item.bg }}; color: {{ item.fg }}">
+            <span aria-hidden="true" style="font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 14px; line-height: 1.1">{{ item.title }}</span>
+            <span aria-hidden="true" style="font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8">{{ item.author }}</span>
+            <sc-if value="{{ item.hasNew }}" hint-placeholder-val="{{ false }}">
+              <span style="position: absolute; top: 8px; right: 8px; min-width: 22px; height: 22px; border-radius: 11px; background: {{ accent }}; color: #1A1203; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 6px; box-sizing: border-box">{{ item.newCount }}</span>
+            </sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+  </main>
+
+  <a href="Player.dc.html" aria-label="Open player: Pride and Prejudice, Chapter 18" style="margin: 0 8px 8px; background: #1F2228; border-radius: 14px; padding: 8px 8px 10px; display: flex; flex-direction: column; gap: 8px; position: relative; z-index: 1; box-shadow: 0 -12px 24px #0D0E11">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div aria-hidden="true" style="width: 44px; height: 44px; border-radius: 6px; background: #C9D6C1; color: #1C2A1E; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 14px; display: flex; align-items: flex-end; padding: 5px; box-sizing: border-box">P&amp;P</div>
+      <div style="flex: 1; min-width: 0">
+        <div style="font-size: 15px; font-weight: 600">Pride and Prejudice</div>
+        <div style="font-size: 13px; color: #A3A6AD">Chapter 18 · 7h 02m left</div>
+      </div>
+      <span aria-hidden="true" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+      </span>
+      <span aria-hidden="true" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; position: relative">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"></path><path d="M19 3.5v4h-4"></path></svg>
+        <span style="position: absolute; font-size: 8px; font-weight: 700; top: 18px">30</span>
+      </span>
+    </div>
+    <div aria-hidden="true" style="height: 2px; background: #2A2D34; border-radius: 1px"><div style="height: 2px; width: 41%; background: {{ accent }}; border-radius: 1px"></div></div>
+  </a>
+
+  <nav aria-label="Tabs" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px 28px; border-top: 1px solid #22252B; background: #0D0E11; position: relative; z-index: 1">
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h7"></path><path d="M15 15.5l5 3-5 3z" fill="currentColor"></path></svg>
+      Queue
+    </a>
+    <a href="Inbox.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993; position: relative">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"></path><path d="M3 13h5l1.5 2.5h5L16 13h5"></path></svg>
+      Inbox
+      <span aria-label="5 new" style="position: absolute; top: 0; left: 52%; min-width: 18px; height: 18px; border-radius: 9px; background: {{ accent }}; color: #1A1203; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 4px; box-sizing: border-box">5</span>
+    </a>
+    <a href="Library.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 600; color: {{ accent }}">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="4" height="16" rx="1"></rect><rect x="9.5" y="4" width="4" height="16" rx="1"></rect><path d="M15.5 5.2l3.4-.9 3.6 14.6-3.4.9z"></path></svg>
+      Library
+    </a>
+    <button style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993; background: transparent; border: 0; font-family: inherit; cursor: pointer">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+      Search
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F4A72A","options":["#F4A72A","#6CB4FF","#7BD389","#F28B82"]},"$preview":{"width":390,"height":844}}'>
+const LIBRARIES = {
+  books: {
+    name: 'Audiobooks',
+    shelfTitle: 'Continue listening',
+    gridTitle: 'All books',
+    detailHref: 'BookDetail.dc.html',
+    shelf: [
+      { title: 'Pride and Prejudice', author: 'Jane Austen', bg: '#C9D6C1', fg: '#1C2A1E', pct: 41, left: '7h 02m left' },
+      { title: 'The Count of Monte Cristo', author: 'Alexandre Dumas', bg: '#8C2F39', fg: '#FBE9EA', pct: 62, left: '17h 40m left' },
+      { title: 'Moby-Dick', author: 'Herman Melville', bg: '#1F4E79', fg: '#E8F1FA', pct: 4, left: '20h 11m left' }
+    ],
+    grid: [
+      { title: 'Middlemarch', author: 'George Eliot', bg: '#D9B26F', fg: '#2B1D05' },
+      { title: 'Dracula', author: 'Bram Stoker', bg: '#5C1A1B', fg: '#F3E3E3' },
+      { title: 'Jane Eyre', author: 'Charlotte Brontë', bg: '#B7A3C9', fg: '#22152F' },
+      { title: 'Great Expectations', author: 'Charles Dickens', bg: '#E8D9C4', fg: '#2E2416' },
+      { title: 'Frankenstein', author: 'Mary Shelley', bg: '#3B3B3B', fg: '#E9E4D8' },
+      { title: 'The Adventures of Sherlock Holmes', author: 'A. Conan Doyle', bg: '#2F4F4F', fg: '#E6EFEF' },
+      { title: 'Moby-Dick', author: 'Herman Melville', bg: '#1F4E79', fg: '#E8F1FA' },
+      { title: 'Pride and Prejudice', author: 'Jane Austen', bg: '#C9D6C1', fg: '#1C2A1E' },
+      { title: 'The Count of Monte Cristo', author: 'Alexandre Dumas', bg: '#8C2F39', fg: '#FBE9EA' }
+    ]
+  },
+  podcasts: {
+    name: 'Podcasts',
+    shelfTitle: 'In progress',
+    gridTitle: 'Shows',
+    detailHref: 'PodcastDetail.dc.html',
+    shelf: [
+      { title: 'Why Bridges Hum', author: 'Signal & Noise', bg: '#3D405B', fg: '#F2F1EE', pct: 35, left: '47m left' },
+      { title: 'Ep. 213: Tide Tables', author: 'Field Notes Radio', bg: '#E07A5F', fg: '#2A0F08', pct: 80, left: '9m left' },
+      { title: 'The Clockmaker', author: 'Night Shift Stories', bg: '#22313F', fg: '#DCE8F2', pct: 12, left: '38m left' }
+    ],
+    grid: [
+      { title: 'Field Notes Radio', author: 'Weekly', bg: '#E07A5F', fg: '#2A0F08', newCount: 3 },
+      { title: 'Signal & Noise', author: 'Biweekly', bg: '#3D405B', fg: '#F2F1EE', newCount: 1 },
+      { title: 'The Long Read Hour', author: 'Weekly', bg: '#81B29A', fg: '#0F2419', newCount: 1 },
+      { title: 'Byte Sized', author: 'Daily', bg: '#F2CC8F', fg: '#2B1F08', newCount: 0 },
+      { title: 'Night Shift Stories', author: 'Monthly', bg: '#22313F', fg: '#DCE8F2', newCount: 0 },
+      { title: 'Common Ground', author: 'Weekly', bg: '#A44A3F', fg: '#FBEDEA', newCount: 0 }
+    ]
+  }
+};
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { library: 'books' };
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#F4A72A';
+    const current = LIBRARIES[this.state.library];
+    const libraries = Object.keys(LIBRARIES).map((key) => {
+      const selected = key === this.state.library;
+      return {
+        name: LIBRARIES[key].name,
+        selected,
+        bg: selected ? '#F2F1EE' : 'transparent',
+        fg: selected ? '#0D0E11' : '#F2F1EE',
+        border: selected ? '#F2F1EE' : '#2A2D34',
+        pick: () => this.setState({ library: key })
+      };
+    });
+    return {
+      accent,
+      libraries,
+      shelfTitle: current.shelfTitle,
+      gridTitle: current.gridTitle,
+      shelf: current.shelf.map((item) => Object.assign({}, item, { href: current.detailHref })),
+      grid: current.grid.map((item) => Object.assign({}, item, { href: current.detailHref, hasNew: (item.newCount || 0) > 0 }))
+    };
+  }
+}
+</script>
+</body>
+</html>

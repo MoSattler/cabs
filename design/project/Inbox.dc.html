@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cabs — Inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Fraunces:opsz,wght@9..144,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0D0E11; color: #F2F1EE; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; position: relative">
+
+  <header style="padding: 62px 20px 10px; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em">Inbox</h1>
+      <button onClick="{{ archiveAll }}" style="height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: #1F2228; color: #F2F1EE; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Archive all</button>
+    </div>
+    <p style="margin: 0; font-size: 14px; color: #A3A6AD">{{ countLabel }} · tap to triage</p>
+  </header>
+
+  <main style="flex: 1; min-height: 0; padding: 6px 12px 0; display: flex; flex-direction: column; gap: 4px">
+    <sc-for list="{{ rows }}" as="row" hint-placeholder-count="5">
+      <div style="border-radius: 14px; background: {{ row.rowBg }}">
+        <button onClick="{{ row.toggle }}" aria-expanded="{{ row.open }}" style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 8px; border: 0; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer">
+          <span aria-hidden="true" style="width: 56px; height: 56px; flex: none; border-radius: 8px; display: flex; align-items: flex-end; padding: 6px; box-sizing: border-box; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 17px; line-height: 1; background: {{ row.bg }}; color: {{ row.fg }}">{{ row.mono }}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+            <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
+              <sc-if value="{{ row.isBook }}" hint-placeholder-val="{{ false }}">
+                <span style="flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #6CB4FF; border: 1px solid #2B4A6B; border-radius: 4px; padding: 1px 5px">Book</span>
+              </sc-if>
+              <span style="font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ row.title }}</span>
+            </span>
+            <span style="font-size: 13px; color: #A3A6AD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ row.meta }}</span>
+          </span>
+        </button>
+        <sc-if value="{{ row.open }}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 0 12px 12px; display: flex; flex-direction: column; gap: 12px">
+            <p style="margin: 0; font-size: 13px; line-height: 1.45; color: #A3A6AD">{{ row.blurb }}</p>
+            <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+              <a href="Player.dc.html" style="height: 56px; border-radius: 12px; background: {{ accent }}; color: #1A1203; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5l13 7.5-13 7.5z"></path></svg>
+                Play
+              </a>
+              <button onClick="{{ row.queueTop }}" style="height: 56px; border: 0; border-radius: 12px; background: #2A2D34; color: #F2F1EE; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h9M3 12h9M3 17h9"></path><path d="M18 19V6M15 9l3-3 3 3"></path></svg>
+                Up next
+              </button>
+              <button onClick="{{ row.queueBottom }}" style="height: 56px; border: 0; border-radius: 12px; background: #2A2D34; color: #F2F1EE; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h9M3 12h9M3 17h9"></path><path d="M18 5v13M15 15l3 3 3-3"></path></svg>
+                Queue last
+              </button>
+              <button onClick="{{ row.archive }}" style="height: 56px; border: 0; border-radius: 12px; background: #2A2D34; color: #F2F1EE; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9M10 13h4"></path></svg>
+                Archive
+              </button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </sc-for>
+
+    <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 40px; text-align: center">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#858993" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"></path><path d="M9 11l2 2 4-4"></path></svg>
+        <p style="margin: 0; font-size: 17px; font-weight: 600">Inbox zero</p>
+        <p style="margin: 0; font-size: 14px; line-height: 1.45; color: #A3A6AD">New episodes from your podcasts and books added to your libraries show up here.</p>
+        <button onClick="{{ reset }}" style="height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #1F2228; color: #F2F1EE; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Reset demo</button>
+      </div>
+    </sc-if>
+  </main>
+
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position: absolute; left: 16px; right: 16px; bottom: 176px; background: #F2F1EE; color: #0D0E11; border-radius: 12px; padding: 0 6px 0 16px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 500">
+      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ toast }}</span>
+      <button onClick="{{ undo }}" style="height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #8A4B00; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">Undo</button>
+    </div>
+  </sc-if>
+
+  <a href="Player.dc.html" aria-label="Open player: Pride and Prejudice, Chapter 18" style="margin: 0 8px 8px; background: #1F2228; border-radius: 14px; padding: 8px 8px 10px; display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div aria-hidden="true" style="width: 44px; height: 44px; border-radius: 6px; background: #C9D6C1; color: #1C2A1E; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 14px; display: flex; align-items: flex-end; padding: 5px; box-sizing: border-box">P&amp;P</div>
+      <div style="flex: 1; min-width: 0">
+        <div style="font-size: 15px; font-weight: 600">Pride and Prejudice</div>
+        <div style="font-size: 13px; color: #A3A6AD">Chapter 18 · 7h 02m left</div>
+      </div>
+      <span aria-hidden="true" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+      </span>
+      <span aria-hidden="true" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; position: relative">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"></path><path d="M19 3.5v4h-4"></path></svg>
+        <span style="position: absolute; font-size: 8px; font-weight: 700; top: 18px">30</span>
+      </span>
+    </div>
+    <div aria-hidden="true" style="height: 2px; background: #2A2D34; border-radius: 1px"><div style="height: 2px; width: 41%; background: {{ accent }}; border-radius: 1px"></div></div>
+  </a>
+
+  <nav aria-label="Tabs" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px 28px; border-top: 1px solid #22252B; background: #0D0E11">
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h7"></path><path d="M15 15.5l5 3-5 3z" fill="currentColor"></path></svg>
+      Queue
+    </a>
+    <a href="Inbox.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 600; color: {{ accent }}; position: relative">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"></path><path d="M3 13h5l1.5 2.5h5L16 13h5"></path></svg>
+      Inbox
+      <sc-if value="{{ hasCount }}" hint-placeholder-val="{{ true }}">
+        <span aria-label="{{ count }} new" style="position: absolute; top: 0; left: 52%; min-width: 18px; height: 18px; border-radius: 9px; background: {{ accent }}; color: #1A1203; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 4px; box-sizing: border-box">{{ count }}</span>
+      </sc-if>
+    </a>
+    <a href="Library.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="4" height="16" rx="1"></rect><rect x="9.5" y="4" width="4" height="16" rx="1"></rect><path d="M15.5 5.2l3.4-.9 3.6 14.6-3.4.9z"></path></svg>
+      Library
+    </a>
+    <button style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 11px; font-weight: 500; color: #858993; background: transparent; border: 0; font-family: inherit; cursor: pointer">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+      Search
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#F4A72A","options":["#F4A72A","#6CB4FF","#7BD389","#F28B82"]},"$preview":{"width":390,"height":844}}'>
+const INBOX = [
+  { id: 'fn216', title: 'Ep. 216: The Night Ferry', meta: 'Field Notes Radio · Today · 52m', mono: 'FN', bg: '#E07A5F', fg: '#2A0F08', isBook: false,
+    blurb: 'We ride the last crossing of the season and talk to the crew who keep an island connected through winter.' },
+  { id: 'middlemarch', title: 'Middlemarch', meta: 'George Eliot · Added today · 31h 54m', mono: 'Mm', bg: '#D9B26F', fg: '#2B1D05', isBook: true,
+    blurb: 'New in Books. A provincial town, a hasty marriage and a doctor with big plans.' },
+  { id: 'sn88', title: 'The Sound of a Dead Mall', meta: 'Signal & Noise · Yesterday · 1h 04m', mono: 'S&N', bg: '#3D405B', fg: '#F2F1EE', isBook: false,
+    blurb: 'An acoustic engineer records empty atriums and explains why they ring the way they do.' },
+  { id: 'lr41', title: 'Notes from a Seed Vault', meta: 'The Long Read Hour · Mon · 41m', mono: 'LR', bg: '#81B29A', fg: '#0F2419', isBook: false,
+    blurb: 'A reading of this week’s long feature, with an afterword from the writer.' },
+  { id: 'dracula', title: 'Dracula', meta: 'Bram Stoker · Added Sun · 15h 30m', mono: 'Dr', bg: '#5C1A1B', fg: '#F3E3E3', isBook: true,
+    blurb: 'New in Books. Told in letters and diary entries, from Transylvania to Whitby.' }
+];
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { expanded: 'fn216', gone: [], toast: '', lastGone: [] };
+    this.timer = null;
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this.timer);
+  }
+
+  triage(ids, message) {
+    clearTimeout(this.timer);
+    this.setState({ gone: this.state.gone.concat(ids), lastGone: ids, expanded: null, toast: message });
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 4000);
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#F4A72A';
+    const { expanded, gone, toast, lastGone } = this.state;
+    const visible = INBOX.filter((item) => gone.indexOf(item.id) === -1);
+    const rows = visible.map((item) => {
+      const open = item.id === expanded;
+      return Object.assign({}, item, {
+        open,
+        rowBg: open ? '#17191E' : 'transparent',
+        toggle: () => this.setState({ expanded: open ? null : item.id }),
+        queueTop: () => this.triage([item.id], 'Playing next: ' + item.title),
+        queueBottom: () => this.triage([item.id], 'Added to end of Queue'),
+        archive: () => this.triage([item.id], 'Archived ' + item.title)
+      });
+    });
+    const count = visible.length;
+    return {
+      accent,
+      rows,
+      count,
+      hasCount: count > 0,
+      empty: count === 0,
+      countLabel: count === 0 ? 'Nothing new' : count + ' new',
+      toast,
+      hasToast: toast !== '',
+      archiveAll: () => this.triage(visible.map((item) => item.id), 'Archived ' + count + ' items'),
+      undo: () => {
+        clearTimeout(this.timer);
+        this.setState({ gone: gone.filter((id) => lastGone.indexOf(id) === -1), lastGone: [], toast: '' });
+      },
+      reset: () => this.setState({ gone: [], lastGone: [], toast: '', expanded: 'fn216' })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-11-26T22:10:00Z"
+  },
+  "title": "Cabs — Audiobookshelf client",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Queue",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "Inbox.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Inbox",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "Library.dc.html": {
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Library",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "Player.dc.html": {
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Player",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "BookDetail.dc.html": {
+      "x": 0,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Book detail",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "PodcastDetail.dc.html": {
+      "x": 470,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Podcast detail",
+      "radius": 40,
+      "is_interactive": true
+    },
+    "Login.dc.html": {
+      "x": 940,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Connect to server",
+      "radius": 40,
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Inbox.dc.html",
+    "Library.dc.html",
+    "Player.dc.html",
+    "BookDetail.dc.html",
+    "PodcastDetail.dc.html",
+    "Login.dc.html"
+  ],
+  "notes": {
+    "rowCore": {
+      "x": 0,
+      "y": -300,
+      "text": "Core loop — Queue · Inbox · Library · Player",
+      "kind": "title1",
+      "maxW": 1800
+    },
+    "rowDetail": {
+      "x": 0,
+      "y": 1000,
+      "text": "Detail & setup",
+      "kind": "title1",
+      "maxW": 1330
+    },
+    "triage": {
+      "x": 1880,
+      "y": 0,
+      "w": 300,
+      "text": "Triage model: new podcast episodes and newly added books land in Inbox. Each one is either queued (top or bottom) or archived. The Queue is the only thing that plays next.",
+      "size": "m"
+    }
+  },
+  "designSystems": []
+}

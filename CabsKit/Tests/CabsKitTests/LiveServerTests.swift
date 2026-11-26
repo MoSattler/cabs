@@ -42,6 +42,74 @@ struct LiveServerTests {
         #expect(store.load() == nil)
         await #expect(throws: CabsError.sessionExpired) { try await auth.refresh(rotated) }
     }
+
+    /// The whole app below the views, as someone uses it: first launch, Connect screen mistakes,
+    /// sign-in, relaunch from the Keychain, token expiry, then a sign-out from another device.
+    @MainActor
+    @Test func userJourney() async throws {
+        let store = KeychainCredentialStore(service: "app.cabs.tests.\(UUID().uuidString)")
+        defer { store.clear() }
+
+        // First launch: nothing saved, so the Connect screen shows with no notice.
+        let app = AppModel(store: store)
+        await app.restore()
+        guard case .signedOut(nil) = app.phase else { Issue.record("expected Connect screen, got \(app.phase)"); return }
+
+        // Connect screen: unreachable address, then the real server, then a wrong password.
+        let connect = ConnectModel(app: app)
+        connect.address = "localhost:1"
+        await connect.checkServer()
+        #expect(connect.server == nil)
+        #expect(connect.errorMessage != nil)
+
+        connect.address = config.url.absoluteString
+        await connect.checkServer()
+        #expect(connect.server?.url == config.url)
+        #expect(connect.isInsecure == (config.url.scheme == "http"))
+        #expect(connect.errorMessage == nil)
+
+        connect.username = config.username
+        connect.password = "not-the-password"
+        await connect.signIn()
+        #expect(connect.errorMessage == CabsError.invalidCredentials.errorDescription)
+        #expect(store.load() == nil)
+
+        connect.password = config.password
+        await connect.signIn()
+        #expect(connect.errorMessage == nil)
+        guard case .signedIn(let client) = app.phase else { Issue.record("not signed in"); return }
+        #expect(try await client.libraries().count == 2)
+        let saved = try #require(store.load())
+
+        // Relaunch: a new AppModel picks the session up from the Keychain.
+        let relaunched = AppModel(store: store)
+        await relaunched.restore()
+        guard case .signedIn(let restoredClient) = relaunched.phase else { Issue.record("relaunch did not restore"); return }
+        #expect(restoredClient.username == config.username)
+
+        // Access token expires; the Library tab's next load refreshes and saves the new pair.
+        try await Task.sleep(for: .seconds(3))
+        #expect(try await restoredClient.libraries().count == 2)
+        let refreshed = try #require(store.load())
+        #expect(refreshed.refreshToken != saved.refreshToken)
+
+        // Signed out everywhere from another device: the next refresh fails and the app
+        // returns to the Connect screen with a notice and an empty Keychain.
+        let otherDevice = try await auth.login(server: config.url, username: config.username, password: config.password)
+        var logoutAll = URLRequest(url: config.url.appending(path: "logout").appending(queryItems: [URLQueryItem(name: "allDevices", value: "1")]))
+        logoutAll.httpMethod = "POST"
+        logoutAll.setValue(otherDevice.refreshToken, forHTTPHeaderField: "x-refresh-token")
+        _ = try await URLSession.shared.data(for: logoutAll)
+
+        try await Task.sleep(for: .seconds(3))
+        await #expect(throws: CabsError.sessionExpired) { try await restoredClient.libraries() }
+        for _ in 0..<100 where !relaunched.isSignedOut {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .signedOut(let notice) = relaunched.phase else { Issue.record("still signed in after revocation"); return }
+        #expect(notice == CabsError.sessionExpired.errorDescription)
+        #expect(store.load() == nil)
+    }
 }
 
 enum LiveServer {

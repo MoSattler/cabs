@@ -28,7 +28,7 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
 }
 
 public struct Library: Decodable, Sendable, Equatable, Identifiable {
-    public enum MediaType: String, Decodable, Sendable {
+    public enum MediaType: String, Codable, Sendable {
         case book
         case podcast
     }

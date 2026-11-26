@@ -37,18 +37,14 @@ struct MainTabView: View {
     init(app: AppModel, client: APIClient) {
         self.app = app
         self.client = client
-        _player = State(initialValue: Player(client: client))
+        let queue = QueueStore(fileURL: QueueStore.file(userID: client.userID))
+        _player = State(initialValue: Player(client: client, queue: queue))
     }
 
     var body: some View {
         TabView {
-            EmptyStateView(
-                title: "Queue",
-                symbol: "list.bullet",
-                heading: "Nothing up next",
-                message: "Books and episodes you queue play here in order."
-            )
-            .miniPlayerInset(client: client) { showsPlayer = true }
+            QueueView(client: client)
+                .miniPlayerInset(client: client) { showsPlayer = true }
             .tabItem { Label("Queue", systemImage: "list.bullet") }
 
             EmptyStateView(
@@ -78,16 +74,16 @@ struct MainTabView: View {
     }
 }
 
-/// A tab with nothing in it yet: large title plus a centred message.
+/// A tab with nothing in it yet: large title (when given) plus a centred message.
 struct EmptyStateView: View {
-    let title: String
+    let title: String?
     let symbol: String
     let heading: String
     let message: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScreenTitle(title)
+            if let title { ScreenTitle(title) }
             VStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 40, weight: .light))

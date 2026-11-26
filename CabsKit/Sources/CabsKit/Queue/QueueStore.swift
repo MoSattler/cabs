@@ -1,0 +1,115 @@
+import Foundation
+import Observation
+
+/// A book or an episode in the Queue.
+public struct QueueEntry: Codable, Sendable, Hashable, Identifiable {
+    public let item: LibraryItem
+    public let episode: Episode?
+
+    public var id: ProgressKey { ProgressKey(itemID: item.id, episodeID: episode?.id) }
+    var title: String { episode?.title ?? item.title }
+    /// The show for an episode, the author for a book.
+    var subtitle: String? { episode == nil ? item.author : item.title }
+    var duration: Double? { episode?.duration ?? item.media.duration }
+
+    init(item: LibraryItem, episode: Episode?) {
+        self.item = item.withoutContents
+        self.episode = episode
+    }
+}
+
+/// The ordered list of what plays next. The first entry is what's playing (or plays next).
+/// Stored on this device, one file per account: Audiobookshelf playlists belong to a single
+/// library, so they can't hold books and episodes together.
+@MainActor
+@Observable
+public final class QueueStore {
+    public enum Position { case next, last }
+
+    public private(set) var entries: [QueueEntry] = []
+    private let fileURL: URL?
+
+    /// `fileURL` nil keeps the queue in memory only (tests, previews).
+    public init(fileURL: URL?) {
+        self.fileURL = fileURL
+        if let fileURL, let data = try? Data(contentsOf: fileURL) {
+            entries = (try? JSONDecoder().decode([QueueEntry].self, from: data)) ?? []
+        }
+    }
+
+    /// Application Support/Cabs/queue-<user id>.json
+    public static func file(userID: String) -> URL {
+        URL.applicationSupportDirectory
+            .appending(path: "Cabs", directoryHint: .isDirectory)
+            .appending(path: "queue-\(userID).json")
+    }
+
+    public func contains(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
+        entries.contains { $0.id == ProgressKey(itemID: item.id, episodeID: episode?.id) }
+    }
+
+    /// Adds an entry, moving it if it's already queued. `next` goes right after `playing`
+    /// (the entry loaded in the player), or to the top when nothing is loaded.
+    public func add(_ item: LibraryItem, episode: Episode? = nil, at position: Position, playing: ProgressKey? = nil) {
+        let entry = QueueEntry(item: item, episode: episode)
+        entries.removeAll { $0.id == entry.id }
+        switch position {
+        case .last:
+            entries.append(entry)
+        case .next:
+            let afterPlaying = playing != nil && entries.first?.id == playing
+            entries.insert(entry, at: afterPlaying ? 1 : 0)
+        }
+        save()
+    }
+
+    /// Playing something from anywhere puts it at the top.
+    func moveToTop(_ item: LibraryItem, episode: Episode?) {
+        add(item, episode: episode, at: .next)
+    }
+
+    public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        entries.move(fromOffsets: source, toOffset: destination)
+        save()
+    }
+
+    public func remove(_ id: ProgressKey) {
+        entries.removeAll { $0.id == id }
+        save()
+    }
+
+    public func remove(atOffsets offsets: IndexSet) {
+        entries.remove(atOffsets: offsets)
+        save()
+    }
+
+    /// Drops entries finished anywhere (another device, the web app).
+    func removeFinished(_ progress: [ProgressKey: MediaProgress]) {
+        let before = entries.count
+        entries.removeAll { progress[$0.id]?.isFinished == true }
+        if entries.count != before { save() }
+    }
+
+    private func save() {
+        guard let fileURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
+        } catch {
+            // The queue still works for this launch; the next change tries again.
+        }
+    }
+}
+
+extension LibraryItem {
+    /// The item without its chapter or episode lists, which can be large and are fetched fresh.
+    var withoutContents: LibraryItem {
+        let media = Media(
+            metadata: media.metadata, coverPath: media.coverPath, duration: media.duration,
+            numChapters: media.chapters?.count ?? media.numChapters,
+            numEpisodes: media.episodes?.count ?? media.numEpisodes,
+            chapters: nil, episodes: nil
+        )
+        return LibraryItem(id: id, libraryId: libraryId, mediaType: mediaType, updatedAt: updatedAt, media: media, recentEpisode: nil)
+    }
+}

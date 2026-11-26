@@ -161,6 +161,9 @@ struct LibraryView: View {
                         CoverView(item: item, client: client)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if item.mediaType == .book { QueueActions(item: item) }
+                    }
                     .accessibilityLabel([item.title, item.author].compactMap(\.self).joined(separator: ", "))
                     .task { await model.loadMore(after: item) }
                 }

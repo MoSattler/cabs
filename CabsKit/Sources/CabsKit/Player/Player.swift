@@ -36,6 +36,7 @@ public final class Player {
     var duration: Double { timeline?.duration ?? 0 }
     var currentChapter: Chapter? { timeline?.chapter(at: currentTime) }
 
+    let queue: QueueStore
     private let client: APIClient
     private let deviceID: String
     let avPlayer = AVQueuePlayer()
@@ -48,8 +49,9 @@ public final class Player {
     private var nowPlayingChapterID: Int?
     private let nowPlaying = NowPlaying()
 
-    init(client: APIClient, deviceID: String = Player.storedDeviceID()) {
+    init(client: APIClient, queue: QueueStore, deviceID: String = Player.storedDeviceID()) {
         self.client = client
+        self.queue = queue
         self.deviceID = deviceID
         avPlayer.actionAtItemEnd = .advance
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
@@ -80,8 +82,14 @@ public final class Player {
 
     // MARK: Controls
 
-    /// Starts `item` (or one of its episodes) where the person left off; resumes it if it's already loaded.
+    var currentKey: ProgressKey? {
+        session.map { ProgressKey(itemID: $0.libraryItemId, episodeID: $0.episodeId) }
+    }
+
+    /// Starts `item` (or one of its episodes) where the person left off, at the top of the
+    /// Queue; resumes it if it's already loaded.
     func play(_ item: LibraryItem, episode: Episode? = nil) async {
+        queue.moveToTop(item, episode: episode)
         if isCurrent(item, episode: episode) {
             resume()
             return
@@ -235,13 +243,18 @@ public final class Player {
             errorMessage = "Playback stopped: the server didn't send the audio."
             return
         }
-        guard position == timeline.tracks.count - 1 else { return } // the queue moves to the next file by itself
+        guard position == timeline.tracks.count - 1 else { return } // AVQueuePlayer moves to the next file by itself
         countListening()
         currentTime = timeline.duration
         isPlaying = false
         lastTick = nil
         sync()
         updateNowPlaying()
+        // Finished: off the Queue, and on to what's next.
+        if let finished = currentKey { queue.remove(finished) }
+        if let next = queue.entries.first {
+            Task { await play(next.item, episode: next.episode) }
+        }
     }
 
     private func checkSleepTimer() {

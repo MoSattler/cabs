@@ -33,7 +33,7 @@ Not drawn yet: Search, Settings, Downloads, Sleep-timer sheet, CarPlay.
 
 - **SwiftUI, iOS 17+**, Swift concurrency, `@Observable` models.
 - **AVFoundation** for playback; **MediaPlayer** for lock screen / Control Center / remote commands; **AVAudioSession** `.spokenAudio`.
-- **SwiftData** for local state (inbox triage, show settings, download index, pending progress).
+- **JSON files in Application Support** for local state, one per account (the queue now; inbox triage and show settings next). Small ordered lists don't need a database.
 - **URLSession** (async/await; background session for downloads). No third-party networking.
 - **Keychain** for tokens.
 
@@ -67,7 +67,7 @@ App (SwiftUI)
 ├─ Player/    PlaybackEngine (AVQueuePlayer over a session's tracks)
 │             NowPlaying (MPNowPlayingInfoCenter + MPRemoteCommandCenter)
 │             ProgressReporter (session sync + offline buffer)
-├─ Sync/      QueueStore (ordered local list)
+├─ Queue/     QueueStore (ordered list, stored per account)
 │             InboxStore (new-item detection + triage state)
 ├─ ABS/       APIClient (typed endpoints, auth refresh) · Models (Codable)
 └─ Storage/   SwiftData models · Keychain · DownloadManager

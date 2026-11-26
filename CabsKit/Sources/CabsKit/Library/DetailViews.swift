@@ -45,7 +45,20 @@ struct BookDetailView: View {
                     }
                 }
 
-                playButton
+                HStack(spacing: 8) {
+                    playButton
+                    Menu {
+                        QueueActions(item: item)
+                    } label: {
+                        Image(systemName: "text.line.last.and.arrowtriangle.forward")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 54, height: 54)
+                            .background(Theme.raised, in: .rect(cornerRadius: 14))
+                    }
+                    .menuIndicator(.hidden)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(player.queue.contains(item) ? "Queued. Queue options" : "Add to Queue")
+                }
 
                 if let description = book.media.metadata.description.map(Format.plainText), !description.isEmpty {
                     Text(description)
@@ -258,6 +271,7 @@ struct PodcastDetailView: View {
                                     Task { await player.play(item, episode: episode) }
                                 }
                             }
+                            .contextMenu { QueueActions(item: item, episode: episode) }
                             Divider().overlay(Theme.surface)
                         }
                     }

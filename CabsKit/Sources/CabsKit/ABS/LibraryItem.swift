@@ -2,7 +2,7 @@ import Foundation
 
 /// A book or a podcast in a library. List endpoints return it minified (counts, no chapters or
 /// episodes); `GET /api/items/:id?expanded=1` fills in `chapters` or `episodes`.
-public struct LibraryItem: Decodable, Sendable, Hashable, Identifiable {
+public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let libraryId: String
     public let mediaType: Library.MediaType
@@ -12,7 +12,7 @@ public struct LibraryItem: Decodable, Sendable, Hashable, Identifiable {
     /// Set on items in episode shelves: the episode the shelf is about.
     public let recentEpisode: Episode?
 
-    public struct Media: Decodable, Sendable, Hashable {
+    public struct Media: Codable, Sendable, Hashable {
         public let metadata: Metadata
         public let coverPath: String?
         public let duration: Double?
@@ -22,7 +22,7 @@ public struct LibraryItem: Decodable, Sendable, Hashable, Identifiable {
         public let episodes: [Episode]?
     }
 
-    public struct Metadata: Decodable, Sendable, Hashable {
+    public struct Metadata: Codable, Sendable, Hashable {
         public let title: String
         public let subtitle: String?
         /// Books.
@@ -41,14 +41,14 @@ public struct LibraryItem: Decodable, Sendable, Hashable, Identifiable {
     public var hasCover: Bool { media.coverPath != nil }
 }
 
-public struct Chapter: Decodable, Sendable, Hashable, Identifiable {
+public struct Chapter: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     public let start: Double
     public let end: Double
     public let title: String
 }
 
-public struct Episode: Decodable, Sendable, Hashable, Identifiable {
+public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let libraryItemId: String
     public let title: String
@@ -74,7 +74,7 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
 }
 
 /// Progress is per book, or per episode of a podcast.
-public struct ProgressKey: Hashable, Sendable {
+public struct ProgressKey: Codable, Hashable, Sendable {
     public let itemID: String
     public let episodeID: String?
 

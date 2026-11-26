@@ -83,7 +83,7 @@ extension LiveServerTests {
         let pride = try await liveItem("Pride and Prejudice", client)
         try await client.updateProgress(itemID: pride.id, episodeID: nil, currentTime: 43, duration: 135)
 
-        let player = Player(client: client, deviceID: "cabs-tests")
+        let player = Player(client: client, queue: QueueStore(fileURL: nil), deviceID: "cabs-tests")
         player.avPlayer.isMuted = true
         await player.play(pride)
         #expect(player.errorMessage == nil)
@@ -127,7 +127,7 @@ extension LiveServerTests {
         let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Field Notes Radio" })
         let episode = try #require(try await client.item(show.id).media.episodes?.max { ($0.publishedAt ?? 0) < ($1.publishedAt ?? 0) })
 
-        let player = Player(client: client, deviceID: "cabs-tests")
+        let player = Player(client: client, queue: QueueStore(fileURL: nil), deviceID: "cabs-tests")
         player.avPlayer.isMuted = true
         await player.play(show, episode: episode)
         #expect(player.session?.episodeId == episode.id)

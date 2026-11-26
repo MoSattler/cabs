@@ -9,6 +9,7 @@ public actor APIClient {
     public nonisolated let id = UUID()
     public nonisolated let serverURL: URL
     public nonisolated let username: String
+    public nonisolated let userID: String
 
     private var credentials: Credentials
     private var refreshTask: Task<Credentials, any Error>?
@@ -26,6 +27,7 @@ public actor APIClient {
         self.credentials = credentials
         self.serverURL = credentials.serverURL
         self.username = credentials.username
+        self.userID = credentials.userID
         self.store = store
         self.transport = transport
         self.auth = AuthService(transport: transport)

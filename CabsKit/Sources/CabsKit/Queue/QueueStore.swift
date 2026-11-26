@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// A book or an episode in the Queue.
-public struct QueueEntry: Codable, Sendable, Hashable, Identifiable {
+/// A book or an episode, as the Queue and the Inbox hold it.
+public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
     public let item: LibraryItem
     public let episode: Episode?
 
@@ -26,14 +26,14 @@ public struct QueueEntry: Codable, Sendable, Hashable, Identifiable {
 public final class QueueStore {
     public enum Position { case next, last }
 
-    public private(set) var entries: [QueueEntry] = []
+    public private(set) var entries: [MediaEntry] = []
     private let fileURL: URL?
 
     /// `fileURL` nil keeps the queue in memory only (tests, previews).
     public init(fileURL: URL?) {
         self.fileURL = fileURL
         if let fileURL, let data = try? Data(contentsOf: fileURL) {
-            entries = (try? JSONDecoder().decode([QueueEntry].self, from: data)) ?? []
+            entries = (try? JSONDecoder().decode([MediaEntry].self, from: data)) ?? []
         }
     }
 
@@ -45,13 +45,17 @@ public final class QueueStore {
     }
 
     public func contains(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
-        entries.contains { $0.id == ProgressKey(itemID: item.id, episodeID: episode?.id) }
+        contains(ProgressKey(itemID: item.id, episodeID: episode?.id))
+    }
+
+    func contains(_ id: ProgressKey) -> Bool {
+        entries.contains { $0.id == id }
     }
 
     /// Adds an entry, moving it if it's already queued. `next` goes right after `playing`
     /// (the entry loaded in the player), or to the top when nothing is loaded.
     public func add(_ item: LibraryItem, episode: Episode? = nil, at position: Position, playing: ProgressKey? = nil) {
-        let entry = QueueEntry(item: item, episode: episode)
+        let entry = MediaEntry(item: item, episode: episode)
         entries.removeAll { $0.id == entry.id }
         switch position {
         case .last:
@@ -110,6 +114,6 @@ extension LibraryItem {
             numEpisodes: media.episodes?.count ?? media.numEpisodes,
             chapters: nil, episodes: nil
         )
-        return LibraryItem(id: id, libraryId: libraryId, mediaType: mediaType, updatedAt: updatedAt, media: media, recentEpisode: nil)
+        return LibraryItem(id: id, libraryId: libraryId, mediaType: mediaType, addedAt: addedAt, updatedAt: updatedAt, media: media, recentEpisode: nil)
     }
 }

@@ -32,13 +32,16 @@ struct MainTabView: View {
     let client: APIClient
 
     @State private var player: Player
+    @State private var inbox: InboxStore
     @State private var showsPlayer = false
+    @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel, client: APIClient) {
         self.app = app
         self.client = client
         let queue = QueueStore(fileURL: QueueStore.file(userID: client.userID))
         _player = State(initialValue: Player(client: client, queue: queue))
+        _inbox = State(initialValue: InboxStore(fileURL: InboxStore.file(userID: client.userID)))
     }
 
     var body: some View {
@@ -47,22 +50,23 @@ struct MainTabView: View {
                 .miniPlayerInset(client: client) { showsPlayer = true }
             .tabItem { Label("Queue", systemImage: "list.bullet") }
 
-            EmptyStateView(
-                title: "Inbox",
-                symbol: "tray",
-                heading: "Inbox zero",
-                message: "New episodes from your podcasts and books added to your libraries show up here."
-            )
-            .miniPlayerInset(client: client) { showsPlayer = true }
-            .tabItem { Label("Inbox", systemImage: "tray") }
+            InboxView(client: client, refresh: refreshInbox)
+                .miniPlayerInset(client: client) { showsPlayer = true }
+                .tabItem { Label("Inbox", systemImage: "tray") }
+                .badge(inbox.visibleEntries(hiding: player.queue).count)
 
             LibraryView(app: app, client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
         }
         .environment(player)
+        .environment(inbox)
         .fullScreen(isPresented: $showsPlayer) {
             PlayerView(client: client).environment(player)
+        }
+        .task { await refreshInbox() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refreshInbox() } }
         }
         .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -71,6 +75,11 @@ struct MainTabView: View {
         }
         // Signed out or session expired: stop the audio, which plays from public session URLs.
         .onDisappear { Task { await player.stop() } }
+    }
+
+    /// Checks for new books and episodes. Offline or a server hiccup just means no new items this time.
+    private func refreshInbox() async {
+        try? await inbox.refresh(client: client, queue: player.queue)
     }
 }
 

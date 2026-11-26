@@ -87,16 +87,21 @@ extension LiveServerTests {
         let items = try await client.items(in: books.id, page: 0, limit: 50).results
         let frankenstein = try #require(items.first { $0.title == "Frankenstein" })
         let study = try #require(items.first { $0.title == "A Study in Scarlet" })
-        try await client.updateProgress(itemID: frankenstein.id, episodeID: nil, currentTime: 57, duration: 60)
+        // Outside the server's "finished" window (the last 10 s), or it restarts the book from 0.
+        // Twice: if an earlier run finished it, un-finishing first resets the position to 0.
+        for _ in 0..<2 {
+            try await client.updateProgress(itemID: frankenstein.id, episodeID: nil, currentTime: 48, duration: 60)
+        }
 
         let queue = QueueStore(fileURL: nil)
         queue.add(study, at: .last)
         let player = Player(client: client, queue: queue, deviceID: "cabs-tests")
         player.avPlayer.isMuted = true
         await player.play(frankenstein)
+        player.setRate(2)
         #expect(queue.entries.map(\.title) == ["Frankenstein", "A Study in Scarlet"])
 
-        for _ in 0..<40 where player.session?.libraryItemId != study.id {
+        for _ in 0..<60 where player.session?.libraryItemId != study.id {
             try await Task.sleep(for: .milliseconds(250))
         }
         #expect(player.session?.libraryItemId == study.id, "did not move on to the next item")

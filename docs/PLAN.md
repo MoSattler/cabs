@@ -81,10 +81,11 @@ Rules that keep it simple:
 
 ## Inbox rules
 
-- "New" = podcast episode published, or book `addedAt`, after the user's **inbox watermark** (set at first sign-in, so the Inbox starts empty instead of holding the whole library).
+- "New" = a book or episode whose `addedAt` (server time) is after the **watermark**: the newest `addedAt` seen at the last check. The first check only sets it, so the Inbox starts empty instead of holding the whole library, and server time avoids clock skew. Each check looks at the newest 50 per library.
 - An item leaves the Inbox when it is queued, archived, started, or finished anywhere.
 - Per-show routing applies at detection time: Inbox (default), Queue (append), or Archive.
-- Detection runs on launch, on foreground, and from a background refresh task.
+- Detection runs on launch and on foreground. A background refresh task (`BGAppRefreshTask`) is still to do.
+- Every triage can be undone for a few seconds.
 
 ## Milestones
 

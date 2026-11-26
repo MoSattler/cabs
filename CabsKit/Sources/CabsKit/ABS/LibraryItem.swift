@@ -6,6 +6,8 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let libraryId: String
     public let mediaType: Library.MediaType
+    /// Milliseconds since 1970: when the server found it. The Inbox uses it to spot new books.
+    public let addedAt: Double?
     /// Milliseconds since 1970. Part of the cover URL, so an edited cover is fetched again.
     public let updatedAt: Double
     public let media: Media
@@ -55,6 +57,8 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public let description: String?
     /// Milliseconds since 1970.
     public let publishedAt: Double?
+    /// Milliseconds since 1970: when it arrived on the server. The Inbox uses it to spot new episodes.
+    public let addedAt: Double?
     public let duration: Double?
 
     public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }

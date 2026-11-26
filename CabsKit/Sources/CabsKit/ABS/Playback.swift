@@ -64,11 +64,13 @@ extension APIClient {
     }
 
     /// Saves a position without a session, for when the session is gone (server restarted).
+    /// A position within a second of the end counts as finished; anything else as not finished.
     public func updateProgress(itemID: String, episodeID: String?, currentTime: Double, duration: Double) async throws {
-        struct Body: Encodable { let currentTime: Double; let duration: Double; let progress: Double }
+        struct Body: Encodable { let currentTime: Double; let duration: Double; let progress: Double; let isFinished: Bool }
         let path = ["api/me/progress", itemID, episodeID].compactMap(\.self).joined(separator: "/")
         let progress = duration > 0 ? min(currentTime / duration, 1) : 0
-        _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: progress))
+        let finished = duration > 0 && currentTime >= duration - 1
+        _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: progress, isFinished: finished))
     }
 
     public nonisolated func trackURL(session: PlaybackSession, track: AudioTrack) -> URL {

@@ -71,6 +71,7 @@ import Testing
         #expect(server.requests[1].httpMethod == "PATCH")
         #expect(server.requests[1].url?.path() == "/api/me/progress/item1")
         #expect(server.requests[1].jsonBody?["progress"] as? Double == 0.5)
+        #expect(server.requests[1].jsonBody?["isFinished"] as? Bool == false)
     }
 }
 

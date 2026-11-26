@@ -241,6 +241,8 @@ struct PodcastDetailView: View {
                     }
                 }
 
+                EpisodeRoutePicker(podcastID: item.id)
+
                 if let description = podcast.media.metadata.description.map(Format.plainText), !description.isEmpty {
                     Text(description)
                         .font(.system(size: 14))

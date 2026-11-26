@@ -1,8 +1,10 @@
 import CabsKit
 import SwiftUI
+import UIKit
 
 @main
 struct CabsApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var app = AppModel(store: KeychainCredentialStore())
 
     init() {
@@ -14,5 +16,13 @@ struct CabsApp: App {
         WindowGroup {
             RootView(app: app)
         }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Downloads run in a background URLSession; iOS wakes the app when they finish and wants
+    /// to hear when their events have been handled.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        DownloadManager.backgroundEventsCompletion = completionHandler
     }
 }

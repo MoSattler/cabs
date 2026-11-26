@@ -2,11 +2,13 @@ import AVFoundation
 import Foundation
 import Observation
 
-/// Plays one book or episode at a time through an Audiobookshelf playback session.
+/// Plays one book or episode at a time, through an Audiobookshelf playback session when the
+/// server can be reached, from downloaded files when they're there, or both.
 ///
 /// A multi-file book is one AVQueuePlayer item per file, starting at the file that holds the
 /// resume point; `Timeline` turns that into one time line. Position and real seconds listened
 /// go to the server every 15 seconds of listening, on pause, and when the session closes.
+/// Every position is also put in the outbox first, so nothing is lost offline.
 @MainActor
 @Observable
 public final class Player {
@@ -21,9 +23,20 @@ public final class Player {
     static let speeds: [Float] = [1.0, 1.2, 1.5, 1.8, 2.0, 0.8]
     static let syncInterval: Double = 15
 
-    private(set) var session: PlaybackSession?
-    /// The playing item (expanded), for its cover.
-    private(set) var item: LibraryItem?
+    /// What's loaded: titles for the screens, the item for its cover.
+    struct Loaded: Equatable {
+        let key: ProgressKey
+        let title: String
+        let author: String?
+        /// The book, or the episode's show.
+        let item: LibraryItem
+        /// Playing downloaded files.
+        let isLocal: Bool
+
+        var isEpisode: Bool { key.episodeID != nil }
+    }
+
+    private(set) var loaded: Loaded?
     private(set) var timeline: Timeline?
     /// Whether the person wants it playing; the audio may still be buffering.
     private(set) var isPlaying = false
@@ -37,6 +50,11 @@ public final class Player {
     var currentChapter: Chapter? { timeline?.chapter(at: currentTime) }
 
     let queue: QueueStore
+    let downloads: DownloadManager
+    let outbox: ProgressOutbox
+    /// The server's listening session; nil when playing a download offline.
+    private var session: PlaybackSession?
+    private var trackURLs: [URL] = []
     private let client: APIClient
     private let deviceID: String
     let avPlayer = AVQueuePlayer()
@@ -49,9 +67,11 @@ public final class Player {
     private var nowPlayingChapterID: Int?
     private let nowPlaying = NowPlaying()
 
-    init(client: APIClient, queue: QueueStore, deviceID: String = Player.storedDeviceID()) {
+    init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, deviceID: String = Player.storedDeviceID()) {
         self.client = client
         self.queue = queue
+        self.downloads = downloads
+        self.outbox = outbox
         self.deviceID = deviceID
         avPlayer.actionAtItemEnd = .advance
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
@@ -77,14 +97,12 @@ public final class Player {
     }
 
     func isCurrent(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
-        session?.libraryItemId == item.id && session?.episodeId == episode?.id
+        currentKey == ProgressKey(itemID: item.id, episodeID: episode?.id)
     }
 
     // MARK: Controls
 
-    var currentKey: ProgressKey? {
-        session.map { ProgressKey(itemID: $0.libraryItemId, episodeID: $0.episodeId) }
-    }
+    var currentKey: ProgressKey? { loaded?.key }
 
     /// Starts `item` (or one of its episodes) where the person left off, at the top of the
     /// Queue; resumes it if it's already loaded.
@@ -98,25 +116,47 @@ public final class Player {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
+        let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
+        let local = downloads.localPlayback(for: key)
         do {
-            let session = try await client.startPlayback(itemID: item.id, episodeID: episode?.id, deviceID: deviceID)
-            guard session.isDirectPlay, !session.audioTracks.isEmpty else {
+            // A session keeps the server up to date even for downloads; offline, the download plays alone.
+            var session: PlaybackSession?
+            do {
+                session = try await client.startPlayback(itemID: item.id, episodeID: episode?.id, deviceID: deviceID)
+            } catch CabsError.network(let message) {
+                guard local != nil else { throw CabsError.network(message) }
+            }
+            if let session, local == nil, !session.isDirectPlay || session.audioTracks.isEmpty {
                 try? await client.closeSession(session.id, currentTime: session.currentTime, timeListened: 0, duration: session.duration)
                 throw CabsError.unsupportedAudioFormat
             }
             self.session = session
-            self.item = session.libraryItem ?? item
-            timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
-            await load(at: session.currentTime)
+            if let local {
+                timeline = Timeline(tracks: local.tracks, chapters: local.download.chapters, duration: local.download.duration)
+                trackURLs = local.urls
+            } else if let session {
+                timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
+                trackURLs = timeline?.tracks.map { client.trackURL(session: session, track: $0) } ?? []
+            }
+            loaded = Loaded(
+                key: key,
+                title: session?.displayTitle ?? episode?.title ?? item.title,
+                author: session?.displayAuthor ?? item.author,
+                item: session?.libraryItem ?? item,
+                isLocal: local != nil
+            )
+            // A position listened offline and not sent yet is newer than the server's.
+            let start = outbox.position(for: key)?.currentTime ?? session?.currentTime ?? 0
+            await load(at: start)
             resume()
-            nowPlaying.loadArtwork(for: self.item, client: client)
+            nowPlaying.loadArtwork(for: loaded?.item, client: client)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
     func resume() {
-        guard session != nil else { return }
+        guard loaded != nil else { return }
         if currentTime >= duration - 0.5 {
             // Finished: start over rather than sit at the end.
             Task { await seek(to: 0); start() }
@@ -203,12 +243,12 @@ public final class Player {
 
     /// Queues the files from the one holding `time` to the end, positioned at `time`.
     private func load(at time: Double) async {
-        guard let session, let timeline else { return }
+        guard let timeline, trackURLs.count == timeline.tracks.count else { return }
         avPlayer.removeAllItems()
         trackOfItem = [:]
         let (first, offset) = timeline.locate(time)
         for position in first..<timeline.tracks.count {
-            let item = AVPlayerItem(url: client.trackURL(session: session, track: timeline.tracks[position]))
+            let item = AVPlayerItem(url: trackURLs[position])
             trackOfItem[ObjectIdentifier(item)] = position
             avPlayer.insert(item, after: nil)
         }
@@ -280,20 +320,26 @@ public final class Player {
         lastTick = isPlaying ? now : nil
     }
 
-    /// Sends position and listened time. Syncs run one after another, so an older position
-    /// never lands after a newer one. A session the server lost falls back to saving progress.
+    /// Records the position in the outbox, then sends it with the listened time. Syncs run one
+    /// after another, so an older position never lands after a newer one. A session the server
+    /// lost falls back to saving progress; without a session (offline) it waits in the outbox.
     private func sync() {
-        guard let session else { return }
+        guard let loaded else { return }
         let listened = listenedSinceSync
         listenedSinceSync = 0
-        let time = currentTime, duration = self.duration, client = self.client
+        let time = currentTime, duration = self.duration, client = self.client, outbox = self.outbox
+        let recordedAt = outbox.record(loaded.key, currentTime: time, duration: duration)
+        guard let session else { return }
         let previous = syncTask
         syncTask = Task {
             await previous?.value
             do {
                 try await client.syncSession(session.id, currentTime: time, timeListened: listened, duration: duration)
+                outbox.delivered(loaded.key, recordedAt: recordedAt)
             } catch CabsError.server(status: 404) {
-                try? await client.updateProgress(itemID: session.libraryItemId, episodeID: session.episodeId, currentTime: time, duration: duration)
+                if (try? await client.updateProgress(itemID: loaded.key.itemID, episodeID: loaded.key.episodeID, currentTime: time, duration: duration)) != nil {
+                    outbox.delivered(loaded.key, recordedAt: recordedAt)
+                }
             } catch {
                 listenedSinceSync += listened // try again with the next sync
             }
@@ -301,7 +347,7 @@ public final class Player {
     }
 
     private func closeSession() async {
-        guard let session else { return }
+        guard let loaded else { return }
         if isPlaying {
             avPlayer.pause()
             countListening()
@@ -309,13 +355,17 @@ public final class Player {
         }
         let listened = listenedSinceSync
         listenedSinceSync = 0
+        let recordedAt = outbox.record(loaded.key, currentTime: currentTime, duration: duration)
         await syncTask?.value
-        try? await client.closeSession(session.id, currentTime: currentTime, timeListened: listened, duration: duration)
+        if let session, (try? await client.closeSession(session.id, currentTime: currentTime, timeListened: listened, duration: duration)) != nil {
+            outbox.delivered(loaded.key, recordedAt: recordedAt)
+        }
         avPlayer.removeAllItems()
         trackOfItem = [:]
+        trackURLs = []
         self.session = nil
+        self.loaded = nil
         timeline = nil
-        item = nil
         sleepTimer = .off
         sleepAt = nil
     }

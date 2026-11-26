@@ -99,7 +99,7 @@ Rules that keep it simple:
 | M2 ✅ | PlaybackEngine, mini player + Player, session sync, Now Playing, speed, sleep timer | Plays a multi-file book across track boundaries; progress shows in ABS web UI |
 | M3 ✅ | Queue: add, reorder, auto-advance, remove when finished | Finishing an item plays the next one; a book finished on another device drops out |
 | M4 ✅ | Inbox: detection, triage, per-show routing, Undo | New episode lands in Inbox; routing rules respected |
-| M5 | Downloads + offline playback + offline session upload | Airplane-mode listening syncs when back online |
+| M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
 | M6 | Search, Settings, CarPlay, widgets, accessibility pass | — |
 
 ## Risks to spike early (in M0/M2)
@@ -108,6 +108,9 @@ Rules that keep it simple:
 - **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA) need the server's HLS transcode, which needs authenticated segment requests. M2 shows an error for these.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
+
+- **Downloads finishing in the background:** iOS relaunches the app to hand over finished background downloads, but the download session is created with the tab view. Check on a device that downloads finish while the app is suspended; if not, create the session at launch.
+- **Offline listening time:** offline positions reach the server, but the seconds listened offline don't count towards the server's listening stats (that needs `POST /api/session/local`).
 
 ## Open decisions
 

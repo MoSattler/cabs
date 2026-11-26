@@ -40,7 +40,13 @@ struct MainTabView: View {
         self.app = app
         self.client = client
         let queue = QueueStore(fileURL: QueueStore.file(userID: client.userID))
-        _player = State(initialValue: Player(client: client, queue: queue))
+        let downloads = DownloadManager(
+            client: client,
+            root: DownloadManager.root(userID: client.userID),
+            configuration: DownloadManager.backgroundConfiguration(userID: client.userID)
+        )
+        let outbox = ProgressOutbox(fileURL: ProgressOutbox.file(userID: client.userID))
+        _player = State(initialValue: Player(client: client, queue: queue, downloads: downloads, outbox: outbox))
         _inbox = State(initialValue: InboxStore(fileURL: InboxStore.file(userID: client.userID)))
     }
 
@@ -74,11 +80,16 @@ struct MainTabView: View {
             Text(player.errorMessage ?? "")
         }
         // Signed out or session expired: stop the audio, which plays from public session URLs.
-        .onDisappear { Task { await player.stop() } }
+        .onDisappear {
+            player.downloads.stop()
+            Task { await player.stop() }
+        }
     }
 
-    /// Checks for new books and episodes. Offline or a server hiccup just means no new items this time.
+    /// On launch and foreground: sends positions recorded offline, then checks for new books
+    /// and episodes. Offline or a server hiccup just means nothing new this time.
     private func refreshInbox() async {
+        await player.outbox.flush(client: client)
         try? await inbox.refresh(client: client, queue: player.queue)
     }
 }

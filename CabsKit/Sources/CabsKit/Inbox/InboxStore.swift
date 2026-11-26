@@ -175,7 +175,7 @@ struct RecentEpisode: Decodable {
             updatedAt: try container.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0,
             media: LibraryItem.Media(
                 metadata: podcast.metadata, coverPath: podcast.coverPath, duration: nil,
-                numChapters: nil, numEpisodes: nil, chapters: nil, episodes: nil
+                numChapters: nil, numEpisodes: nil, chapters: nil, episodes: nil, tracks: nil
             ),
             recentEpisode: nil
         )

@@ -58,6 +58,7 @@ struct BookDetailView: View {
                     .menuIndicator(.hidden)
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.queue.contains(item) ? "Queued. Queue options" : "Add to Queue")
+                    DownloadButton(item: item)
                 }
 
                 if let description = book.media.metadata.description.map(Format.plainText), !description.isEmpty {
@@ -265,7 +266,8 @@ struct PodcastDetailView: View {
                             EpisodeRow(
                                 episode: episode,
                                 progress: progress[ProgressKey(itemID: podcast.id, episodeID: episode.id)],
-                                isPlaying: isCurrent && player.isPlaying
+                                isPlaying: isCurrent && player.isPlaying,
+                                isDownloaded: player.downloads.state(of: ProgressKey(itemID: item.id, episodeID: episode.id)) == .done
                             ) {
                                 if isCurrent {
                                     player.togglePlayPause()
@@ -273,7 +275,10 @@ struct PodcastDetailView: View {
                                     Task { await player.play(item, episode: episode) }
                                 }
                             }
-                            .contextMenu { QueueActions(item: item, episode: episode) }
+                            .contextMenu {
+                                QueueActions(item: item, episode: episode)
+                                DownloadActions(item: item, episode: episode)
+                            }
                             Divider().overlay(Theme.surface)
                         }
                     }
@@ -305,6 +310,7 @@ private struct EpisodeRow: View {
     let episode: Episode
     let progress: MediaProgress?
     let isPlaying: Bool
+    let isDownloaded: Bool
     let play: () -> Void
 
     var body: some View {
@@ -314,9 +320,16 @@ private struct EpisodeRow: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(progress?.isFinished == true ? Theme.tertiary : Theme.text)
                     .lineLimit(2)
-                Text(meta)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondary)
+                HStack(spacing: 4) {
+                    if isDownloaded {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .foregroundStyle(Theme.positive)
+                            .accessibilityLabel("Downloaded")
+                    }
+                    Text(meta)
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.secondary)
             }
             Spacer()
             if let tag {

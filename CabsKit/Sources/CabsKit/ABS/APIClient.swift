@@ -94,6 +94,29 @@ public actor APIClient {
         store.clear()
     }
 
+    /// A GET request for `path` with a token good for at least five more minutes, for work
+    /// that runs outside this client (file downloads).
+    public func authorizedRequest(_ path: String) async throws -> URLRequest {
+        var token = credentials.accessToken
+        if let expiry = Self.expiry(of: token), expiry.timeIntervalSinceNow < 300 {
+            token = try await refreshed(replacing: token).accessToken
+        }
+        var request = try URLRequest(url: serverURL, path: path, method: "GET")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// The `exp` claim of a JWT, or nil if it has none.
+    static func expiry(of token: String) -> Date? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        struct Claims: Decodable { let exp: Double? }
+        guard let data = Data(base64Encoded: payload), let exp = (try? JSONDecoder().decode(Claims.self, from: data))?.exp else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
     // MARK: Plumbing
 
     func send(

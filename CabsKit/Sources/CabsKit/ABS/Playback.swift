@@ -22,11 +22,29 @@ public struct PlaybackSession: Decodable, Sendable {
     public var isDirectPlay: Bool { playMethod == 0 }
 }
 
-public struct AudioTrack: Decodable, Sendable, Hashable {
+public struct AudioTrack: Codable, Sendable, Hashable {
     public let index: Int
     public let startOffset: Double
     public let duration: Double
     public let mimeType: String?
+    /// `/api/items/:id/file/:ino`: the file itself, for downloading (needs the token).
+    public var contentUrl: String?
+    public var metadata: FileMetadata?
+
+    public struct FileMetadata: Codable, Sendable, Hashable {
+        /// ".mp3", ".m4b", …
+        public let ext: String?
+        public let size: Int64?
+    }
+
+    init(index: Int, startOffset: Double, duration: Double, mimeType: String?, contentUrl: String? = nil, metadata: FileMetadata? = nil) {
+        self.index = index
+        self.startOffset = startOffset
+        self.duration = duration
+        self.mimeType = mimeType
+        self.contentUrl = contentUrl
+        self.metadata = metadata
+    }
 }
 
 /// Formats AVPlayer plays natively; anything else would need the server's HLS transcode.

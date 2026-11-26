@@ -42,20 +42,20 @@ final class NowPlaying {
     }
 
     func update(from player: Player) {
-        guard let session = player.session else {
+        guard let loaded = player.loaded else {
             clear()
             return
         }
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: player.currentChapter?.title ?? session.displayTitle,
-            MPMediaItemPropertyAlbumTitle: session.displayTitle,
+            MPMediaItemPropertyTitle: player.currentChapter?.title ?? loaded.title,
+            MPMediaItemPropertyAlbumTitle: loaded.isEpisode ? loaded.item.title : loaded.title,
             MPMediaItemPropertyPlaybackDuration: player.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: player.currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: player.isPlaying ? Double(player.rate) : 0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(player.rate),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        if let author = session.displayAuthor { info[MPMediaItemPropertyArtist] = author }
+        if let author = loaded.author { info[MPMediaItemPropertyArtist] = author }
         #if os(iOS)
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         #endif

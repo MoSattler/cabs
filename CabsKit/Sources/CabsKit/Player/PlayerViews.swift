@@ -8,7 +8,8 @@ struct MiniPlayer: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        if let session = player.session, let item = player.item {
+        if let loaded = player.loaded {
+            let item = loaded.item
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     Button(action: open) {
@@ -16,10 +17,10 @@ struct MiniPlayer: View {
                             CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6)
                                 .frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(session.displayTitle)
+                                Text(loaded.title)
                                     .font(.system(size: 15, weight: .semibold))
                                     .lineLimit(1)
-                                Text(subtitle(session))
+                                Text(subtitle(loaded))
                                     .font(.system(size: 13))
                                     .foregroundStyle(Theme.secondary)
                                     .lineLimit(1)
@@ -29,7 +30,7 @@ struct MiniPlayer: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Open player, \(session.displayTitle)")
+                    .accessibilityLabel("Open player, \(loaded.title)")
 
                     Button(action: player.togglePlayPause) {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -60,9 +61,9 @@ struct MiniPlayer: View {
         }
     }
 
-    private func subtitle(_ session: PlaybackSession) -> String {
+    private func subtitle(_ loaded: Player.Loaded) -> String {
         let left = Format.duration(max(player.duration - player.currentTime, 0)) + " left"
-        if session.episodeId != nil, let show = player.item?.title { return "\(show) · \(left)" }
+        if loaded.isEpisode { return "\(loaded.item.title) · \(left)" }
         if let chapter = player.currentChapter { return "\(chapter.title) · \(left)" }
         return left
     }
@@ -98,8 +99,8 @@ struct PlayerView: View {
 
     var body: some View {
         Group {
-            if let session = player.session, let item = player.item, let timeline = player.timeline {
-                content(session: session, item: item, timeline: timeline)
+            if let loaded = player.loaded, let timeline = player.timeline {
+                content(loaded: loaded, timeline: timeline)
             } else {
                 Color.clear.onAppear { dismiss() }
             }
@@ -109,8 +110,9 @@ struct PlayerView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func content(session: PlaybackSession, item: LibraryItem, timeline: Timeline) -> some View {
+    private func content(loaded: Player.Loaded, timeline: Timeline) -> some View {
         let time = scrubTime ?? player.currentTime
+        let item = loaded.item
         return VStack(spacing: 0) {
             HStack {
                 Button { dismiss() } label: {
@@ -121,7 +123,7 @@ struct PlayerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close player")
                 Spacer()
-                Text(session.episodeId == nil ? "AUDIOBOOK" : item.title.uppercased())
+                Text(loaded.isEpisode ? item.title.uppercased() : (loaded.isLocal ? "AUDIOBOOK · DOWNLOADED" : "AUDIOBOOK"))
                     .font(.system(size: 13, weight: .semibold))
                     .tracking(0.5)
                     .foregroundStyle(Theme.secondary)
@@ -141,10 +143,10 @@ struct PlayerView: View {
                         .foregroundStyle(Theme.accent)
                         .lineLimit(1)
                 }
-                Text(session.displayTitle)
+                Text(loaded.title)
                     .font(.system(size: 22, weight: .bold))
                     .lineLimit(2)
-                if let author = session.displayAuthor {
+                if let author = loaded.author {
                     Text(author)
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.secondary)

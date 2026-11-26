@@ -112,7 +112,7 @@ extension LibraryItem {
             metadata: media.metadata, coverPath: media.coverPath, duration: media.duration,
             numChapters: media.chapters?.count ?? media.numChapters,
             numEpisodes: media.episodes?.count ?? media.numEpisodes,
-            chapters: nil, episodes: nil
+            chapters: nil, episodes: nil, tracks: nil
         )
         return LibraryItem(id: id, libraryId: libraryId, mediaType: mediaType, addedAt: addedAt, updatedAt: updatedAt, media: media, recentEpisode: nil)
     }

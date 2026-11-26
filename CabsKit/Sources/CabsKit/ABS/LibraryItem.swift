@@ -22,6 +22,8 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let numEpisodes: Int?
         public let chapters: [Chapter]?
         public let episodes: [Episode]?
+        /// Expanded books: the audio files in order.
+        public let tracks: [AudioTrack]?
     }
 
     public struct Metadata: Codable, Sendable, Hashable {
@@ -60,6 +62,9 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     /// Milliseconds since 1970: when it arrived on the server. The Inbox uses it to spot new episodes.
     public let addedAt: Double?
     public let duration: Double?
+    /// Expanded podcasts: the episode's file and chapters.
+    public let audioTrack: AudioTrack?
+    public let chapters: [Chapter]?
 
     public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
@@ -72,6 +77,8 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
     public let progress: Double
     public let currentTime: Double
     public let isFinished: Bool
+    /// Milliseconds since 1970.
+    public let lastUpdate: Double?
 
     public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
     public var remaining: Double { max(duration - currentTime, 0) }

@@ -84,7 +84,7 @@ extension LiveServerTests {
         let pride = try await liveItem("Pride and Prejudice", client)
         try await client.updateProgress(itemID: pride.id, episodeID: nil, currentTime: 43, duration: 135)
 
-        let player = Player(client: client, queue: QueueStore(fileURL: nil), deviceID: "cabs-tests")
+        let player = Player.forTests(client)
         player.avPlayer.isMuted = true
         await player.play(pride)
         #expect(player.errorMessage == nil)
@@ -117,7 +117,7 @@ extension LiveServerTests {
         #expect(abs(player.currentTime - 45) < 1)
 
         await player.stop()
-        #expect(player.session == nil)
+        #expect(player.loaded == nil)
     }
 
     @MainActor
@@ -128,11 +128,11 @@ extension LiveServerTests {
         let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Field Notes Radio" })
         let episode = try #require(try await client.item(show.id).media.episodes?.max { ($0.publishedAt ?? 0) < ($1.publishedAt ?? 0) })
 
-        let player = Player(client: client, queue: QueueStore(fileURL: nil), deviceID: "cabs-tests")
+        let player = Player.forTests(client)
         player.avPlayer.isMuted = true
         await player.play(show, episode: episode)
-        #expect(player.session?.episodeId == episode.id)
-        #expect(player.session?.displayTitle == episode.title)
+        #expect(player.loaded?.key.episodeID == episode.id)
+        #expect(player.loaded?.title == episode.title)
         try await Task.sleep(for: .seconds(2))
         #expect(player.currentTime > 1)
         await player.stop()

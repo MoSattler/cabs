@@ -264,6 +264,7 @@ struct AccountSheet: View {
     @State private var isSigningOut = false
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("Account")
@@ -281,6 +282,7 @@ struct AccountSheet: View {
             }
             .padding(.horizontal, 14)
             .background(Theme.surface, in: .rect(cornerRadius: 14))
+            DownloadsSection()
             Button(role: .destructive) {
                 isSigningOut = true
                 Task {
@@ -296,12 +298,12 @@ struct AccountSheet: View {
             .buttonStyle(.plain)
             .foregroundStyle(Theme.accent)
             .disabled(isSigningOut)
-            Spacer()
         }
         .padding(20)
+        }
         .background(Theme.background)
         .foregroundStyle(Theme.text)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
     }
 

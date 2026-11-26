@@ -95,16 +95,16 @@ extension LiveServerTests {
 
         let queue = QueueStore(fileURL: nil)
         queue.add(study, at: .last)
-        let player = Player(client: client, queue: queue, deviceID: "cabs-tests")
+        let player = Player.forTests(client, queue: queue)
         player.avPlayer.isMuted = true
         await player.play(frankenstein)
         player.setRate(2)
         #expect(queue.entries.map(\.title) == ["Frankenstein", "A Study in Scarlet"])
 
-        for _ in 0..<60 where player.session?.libraryItemId != study.id {
+        for _ in 0..<60 where player.loaded?.key.itemID != study.id {
             try await Task.sleep(for: .milliseconds(250))
         }
-        #expect(player.session?.libraryItemId == study.id, "did not move on to the next item")
+        #expect(player.loaded?.key.itemID == study.id, "did not move on to the next item")
         #expect(queue.entries.map(\.title) == ["A Study in Scarlet"])
         try await Task.sleep(for: .seconds(1))
         #expect(player.isPlaying)

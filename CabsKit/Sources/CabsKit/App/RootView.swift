@@ -32,6 +32,8 @@ struct MainTabView: View {
     let session: Session
 
     @State private var showsPlayer = false
+    /// Counts the times the player finished opening or closing.
+    @State private var playerSettled = 0
     @State private var tab = Tab.queue
 
     enum Tab { case queue, inbox, library, search }
@@ -67,13 +69,21 @@ struct MainTabView: View {
         .environment(session.inbox)
         .environment(session.shows)
         // A sheet, so the player can be swiped down as well as closed with its button.
-        .sheet(isPresented: $showsPlayer) {
+        .sheet(isPresented: $showsPlayer, onDismiss: { playerSettled += 1 }) {
             PlayerView(client: client)
                 .environment(player)
                 .presentationDragIndicator(.visible)
         }
-        // A tap from the phone when the player opens and when it closes, as in Castro.
+        // As in Castro: a tap from the phone when the player starts to open or close, and a
+        // stronger one when it has arrived.
         .sensoryFeedback(.impact, trigger: showsPlayer)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: playerSettled)
+        .task(id: showsPlayer) {
+            // A sheet reports when it is gone (onDismiss) but not when it is up: this is the
+            // length of its rise.
+            guard showsPlayer, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            playerSettled += 1
+        }
         // The player screen is about what's loaded; with nothing loaded it closes.
         .onChange(of: player.loaded == nil) { _, isEmpty in
             if isEmpty { showsPlayer = false }

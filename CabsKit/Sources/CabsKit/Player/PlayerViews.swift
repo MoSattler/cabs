@@ -183,6 +183,9 @@ struct PlayerView: View {
     /// The sleep timer's choices: minutes, or the end of the chapter.
     enum Sleep: Hashable { case off, minutes(Int), chapter }
 
+    /// Castro's steps.
+    static let sleepMinutes = [5, 10, 15, 20, 30, 40, 50, 60]
+
     var body: some View {
         Group {
             if let loaded = player.loaded, let timeline = player.timeline {
@@ -199,7 +202,7 @@ struct PlayerView: View {
         let item = loaded.item
         return VStack(spacing: 0) {
             ZStack {
-                Picker("Page", selection: $page) {
+                Picker("Page", selection: Binding(get: { page }, set: { new in withAnimation { page = new } })) {
                     Image(systemName: "square").accessibilityLabel("Cover").tag(Page.cover)
                     Image(systemName: "gearshape.fill").accessibilityLabel("Sleep timer and speed").tag(Page.settings)
                 }
@@ -217,19 +220,49 @@ struct PlayerView: View {
                 }
             }
             .padding(.top, 12)
+            .padding(.horizontal, 24)
 
-            Group {
-                switch page {
-                case .cover:
-                    CoverView(item: item, client: client, pixelWidth: 900, cornerRadius: 16)
-                        .frame(maxWidth: 320)
-                case .settings:
-                    settings(timeline: timeline)
-                }
+            pages(item: item, timeline: timeline)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 16)
+
+            controls(loaded: loaded, timeline: timeline, time: time)
+                .padding(.horizontal, 24)
+        }
+        .padding(.bottom, 12)
+        .sheet(isPresented: $showsChapters) {
+            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime), time: player.currentTime) { chapter in
+                Task { await player.seek(to: chapter.start) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.vertical, 16)
+        }
+    }
 
+    /// The two pages, swiped between sideways or chosen at the top.
+    @ViewBuilder
+    private func pages(item: LibraryItem, timeline: Timeline) -> some View {
+        let cover = CoverView(item: item, client: client, pixelWidth: 900, cornerRadius: 16)
+            .frame(maxWidth: 320)
+            .padding(.horizontal, 24)
+        let settings = settings(timeline: timeline)
+            .padding(.horizontal, 24)
+        #if os(iOS)
+        TabView(selection: $page) {
+            cover.tag(Page.cover)
+            settings.tag(Page.settings)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        #else
+        switch page {
+        case .cover: cover
+        case .settings: settings
+        }
+        #endif
+    }
+
+    /// What stays under both pages: chapter, title, transport, scrubber and the row of extras.
+    private func controls(loaded: Player.Loaded, timeline: Timeline, time: Double) -> some View {
+        let item = loaded.item
+        return VStack(spacing: 0) {
             if let chapter = timeline.chapter(at: time) {
                 chapterBar(chapter, timeline: timeline)
             }
@@ -255,13 +288,6 @@ struct PlayerView: View {
 
             extras(loaded: loaded, timeline: timeline)
                 .padding(.top, 14)
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 12)
-        .sheet(isPresented: $showsChapters) {
-            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime), time: player.currentTime) { chapter in
-                Task { await player.seek(to: chapter.start) }
-            }
         }
     }
 
@@ -299,8 +325,10 @@ struct PlayerView: View {
                     .font(.subheadline.weight(.semibold))
                 Picker("Sleep timer", selection: Binding(get: { sleepChoice }, set: { setSleep($0) })) {
                     Text("Off").tag(Sleep.off)
-                    ForEach([15, 30, 45, 60], id: \.self) { Text("\($0)").tag(Sleep.minutes($0)) }
-                    if !timeline.chapters.isEmpty { Text("Chapter").tag(Sleep.chapter) }
+                    ForEach(Self.sleepMinutes, id: \.self) { Text("\($0)").tag(Sleep.minutes($0)) }
+                    if !timeline.chapters.isEmpty {
+                        Image(systemName: "book.closed").accessibilityLabel("End of chapter").tag(Sleep.chapter)
+                    }
                 }
                 .pickerStyle(.segmented)
             }
@@ -315,21 +343,18 @@ struct PlayerView: View {
         }
     }
 
-    /// The minutes chosen aren't kept, only when the timer ends: show the choice nearest to it.
     private var sleepChoice: Sleep {
         switch player.sleepTimer {
-        case .off: return .off
-        case .endOfChapter: return .chapter
-        case .until(let date):
-            let minutes = date.timeIntervalSinceNow / 60
-            return .minutes([15, 30, 45, 60].min { abs(Double($0) - minutes) < abs(Double($1) - minutes) } ?? 15)
+        case .off: .off
+        case .endOfChapter: .chapter
+        case .until(_, let minutes): .minutes(minutes)
         }
     }
 
     private func setSleep(_ choice: Sleep) {
         switch choice {
         case .off: player.setSleepTimer(.off)
-        case .minutes(let minutes): player.setSleepTimer(.until(Date().addingTimeInterval(Double(minutes) * 60)))
+        case .minutes(let minutes): player.setSleepTimer(.until(Date().addingTimeInterval(Double(minutes) * 60), minutes: minutes))
         case .chapter: player.setSleepTimer(.endOfChapter)
         }
     }
@@ -436,7 +461,7 @@ struct PlayerView: View {
         switch player.sleepTimer {
         case .off: "Sleep timer"
         case .endOfChapter: "Sleeps at the end of the chapter"
-        case .until(let date): "Sleeps in \(max(Int(date.timeIntervalSinceNow / 60) + 1, 1)) min"
+        case .until(let date, _): "Sleeps in \(max(Int(date.timeIntervalSinceNow / 60) + 1, 1)) min"
         }
     }
 }

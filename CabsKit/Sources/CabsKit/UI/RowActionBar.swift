@@ -22,7 +22,8 @@ struct RowActionBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+            // By position: a button that changes from Play to Pause stays the same button.
+            ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                 Button(action: action.run) {
                     Image(systemName: action.symbol)
                         .font(.system(size: 20, weight: .semibold))

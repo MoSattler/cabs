@@ -16,7 +16,8 @@ import Observation
 public final class Player {
     public enum SleepTimer: Equatable, Sendable {
         case off
-        case until(Date)
+        /// Stops at the date; `minutes` is what was chosen.
+        case until(Date, minutes: Int)
         case endOfChapter
     }
 
@@ -86,6 +87,16 @@ public final class Player {
         avPlayer.actionAtItemEnd = .advance
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
+        }
+        // The system can refuse or stop playback without being asked: another app holds the
+        // audio, or the app may not play in the background. That is a pause, and shows as one.
+        NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: avPlayer, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+            guard reason == .setRateFailed || reason == .appBackgrounded else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.avPlayer.rate == 0 else { return }
+                self.pause()
+            }
         }
         for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -313,7 +324,7 @@ public final class Player {
 
     private func start() {
         // A timer that ran out during a pause must not stop playback again right away.
-        if case .until(let date) = sleepTimer, date <= Date() { sleepTimer = .off }
+        if case .until(let date, _) = sleepTimer, date <= Date() { sleepTimer = .off }
         activateAudioSession()
         avPlayer.play()
         isPlaying = true
@@ -391,7 +402,7 @@ public final class Player {
 
     private func checkSleepTimer() {
         switch sleepTimer {
-        case .until(let date) where Date() >= date:
+        case .until(let date, _) where Date() >= date:
             sleepTimer = .off
             pause()
         case .endOfChapter where currentTime >= (sleepAt ?? .infinity) - 0.25:

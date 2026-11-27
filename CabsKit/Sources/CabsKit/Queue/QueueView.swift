@@ -97,8 +97,8 @@ struct QueueView: View {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
         return [
+            // The buttons stay open: the same one pauses again.
             .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
-                collapse()
                 if isLoaded {
                     player.togglePlayPause()
                 } else {
@@ -113,10 +113,6 @@ struct QueueView: View {
             },
             .init("Remove from Queue", "xmark") { remove(entry) },
         ]
-    }
-
-    private func collapse() {
-        withAnimation(.snappy(duration: 0.25)) { expanded = nil }
     }
 
     private func remove(_ entry: MediaEntry) {

@@ -92,7 +92,9 @@ extension LiveServerTests {
         #expect(abs(player.currentTime - 43) < 1)
         #expect(player.currentChapter?.title == "Chapter 1")
 
-        try await Task.sleep(for: .seconds(4))
+        for _ in 0..<40 where player.currentTime <= 45.5 { // up to 10 s, however busy the machine is
+            try await Task.sleep(for: .milliseconds(250))
+        }
         #expect(player.currentTime > 45.5, "did not cross into the second file")
         #expect(player.currentChapter?.title == "Chapter 2")
 

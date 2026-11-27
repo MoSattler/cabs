@@ -10,16 +10,32 @@
 		CAB500000000000000000001 /* CabsKit in Frameworks */ = {isa = PBXBuildFile; productRef = CAB500000000000000000002 /* CabsKit */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		CAB500000000000000000080 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CAB500000000000000000060 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CAB500000000000000000050;
+			remoteInfo = Cabs;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		CAB500000000000000000010 /* Cabs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cabs.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CAB500000000000000000011 /* CabsKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = CabsKit; sourceTree = "<group>"; };
 		CAB500000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Config/Info.plist; sourceTree = "<group>"; };
+		CAB500000000000000000013 /* CabsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CabsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		CAB500000000000000000020 /* Cabs */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Cabs;
+			sourceTree = "<group>";
+		};
+		CAB500000000000000000021 /* CabsUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CabsUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +49,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAB500000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -40,6 +63,7 @@
 			isa = PBXGroup;
 			children = (
 				CAB500000000000000000020 /* Cabs */,
+				CAB500000000000000000021 /* CabsUITests */,
 				CAB500000000000000000011 /* CabsKit */,
 				CAB500000000000000000012 /* Info.plist */,
 				CAB500000000000000000041 /* Products */,
@@ -50,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				CAB500000000000000000010 /* Cabs.app */,
+				CAB500000000000000000013 /* CabsUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -80,6 +105,27 @@
 			productReference = CAB500000000000000000010 /* Cabs.app */;
 			productType = "com.apple.product-type.application";
 		};
+		CAB500000000000000000055 /* CabsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CAB500000000000000000075 /* Build configuration list for PBXNativeTarget "CabsUITests" */;
+			buildPhases = (
+				CAB500000000000000000053 /* Sources */,
+				CAB500000000000000000031 /* Frameworks */,
+				CAB500000000000000000054 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CAB500000000000000000081 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				CAB500000000000000000021 /* CabsUITests */,
+			);
+			name = CabsUITests;
+			productName = CabsUITests;
+			productReference = CAB500000000000000000013 /* CabsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -92,6 +138,10 @@
 				TargetAttributes = {
 					CAB500000000000000000050 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					CAB500000000000000000055 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = CAB500000000000000000050;
 					};
 				};
 			};
@@ -113,12 +163,20 @@
 			projectRoot = "";
 			targets = (
 				CAB500000000000000000050 /* Cabs */,
+				CAB500000000000000000055 /* CabsUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		CAB500000000000000000052 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CAB500000000000000000054 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -135,7 +193,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAB500000000000000000053 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		CAB500000000000000000081 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CAB500000000000000000050 /* Cabs */;
+			targetProxy = CAB500000000000000000080 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		CAB500000000000000000062 /* Debug */ = {
@@ -236,6 +309,36 @@
 			};
 			name = Release;
 		};
+		CAB500000000000000000076 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mosattler.cabs.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Cabs;
+			};
+			name = Debug;
+		};
+		CAB500000000000000000077 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mosattler.cabs.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Cabs;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -253,6 +356,15 @@
 			buildConfigurations = (
 				CAB500000000000000000071 /* Debug */,
 				CAB500000000000000000072 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CAB500000000000000000075 /* Build configuration list for PBXNativeTarget "CabsUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CAB500000000000000000076 /* Debug */,
+				CAB500000000000000000077 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

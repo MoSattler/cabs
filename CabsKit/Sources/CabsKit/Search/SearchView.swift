@@ -86,6 +86,7 @@ struct SearchView: View {
                         ForEach(model.results.authors, id: \.self) { author in
                             Button { query = author } label: { Label(author, systemImage: "person") }
                                 .accessibilityHint("Searches for books by \(author)")
+                                .listRowBackground(Theme.background)
                         }
                     }
                 }
@@ -93,6 +94,7 @@ struct SearchView: View {
                     Section("Series") {
                         ForEach(model.results.series, id: \.self) { series in
                             Button { query = series } label: { Label(series, systemImage: "books.vertical") }
+                                .listRowBackground(Theme.background)
                         }
                     }
                 }

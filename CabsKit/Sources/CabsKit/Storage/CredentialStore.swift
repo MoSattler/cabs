@@ -8,8 +8,13 @@ public protocol CredentialStore: Sendable {
     func clear()
 }
 
-public struct KeychainError: Error, Equatable {
+public struct KeychainError: Error, Equatable, LocalizedError {
     public let status: OSStatus
+
+    public var errorDescription: String? {
+        let reason = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
+        return "Couldn't save your sign-in to the Keychain: \(reason)."
+    }
 }
 
 /// Keeps credentials in the Keychain, readable after first unlock so background refreshes work.

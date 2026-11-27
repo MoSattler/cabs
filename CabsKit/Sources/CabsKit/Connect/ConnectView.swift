@@ -33,20 +33,17 @@ struct ConnectView: View {
                         ssoButton
                     }
                 }
+                Text("Cabs talks only to your own server. Your sign-in stays in the Keychain.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 24)
             .padding(.top, 48)
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
-            Text("Cabs talks only to your own server. Your sign-in stays in the Keychain.")
-                .font(.footnote)
-                .foregroundStyle(Theme.tertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
-        }
         .background(Theme.background)
         .animation(.default, value: model.server)
         .onAppear { focus = .address }

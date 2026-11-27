@@ -10,6 +10,7 @@ An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around 
 | `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
 | `Config/Info.plist` | Keys Xcode can't generate (App Transport Security). |
 | `design/` | Claude Design canvas source. |
+| `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
 | `scripts/` | Test runner and a throwaway Audiobookshelf server. |
 
 ## Run
@@ -43,3 +44,9 @@ scripts/dev-server.sh stop
 ```
 
 SSO on a real server: an admin adds `cabs://oauth` under Settings › Authentication › Allowed Mobile Redirect URIs.
+
+On the iPhone simulator: the end-to-end UI test (`CabsUITests`) and the package tests, against the dev server:
+
+```bash
+TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=root TEST_RUNNER_ABS_TEST_PASSWORD=cabs-dev-password xcodebuild test -project Cabs.xcodeproj -scheme Cabs -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```

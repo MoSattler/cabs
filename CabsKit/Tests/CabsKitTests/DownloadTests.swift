@@ -115,7 +115,9 @@ extension LiveServerTests {
         await player.play(pride)
         #expect(player.errorMessage == nil)
         #expect(player.loaded?.isLocal == true)
-        try await Task.sleep(for: .seconds(4))
+        for _ in 0..<40 where player.currentTime <= 45.5 { // up to 10 s, however busy the machine is
+            try await Task.sleep(for: .milliseconds(250))
+        }
         #expect(player.currentTime > 45.5, "did not cross into the second downloaded file")
         player.pause()
         let pending = try #require(outbox.position(for: key))

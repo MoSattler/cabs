@@ -5,7 +5,7 @@
 #   scripts/dev-server.sh stop    # removes the containers and their data
 #
 # ACCESS_TOKEN_EXPIRY (seconds) shortens access tokens to exercise refresh.
-# SSO=1 also starts a stand-in OpenID Connect provider (http://localhost:8080) that signs
+# SSO=1 also starts a stand-in OpenID Connect provider (http://localhost:13379) that signs
 # anyone in as "ssoreader" without a form, and turns on SSO with cabs://oauth allowed.
 set -euo pipefail
 
@@ -13,7 +13,7 @@ name=cabs-dev-abs
 sso_name=cabs-dev-oidc
 network=cabs-dev
 port="${ABS_PORT:-13378}"
-sso_port="${OIDC_PORT:-8080}"
+sso_port="${OIDC_PORT:-13379}"
 image=ghcr.io/advplyr/audiobookshelf:2.38.0
 sso_image=ghcr.io/navikt/mock-oauth2-server:7.0.2
 username=root

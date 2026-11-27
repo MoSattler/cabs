@@ -89,7 +89,7 @@ Rules that keep it simple:
 
 ## Milestones
 
-✅ = built and tested on macOS against a live Audiobookshelf server. Nothing has been built for iOS yet (needs Xcode).
+✅ = built and tested against a live Audiobookshelf server: package tests on macOS and on the iPhone simulator, plus an end-to-end UI test of the iPhone app (sign in, browse, play, Queue, Inbox, Search, Settings, sign out).
 
 | | Scope | Done when |
 |---|---|---|

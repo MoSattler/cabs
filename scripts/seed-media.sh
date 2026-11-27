@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs inside the dev-server container: generates short sample audiobooks and podcasts with ffmpeg.
-# Tones stand in for narration; titles are public-domain books and made-up shows.
+# Silence stands in for narration, so tests and the simulator make no sound; titles are
+# public-domain books and made-up shows.
 set -eu
 
-tone() { # tone <frequency> <seconds> <output> [ffmpeg metadata args...]
-  frequency=$1 seconds=$2 output=$3
-  shift 3
-  ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=$frequency:duration=$seconds" -ac 1 -b:a 32k "$@" "$output"
+audio() { # audio <seconds> <output> [ffmpeg metadata args...]
+  seconds=$1 output=$2
+  shift 2
+  ffmpeg -loglevel error -y -f lavfi -t "$seconds" -i "anullsrc=r=22050:cl=mono" -ac 1 -b:a 32k "$@" "$output"
 }
 
 cover() { # cover <hex colour> <output>
@@ -17,7 +18,7 @@ cover() { # cover <hex colour> <output>
 d="/audiobooks/Jane Austen/Pride and Prejudice"
 mkdir -p "$d"
 for i in 1 2 3; do
-  tone $((300 + i * 60)) 45 "$d/0$i - Chapter $i.mp3" \
+  audio 45 "$d/0$i - Chapter $i.mp3" \
     -metadata title="Chapter $i" -metadata artist="Jane Austen" -metadata album="Pride and Prejudice" \
     -metadata composer="LibriVox Volunteers" -metadata track="$i"
 done
@@ -48,19 +49,19 @@ START=80000
 END=120000
 title=3. The Spouter-Inn
 EOF
-ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=330:duration=120" -i /tmp/moby-chapters.txt \
+ffmpeg -loglevel error -y -f lavfi -t 120 -i "anullsrc=r=22050:cl=mono" -i /tmp/moby-chapters.txt \
   -map 0:a -map_metadata 1 -map_chapters 1 -ac 1 -c:a aac -b:a 32k "$d/Moby-Dick.m4b"
 cover 0x1F4E79 "$d/cover.jpg"
 
 # Book without a cover, to exercise the placeholder.
 d="/audiobooks/Mary Shelley/Frankenstein"
 mkdir -p "$d"
-tone 280 60 "$d/Frankenstein.mp3" -metadata title="Frankenstein" -metadata artist="Mary Shelley" -metadata album="Frankenstein"
+audio 60 "$d/Frankenstein.mp3" -metadata title="Frankenstein" -metadata artist="Mary Shelley" -metadata album="Frankenstein"
 
 # Book in a series (Author/Series/Sequence - Title).
 d="/audiobooks/Arthur Conan Doyle/Sherlock Holmes/1 - A Study in Scarlet"
 mkdir -p "$d"
-tone 360 50 "$d/A Study in Scarlet.mp3" -metadata title="A Study in Scarlet" -metadata artist="Arthur Conan Doyle" -metadata album="A Study in Scarlet"
+audio 50 "$d/A Study in Scarlet.mp3" -metadata title="A Study in Scarlet" -metadata artist="Arthur Conan Doyle" -metadata album="A Study in Scarlet"
 cover 0x2F4F4F "$d/cover.jpg"
 
 # Podcasts: one folder per show, one file per episode.
@@ -71,7 +72,7 @@ podcast() { # podcast <show> <colour> <first episode number> <titles...>
   mkdir -p "$d"
   day=10
   for title in "$@"; do
-    tone $((200 + number)) 40 "$d/Episode $number.mp3" \
+    audio 40 "$d/Episode $number.mp3" \
       -metadata title="Ep. $number: $title" -metadata artist="$show" -metadata album="$show" \
       -metadata date="2026-11-$day" -metadata track="$number"
     number=$((number + 1))

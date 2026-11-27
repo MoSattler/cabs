@@ -26,23 +26,39 @@ struct QueueView: View {
                         .foregroundStyle(Theme.secondary)
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
-                    ForEach(queue.entries) { entry in
-                        QueueRow(
-                            entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
-                            download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
-                            isExpanded: expanded == entry.id, actions: actions(for: entry),
-                            toggle: { withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id } },
-                            open: { opened = entry.item }
-                        )
-                        .listRowBackground(Theme.background)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { player.removeFromQueue(entry.id) }
+                    let rows = EntryListRow.rows(for: queue.entries, expanded: expanded)
+                    ForEach(rows) { row in
+                        let entry = row.entry
+                        if row.isActions {
+                            RowActionBar(actions: actions(for: entry))
+                                .listRowBackground(Theme.background)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
+                                .moveDisabled(true)
+                                .deleteDisabled(true)
+                        } else {
+                            QueueRow(
+                                entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
+                                download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
+                                isExpanded: expanded == entry.id,
+                                toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
+                                open: { opened = entry.item }
+                            )
+                            .listRowBackground(Theme.background)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+                            .swipeActions {
+                                Button("Remove", role: .destructive) { remove(entry) }
+                            }
                         }
                     }
-                    .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
-                    .onDelete { offsets in offsets.map { queue.entries[$0].id }.forEach { player.removeFromQueue($0) } }
+                    .onMove { source, destination in
+                        queue.move(
+                            fromOffsets: IndexSet(source.filter { !rows[$0].isActions }.map { EntryListRow.entryOffset(of: $0, in: rows) }),
+                            toOffset: EntryListRow.entryOffset(of: destination, in: rows)
+                        )
+                    }
+                    .onDelete { offsets in offsets.filter { !rows[$0].isActions }.map { rows[$0].entry }.forEach(remove) }
                 }
             }
             .listStyle(.plain)
@@ -71,33 +87,43 @@ struct QueueView: View {
         }
     }
 
-    /// Castro's row of buttons under a tapped entry. Its star and folder have no counterpart on
-    /// Audiobookshelf; moving to the top or the end takes their place.
+    /// Castro's row of buttons under a tapped entry: Play, Remove and More. Castro also has a
+    /// star and a folder there; Audiobookshelf has nothing to back them.
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
         return [
             .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
-                expanded = nil
+                collapse()
                 if isLoaded {
                     player.togglePlayPause()
                 } else {
                     Task { await player.play(entry.item, episode: entry.episode) }
                 }
             },
-            .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
-                expanded = nil
-                queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey)
-            },
-            .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
-                expanded = nil
-                queue.add(entry.item, episode: entry.episode, at: .last)
-            },
-            .init("Remove from Queue", "xmark") {
-                expanded = nil
-                player.removeFromQueue(entry.id)
-            },
+            .init("Remove from Queue", "xmark") { remove(entry) },
+            .init("More", "ellipsis", menu: [
+                .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
+                    collapse()
+                    withAnimation { queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey) }
+                },
+                .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
+                    collapse()
+                    withAnimation { queue.add(entry.item, episode: entry.episode, at: .last) }
+                },
+            ]),
         ]
+    }
+
+    private func collapse() {
+        withAnimation(.snappy(duration: 0.25)) { expanded = nil }
+    }
+
+    private func remove(_ entry: MediaEntry) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if expanded == entry.id { expanded = nil }
+            player.removeFromQueue(entry.id)
+        }
     }
 
     private var summary: String {
@@ -136,53 +162,45 @@ private struct QueueRow: View {
     let remaining: Double?
     let fraction: Double?
     let isExpanded: Bool
-    let actions: [RowActionBar.Action]
     let toggle: () -> Void
     let open: () -> Void
 
     private static let coverSide: CGFloat = 72
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Button(action: toggle) {
-                    HStack(spacing: 14) {
-                        cover
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.title)
-                                .font(.headline)
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                            Text(detail)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+        HStack(spacing: 12) {
+            Button(action: toggle) {
+                HStack(spacing: 14) {
+                    cover
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.title)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
                     }
-                    .contentShape(Rectangle())
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
-                .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
-
-                DetailsButton(title: entry.title, action: open)
+                .contentShape(Rectangle())
             }
-            .padding(12)
-            .background {
-                GeometryReader { geometry in
-                    Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
-                }
-            }
-            .background(Theme.surface)
-            .clipShape(.rect(cornerRadius: 18))
+            .buttonStyle(.plain)
+            .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
 
-            if isExpanded {
-                RowActionBar(actions: actions)
+            DetailsButton(title: entry.title, action: open)
+        }
+        .padding(12)
+        .background {
+            GeometryReader { geometry in
+                Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
             }
         }
+        .background(Theme.surface)
+        .clipShape(.rect(cornerRadius: 18))
     }
 
     private var cover: some View {

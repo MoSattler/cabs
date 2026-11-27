@@ -25,30 +25,38 @@ struct InboxView: View {
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
                 }
-                ForEach(entries) { entry in
-                    InboxRow(
-                        entry: entry, client: client, isExpanded: expanded == entry.id, actions: actions(for: entry),
-                        toggle: { withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id } },
-                        open: { opened = entry.item }
-                    )
-                    .listRowBackground(Theme.background)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button { act(.playNext, on: entry) } label: {
-                            Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                ForEach(EntryListRow.rows(for: entries, expanded: expanded)) { row in
+                    let entry = row.entry
+                    if row.isActions {
+                        RowActionBar(actions: actions(for: entry))
+                            .listRowBackground(Theme.background)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
+                    } else {
+                        InboxRow(
+                            entry: entry, client: client, isExpanded: expanded == entry.id,
+                            toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
+                            open: { opened = entry.item }
+                        )
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button { act(.playNext, on: entry) } label: {
+                                Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                            }
+                            .tint(Color(hex: 0xB26A00))
+                            Button { act(.playLast, on: entry) } label: {
+                                Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                            .tint(Color(hex: 0x2F5F8F))
                         }
-                        .tint(Color(hex: 0xB26A00))
-                        Button { act(.playLast, on: entry) } label: {
-                            Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button { act(.archive, on: entry) } label: {
+                                Label("Archive", systemImage: "archivebox")
+                            }
+                            .tint(Color(hex: 0x4A4E57))
                         }
-                        .tint(Color(hex: 0x2F5F8F))
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button { act(.archive, on: entry) } label: {
-                            Label("Archive", systemImage: "archivebox")
-                        }
-                        .tint(Color(hex: 0x4A4E57))
                     }
                 }
             }
@@ -94,20 +102,26 @@ struct InboxView: View {
     }
 
     private func act(_ action: Action, on entry: MediaEntry) {
-        expanded = nil
+        // The entry and its actions leave the list together, in one movement.
+        withAnimation(.snappy(duration: 0.25)) {
+            expanded = nil
+            switch action {
+            case .play:
+                inbox.remove(entry.id)
+                Task { await player.play(entry.item, episode: entry.episode) }
+            case .playNext:
+                inbox.queue(entry, at: .next, in: player.queue, playing: player.currentKey)
+            case .playLast:
+                inbox.queue(entry, at: .last, in: player.queue, playing: player.currentKey)
+            case .archive:
+                inbox.archive(entry)
+            }
+        }
         switch action {
-        case .play:
-            inbox.remove(entry.id)
-            Task { await player.play(entry.item, episode: entry.episode) }
-        case .playNext:
-            inbox.queue(entry, at: .next, in: player.queue, playing: player.currentKey)
-            showToast("Playing next: \(entry.title)")
-        case .playLast:
-            inbox.queue(entry, at: .last, in: player.queue, playing: player.currentKey)
-            showToast("Added to the end of the Queue")
-        case .archive:
-            inbox.archive(entry)
-            showToast("Archived \(entry.title)")
+        case .play: break
+        case .playNext: showToast("Playing next: \(entry.title)")
+        case .playLast: showToast("Added to the end of the Queue")
+        case .archive: showToast("Archived \(entry.title)")
         }
     }
 
@@ -158,12 +172,11 @@ private struct InboxRow: View {
     let entry: MediaEntry
     let client: APIClient
     let isExpanded: Bool
-    let actions: [RowActionBar.Action]
     let toggle: () -> Void
     let open: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button(action: toggle) {
                     HStack(alignment: .top, spacing: 14) {
@@ -197,11 +210,6 @@ private struct InboxRow: View {
             }
             .padding(12)
             .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))
-
-            if isExpanded {
-                RowActionBar(actions: actions)
-                    .padding(.bottom, 6)
-            }
         }
     }
 

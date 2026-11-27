@@ -104,7 +104,7 @@ final class CabsUITests: XCTestCase {
         // Tapping an entry opens its actions; it doesn't start playing.
         queued.tap()
         XCTAssertTrue(app.buttons["Remove from Queue"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Play Last"].exists)
+        XCTAssertTrue(app.buttons["More"].exists)
         attachScreenshot("queue")
         queued.tap()
 

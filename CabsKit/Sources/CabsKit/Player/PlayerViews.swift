@@ -165,7 +165,9 @@ extension View {
     }
 }
 
-/// The full player: cover, chapter, scrubber, transport, speed, sleep timer, chapters.
+/// The full player, after Castro's: two pages chosen at the top (the cover, or sleep timer and
+/// speed), then the chapter with its neighbours, title, transport, scrubber and a row for
+/// AirPlay, chapters and bookmarks.
 struct PlayerView: View {
     let client: APIClient
 
@@ -174,6 +176,12 @@ struct PlayerView: View {
     @State private var scrubTime: Double?
     @State private var showsChapters = false
     @State private var showsBookmarks = false
+    @State private var page = Page.cover
+
+    enum Page { case cover, settings }
+
+    /// The sleep timer's choices: minutes, or the end of the chapter.
+    enum Sleep: Hashable { case off, minutes(Int), chapter }
 
     var body: some View {
         Group {
@@ -190,63 +198,139 @@ struct PlayerView: View {
         let time = scrubTime ?? player.currentTime
         let item = loaded.item
         return VStack(spacing: 0) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 44, height: 44)
+            ZStack {
+                Picker("Page", selection: $page) {
+                    Image(systemName: "square").accessibilityLabel("Cover").tag(Page.cover)
+                    Image(systemName: "gearshape.fill").accessibilityLabel("Sleep timer and speed").tag(Page.settings)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close player")
-                Spacer()
-                Text(loaded.isEpisode ? item.title.uppercased() : (loaded.isLocal ? "AUDIOBOOK · DOWNLOADED" : "AUDIOBOOK"))
-                    .font(.footnote.weight(.semibold))
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Color.clear.frame(width: 44, height: 44)
+                .pickerStyle(.segmented)
+                .frame(width: 130)
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close player")
+                    Spacer()
+                }
             }
+            .padding(.top, 12)
 
-            CoverView(item: item, client: client, pixelWidth: 900, cornerRadius: 16)
-                .frame(maxWidth: 320)
-                .padding(.top, 16)
-
-            VStack(alignment: .leading, spacing: 4) {
-                if let chapter = timeline.chapter(at: time), let number = timeline.chapterNumber(at: time) {
-                    Text("\(chapter.title) · \(number) of \(timeline.chapters.count)")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                        .lineLimit(1)
+            Group {
+                switch page {
+                case .cover:
+                    CoverView(item: item, client: client, pixelWidth: 900, cornerRadius: 16)
+                        .frame(maxWidth: 320)
+                case .settings:
+                    settings(timeline: timeline)
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 16)
+
+            if let chapter = timeline.chapter(at: time) {
+                chapterBar(chapter, timeline: timeline)
+            }
+            VStack(spacing: 4) {
                 Text(loaded.title)
-                    .font(.title2.weight(.bold))
+                    .font(.title3.weight(.bold))
                     .lineLimit(2)
-                if let author = loaded.author {
-                    Text(author)
+                    .multilineTextAlignment(.center)
+                if let line = loaded.isEpisode ? item.title : loaded.author {
+                    Text(line)
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 24)
+            .padding(.top, 6)
+
+            transport
+                .padding(.top, 18)
 
             scrubber(timeline: timeline, time: time)
-                .padding(.top, 16)
+                .padding(.top, 18)
 
-            transport(timeline: timeline)
-                .padding(.top, 12)
-
-            Spacer(minLength: 16)
-
-            controls(timeline: timeline)
+            extras(loaded: loaded, timeline: timeline)
+                .padding(.top, 14)
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 16)
+        .padding(.bottom, 12)
         .sheet(isPresented: $showsChapters) {
-            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime)) { chapter in
+            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime), time: player.currentTime) { chapter in
                 Task { await player.seek(to: chapter.start) }
             }
+        }
+    }
+
+    /// The chapter being heard between the buttons to the one before and the one after; tapping
+    /// its name lists them all.
+    private func chapterBar(_ chapter: Chapter, timeline: Timeline) -> some View {
+        HStack(spacing: 8) {
+            Button { Task { await player.previousChapter() } } label: {
+                Image(systemName: "chevron.left.2").frame(width: 44, height: 36)
+            }
+            .accessibilityLabel("Previous chapter")
+            Button { showsChapters = true } label: {
+                Text(chapter.title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .accessibilityLabel("Chapters, \(chapter.title)")
+            Button { Task { await player.nextChapter() } } label: {
+                Image(systemName: "chevron.right.2").frame(width: 44, height: 36)
+            }
+            .disabled(timeline.nextChapterStart(after: player.currentTime) == nil)
+            .accessibilityLabel("Next chapter")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.secondary)
+    }
+
+    /// The second page: sleep timer and speed.
+    private func settings(timeline: Timeline) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(sleepCaption, systemImage: "moon.zzz.fill")
+                    .font(.subheadline.weight(.semibold))
+                Picker("Sleep timer", selection: Binding(get: { sleepChoice }, set: { setSleep($0) })) {
+                    Text("Off").tag(Sleep.off)
+                    ForEach([15, 30, 45, 60], id: \.self) { Text("\($0)").tag(Sleep.minutes($0)) }
+                    if !timeline.chapters.isEmpty { Text("Chapter").tag(Sleep.chapter) }
+                }
+                .pickerStyle(.segmented)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Speed", systemImage: "speedometer")
+                    .font(.subheadline.weight(.semibold))
+                Picker("Playback speed", selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
+                    ForEach(Player.speeds.sorted(), id: \.self) { Text(Format.rate($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+
+    /// The minutes chosen aren't kept, only when the timer ends: show the choice nearest to it.
+    private var sleepChoice: Sleep {
+        switch player.sleepTimer {
+        case .off: return .off
+        case .endOfChapter: return .chapter
+        case .until(let date):
+            let minutes = date.timeIntervalSinceNow / 60
+            return .minutes([15, 30, 45, 60].min { abs(Double($0) - minutes) < abs(Double($1) - minutes) } ?? 15)
+        }
+    }
+
+    private func setSleep(_ choice: Sleep) {
+        switch choice {
+        case .off: player.setSleepTimer(.off)
+        case .minutes(let minutes): player.setSleepTimer(.until(Date().addingTimeInterval(Double(minutes) * 60)))
+        case .chapter: player.setSleepTimer(.endOfChapter)
         }
     }
 
@@ -286,155 +370,133 @@ struct PlayerView: View {
         }
     }
 
-    private func transport(timeline: Timeline) -> some View {
+    private var transport: some View {
         HStack {
-            transportButton("backward.end.fill", "Previous chapter", size: 22, disabled: timeline.chapters.isEmpty) {
-                await player.previousChapter()
-            }
             Spacer()
-            transportButton("gobackward.\(Int(player.skipBackSeconds))", "Back \(Int(player.skipBackSeconds)) seconds", size: 30) {
+            transportButton("gobackward.\(Int(player.skipBackSeconds))", "Back \(Int(player.skipBackSeconds)) seconds", size: 38) {
                 await player.skip(by: -player.skipBackSeconds)
             }
             Spacer()
             Button(action: player.togglePlayPause) {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(Theme.background)
-                    .frame(width: 76, height: 76)
-                    .background(Theme.text, in: .circle)
+                    .font(.system(size: 52))
+                    .frame(width: 84, height: 84)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
             Spacer()
-            transportButton("goforward.\(Int(player.skipForwardSeconds))", "Forward \(Int(player.skipForwardSeconds)) seconds", size: 30) {
+            transportButton("goforward.\(Int(player.skipForwardSeconds))", "Forward \(Int(player.skipForwardSeconds)) seconds", size: 38) {
                 await player.skip(by: player.skipForwardSeconds)
             }
             Spacer()
-            transportButton("forward.end.fill", "Next chapter", size: 22, disabled: timeline.nextChapterStart(after: player.currentTime) == nil) {
-                await player.nextChapter()
-            }
         }
     }
 
-    private func transportButton(_ symbol: String, _ label: String, size: CGFloat, disabled: Bool = false, action: @escaping () async -> Void) -> some View {
+    private func transportButton(_ symbol: String, _ label: String, size: CGFloat, action: @escaping () async -> Void) -> some View {
         Button {
             Task { await action() }
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: size))
-                .frame(width: 52, height: 52)
+                .frame(width: 64, height: 64)
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.35 : 1)
         .accessibilityLabel(label)
     }
 
-    private func controls(timeline: Timeline) -> some View {
-        HStack(spacing: 8) {
-            Button(action: player.cycleRate) {
-                controlLabel(title: Format.rate(player.rate), caption: "Speed")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Playback speed \(Format.rate(player.rate))")
-
-            Menu {
-                Button("Off") { player.setSleepTimer(.off) }
-                ForEach([15, 30, 45, 60], id: \.self) { minutes in
-                    Button("\(minutes) minutes") { player.setSleepTimer(.until(Date().addingTimeInterval(Double(minutes) * 60))) }
-                }
-                if !timeline.chapters.isEmpty {
-                    Button("End of chapter") { player.setSleepTimer(.endOfChapter) }
-                }
-            } label: {
-                controlLabel(symbol: "moon.zzz", caption: sleepCaption, highlighted: player.sleepTimer != .off)
-            }
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .accessibilityLabel("Sleep timer, \(sleepCaption)")
-
+    /// The row under the scrubber: where the sound goes, the chapters, the bookmarks.
+    private func extras(loaded: Player.Loaded, timeline: Timeline) -> some View {
+        HStack(spacing: 36) {
+            #if os(iOS)
+            RoutePicker()
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("AirPlay")
+            #endif
             if !timeline.chapters.isEmpty {
                 Button { showsChapters = true } label: {
-                    controlLabel(symbol: "list.bullet", caption: "Chapters")
+                    Image(systemName: "list.bullet").font(.system(size: 22)).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .accessibilityLabel("Chapters")
             }
-
-            if let loaded = player.loaded, !loaded.isEpisode {
+            if !loaded.isEpisode {
                 Button { showsBookmarks = true } label: {
-                    controlLabel(symbol: "bookmark", caption: "Bookmarks")
+                    Image(systemName: "bookmark").font(.system(size: 22)).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .accessibilityLabel("Bookmarks")
                 .sheet(isPresented: $showsBookmarks) {
                     BookmarksSheet(client: client, itemID: loaded.key.itemID, timeline: timeline)
                         .environment(player)
                 }
             }
         }
+        .buttonStyle(.plain)
     }
 
     private var sleepCaption: String {
         switch player.sleepTimer {
-        case .off: "Sleep"
-        case .endOfChapter: "End of chapter"
-        case .until(let date): "\(max(Int(date.timeIntervalSinceNow / 60) + 1, 1)) min"
+        case .off: "Sleep timer"
+        case .endOfChapter: "Sleeps at the end of the chapter"
+        case .until(let date): "Sleeps in \(max(Int(date.timeIntervalSinceNow / 60) + 1, 1)) min"
         }
-    }
-
-    private func controlLabel(title: String? = nil, symbol: String? = nil, caption: String, highlighted: Bool = false) -> some View {
-        VStack(spacing: 4) {
-            if let title {
-                Text(title).font(.callout.weight(.bold).monospacedDigit())
-            }
-            if let symbol {
-                Image(systemName: symbol).font(.system(size: 17)).frame(height: 20)
-            }
-            Text(caption).font(.caption2).lineLimit(1)
-        }
-        .foregroundStyle(highlighted ? Theme.accent : Theme.text)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(Theme.raised, in: .rect(cornerRadius: 12))
     }
 }
 
+#if os(iOS)
+import AVKit
+
+/// The system's AirPlay button.
+private struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = UIColor(Theme.text)
+        view.activeTintColor = UIColor(Theme.accent)
+        return view
+    }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+}
+#endif
+
+/// The chapters, after Castro's: those already heard are ticked, and the one being heard stands
+/// out with the time left in it. Tapping one jumps to it.
 private struct ChapterList: View {
     let timeline: Timeline
     let current: Chapter?
+    let time: Double
     let select: (Chapter) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Chapters").font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.callout.weight(.semibold))
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal, 8)
+        NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 8) {
                         ForEach(timeline.chapters) { chapter in
                             let isCurrent = chapter.id == current?.id
                             Button {
                                 select(chapter)
                                 dismiss()
                             } label: {
-                                HStack {
-                                    Text(chapter.title)
-                                        .font(.subheadline.weight(isCurrent ? .bold : .medium))
-                                        .foregroundStyle(isCurrent ? Theme.accent : Theme.text)
-                                    Spacer()
-                                    Text(Format.duration(chapter.end - chapter.start))
-                                        .font(.footnote.monospacedDigit())
-                                        .foregroundStyle(Theme.secondary)
+                                HStack(spacing: 12) {
+                                    Image(systemName: chapter.end <= time ? "checkmark.circle.fill" : (isCurrent ? "waveform.circle.fill" : "circle"))
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(isCurrent ? Theme.background : Theme.secondary)
+                                        .accessibilityLabel(chapter.end <= time ? "Heard" : "")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(chapter.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .multilineTextAlignment(.leading)
+                                        Text(isCurrent ? Format.duration(max(chapter.end - time, 0)) + " remaining" : Format.duration(chapter.end - chapter.start))
+                                            .font(.footnote)
+                                            .opacity(0.7)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 48)
-                                .background(isCurrent ? Theme.raised : .clear, in: .rect(cornerRadius: 10))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 56)
+                                .foregroundStyle(isCurrent ? Theme.background : Theme.text)
+                                .background(isCurrent ? Theme.text : Theme.raised, in: .rect(cornerRadius: 12))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -442,13 +504,18 @@ private struct ChapterList: View {
                             .accessibilityAddTraits(isCurrent ? .isSelected : [])
                         }
                     }
+                    .padding(16)
                 }
                 .onAppear { proxy.scrollTo(current?.id, anchor: .center) }
             }
+            .background(Theme.surface)
+            .inlineNavigationTitle("Chapters")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
         }
-        .padding(12)
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
     }

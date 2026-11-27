@@ -72,6 +72,8 @@ struct MainTabView: View {
                 .environment(player)
                 .presentationDragIndicator(.visible)
         }
+        // A tap from the phone when the player opens and when it closes, as in Castro.
+        .sensoryFeedback(.impact, trigger: showsPlayer)
         // The player screen is about what's loaded; with nothing loaded it closes.
         .onChange(of: player.loaded == nil) { _, isEmpty in
             if isEmpty { showsPlayer = false }

@@ -177,7 +177,7 @@ struct PlayerView: View {
     @State private var showsChapters = false
     @State private var showsBookmarks = false
     @State private var page = Page.cover
-    /// Counts the taps on the close button.
+    /// Counts the times the player started to close, by its button or by a swipe down.
     @State private var closeStarts = 0
 
     enum Page { case cover, settings }
@@ -194,12 +194,15 @@ struct PlayerView: View {
                 content(loaded: loaded, timeline: timeline)
             }
         }
+        #if os(iOS)
+        // Behind everything and out of the way of touches, which it would otherwise take.
+        .background { LeavingReporter { closeStarts += 1 }.allowsHitTesting(false).accessibilityHidden(true) }
+        #endif
         .background(Theme.background)
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
-        // A tap from the phone when the button starts to close the player; RootView gives the
-        // one for its arrival. A swipe down gets only that one: the sheet doesn't say when a
-        // swipe begins.
+        // A tap from the phone when the player starts to close; RootView gives the one for
+        // its arrival.
         .sensoryFeedback(.impact(weight: .heavy), trigger: closeStarts)
     }
 
@@ -216,7 +219,6 @@ struct PlayerView: View {
                 .frame(width: 130)
                 HStack {
                     Button {
-                        closeStarts += 1
                         dismiss()
                     } label: {
                         Image(systemName: "chevron.down")
@@ -511,6 +513,28 @@ struct PlayerView: View {
 
 #if os(iOS)
 import AVKit
+
+/// Says when the screen it is on starts to go away. For a sheet that is the moment its
+/// button closes it or a swipe down takes hold of it; SwiftUI itself only reports the end
+/// (`onDisappear`, the sheet's `onDismiss`).
+private struct LeavingReporter: UIViewControllerRepresentable {
+    let action: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.action = action
+    }
+
+    final class Controller: UIViewController {
+        var action: () -> Void = {}
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            action()
+        }
+    }
+}
 
 /// The system's AirPlay button.
 private struct RoutePicker: UIViewRepresentable {

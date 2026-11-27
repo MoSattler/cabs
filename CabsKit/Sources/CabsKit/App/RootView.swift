@@ -76,8 +76,8 @@ struct MainTabView: View {
         }
         // As in Castro: a tap from the phone when the player starts to open, and another when
         // it has arrived, open or closed. Both are the strongest single tap there is. The
-        // player's button gives the one for starting to close: `showsPlayer` only changes
-        // when the player is gone.
+        // player itself gives the one for starting to close: `showsPlayer` only changes when
+        // the player is gone.
         .sensoryFeedback(trigger: showsPlayer) { _, shows in shows ? .impact(weight: .heavy) : nil }
         .sensoryFeedback(.impact(weight: .heavy), trigger: playerSettled)
         .task(id: showsPlayer) {

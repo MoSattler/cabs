@@ -110,15 +110,17 @@ Rules that keep it simple:
 ## Risks to spike early (in M0/M2)
 
 - **Multi-file books:** handled in M2 with `AVQueuePlayer`, one item per file; crossing and seeking across files is covered by a live test. Gapless hand-off still needs a listen on a device.
-- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA): played as the server's HLS transcode (`/hls/<session>/output.m3u8`, no token needed). The player waits for the segment it needs, because the server answers 404 until it has converted that far. Such items can't be downloaded.
+- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA): played as the server's HLS transcode, the track's `contentUrl` handed to AVPlayer as is. The server answers 404 for segments it hasn't converted yet and AVPlayer then fails the item, so the first attempt can fail; Cabs says so and playing again works (see [UPSTREAM.md](UPSTREAM.md), item 8). Such items can't be downloaded.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 
 - **Downloads finishing in the background:** the session (and its download manager) is created at launch by the app delegate, so a background relaunch can hand over finished downloads. Still to confirm on a real device.
-- **Offline listening:** recorded as a local session and sent with `POST /api/session/local`, so the server counts the time listened and keeps its own position if another device listened since. The last known position of each download is kept on the device, so offline playback starts in the right place.
+- **Offline listening, and syncs that failed:** kept as a local session and sent with `POST /api/session/local`, so the server counts the time listened and decides itself whether its position is newer. The last known position of each download is kept on the device, so offline playback starts in the right place.
 
 ## Open decisions
 
 - iOS only, or also iPadOS/macOS (Catalyst) from the start?
 - Sync queue, triage and show settings across devices later? (Per-library ABS playlists can mirror the queue only partly.)
 - Minimum ABS version: 2.26 (refresh tokens) or 2.36 (security fix)?
+- App Transport Security: `NSAllowsArbitraryLoads` is on so `http://` servers work (the Connect screen warns). `NSAllowsLocalNetworking` would limit plain http to local addresses.
+- Live updates and transcode readiness through the documented Socket.IO events would need a Socket.IO client (a dependency).

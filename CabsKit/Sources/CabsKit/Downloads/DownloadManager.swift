@@ -23,7 +23,7 @@ public final class DownloadManager {
             let index: Int
             let startOffset: Double
             let duration: Double
-            /// `/api/items/:id/file/:ino` on the server.
+            /// `api/items/<item>/file/<ino>/download` on the server.
             let path: String
             let fileName: String
             let size: Int64?
@@ -111,6 +111,7 @@ public final class DownloadManager {
     public func download(_ item: LibraryItem, episode: Episode? = nil) async throws {
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         guard downloads[key] == nil else { return }
+        guard try await client.canDownload() else { throw CabsError.downloadNotAllowed }
         let detail = try await client.item(item.id)
         let files: [AudioTrack], chapters: [Chapter], duration: Double
         if let episode {
@@ -128,9 +129,10 @@ public final class DownloadManager {
         // A second tap while the details were loading already started it.
         guard downloads[key] == nil else { return }
         let tracks = try files.map { file in
-            guard let path = file.contentUrl else { throw CabsError.unexpectedResponse }
+            guard let ino = file.ino else { throw CabsError.unexpectedResponse }
             return Download.Track(
-                index: file.index, startOffset: file.startOffset, duration: file.duration, path: path,
+                index: file.index, startOffset: file.startOffset, duration: file.duration,
+                path: "api/items/\(item.id)/file/\(ino)/download",
                 fileName: "\(file.index)\(file.metadata?.ext ?? ".audio")", size: file.metadata?.size
             )
         }
@@ -147,6 +149,7 @@ public final class DownloadManager {
         download.failed = false
         for index in download.tracks.indices { download.tracks[index].wasReauthorized = nil }
         downloads[key] = download
+        try? await client.authorize() // renews the access token if it ran out meanwhile
         await start(key)
     }
 
@@ -172,8 +175,7 @@ public final class DownloadManager {
         }
     }
 
-    /// Asks for one file with a token that is still good. False (and the download marked
-    /// failed) when no request could be made.
+    /// Asks for one file. False (and the download marked failed) when no request could be made.
     private func start(_ track: Download.Track, of download: Download) async -> Bool {
         do {
             let request = try await client.authorizedRequest(track.path)
@@ -218,7 +220,10 @@ public final class DownloadManager {
         downloads[target.key] = download
         received[target.key]?[target.index] = nil
         save()
-        Task { _ = await start(download.tracks[index], of: download) }
+        Task {
+            try? await client.authorize() // renews the access token
+            _ = await start(download.tracks[index], of: download)
+        }
     }
 
     fileprivate func failed(_ target: Target) {

@@ -63,17 +63,37 @@ struct CoverView: View {
 
     private func load() async {
         // Runs again when the item changes: never keep showing the previous item's cover.
-        image = CoverMemoryCache.shared.object(forKey: cacheKey as NSString)
+        let key = cacheKey
+        image = CoverMemoryCache.shared.object(forKey: key as NSString)
         if image != nil { return }
-        guard let data = try? await client.cover(of: item, width: pixelWidth),
-              let decoded = PlatformImage(data: data)
-        else { return }
-        CoverMemoryCache.shared.setObject(decoded, forKey: cacheKey as NSString)
+        var data = await CoverFiles.data(for: key)
+        if data == nil, let fetched = try? await client.cover(of: item, width: pixelWidth) {
+            data = fetched
+            await CoverFiles.save(fetched, for: key)
+        }
+        guard let data, let decoded = PlatformImage(data: data), key == cacheKey else { return }
+        CoverMemoryCache.shared.setObject(decoded, forKey: key as NSString)
         image = decoded
     }
 }
 
-/// Decoded covers, so scrolling back doesn't decode again. The URL cache keeps the bytes across launches.
+/// Cover files in the Caches folder, which the system may empty when space runs low. The
+/// server sends no cache headers for covers, so the key (item, its `updatedAt`, size) decides
+/// when a cover is fetched again.
+private enum CoverFiles {
+    private static let folder = URL.cachesDirectory.appending(path: "Cabs/Covers", directoryHint: .isDirectory)
+
+    static func data(for key: String) async -> Data? {
+        try? Data(contentsOf: folder.appending(path: key))
+    }
+
+    static func save(_ data: Data, for key: String) async {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appending(path: key), options: .atomic)
+    }
+}
+
+/// Decoded covers, so scrolling back doesn't decode again.
 @MainActor
 private enum CoverMemoryCache {
     static let shared: NSCache<NSString, PlatformImage> = {

@@ -61,6 +61,10 @@ struct MainTabView: View {
         .fullScreen(isPresented: $showsPlayer) {
             PlayerView(client: client).environment(player)
         }
+        // The player screen is about what's loaded; with nothing loaded it closes.
+        .onChange(of: player.loaded == nil) { _, isEmpty in
+            if isEmpty { showsPlayer = false }
+        }
         .task { await session.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await session.refresh() } }
@@ -70,58 +74,5 @@ struct MainTabView: View {
         } message: {
             Text(player.errorMessage ?? "")
         }
-    }
-}
-
-/// A tab with nothing in it yet: large title (when given) plus a centred message.
-struct EmptyStateView: View {
-    let title: String?
-    let symbol: String
-    let heading: String
-    let message: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title { ScreenTitle(title) }
-            VStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(Theme.tertiary)
-                    .accessibilityHidden(true)
-                Text(heading)
-                    .font(.headline.weight(.semibold))
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .screenBackground()
-    }
-}
-
-/// The 34 pt bold title at the top of each tab, with an optional trailing control.
-struct ScreenTitle<Trailing: View>: View {
-    let title: String
-    let trailing: Trailing
-
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.title = title
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .font(.largeTitle.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            trailing
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 }

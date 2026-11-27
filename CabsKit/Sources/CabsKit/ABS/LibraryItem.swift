@@ -35,7 +35,10 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let author: String?
         public let narratorName: String?
         public let seriesName: String?
+        /// May contain HTML (podcast feeds, metadata providers).
         public let description: String?
+        /// The description without markup; the server sends it for expanded books.
+        public let descriptionPlain: String?
     }
 
     public var title: String { media.metadata.title }

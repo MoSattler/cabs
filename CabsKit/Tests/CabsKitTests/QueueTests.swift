@@ -88,10 +88,7 @@ extension LiveServerTests {
         let frankenstein = try #require(items.first { $0.title == "Frankenstein" })
         let study = try #require(items.first { $0.title == "A Study in Scarlet" })
         // Outside the server's "finished" window (the last 10 s), or it restarts the book from 0.
-        // Twice: if an earlier run finished it, un-finishing first resets the position to 0.
-        for _ in 0..<2 {
-            try await client.updateProgress(itemID: frankenstein.id, episodeID: nil, currentTime: 48, duration: 60)
-        }
+        try await client.setProgress(itemID: frankenstein.id, currentTime: 48, duration: 60)
 
         let queue = QueueStore(fileURL: nil)
         queue.add(study, at: .last)

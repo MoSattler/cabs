@@ -24,70 +24,29 @@ extension DownloadManager {
     }
 }
 
-@Suite struct TokenExpiryTests {
-    @Test func readsExpiryFromJWT() {
-        // {"alg":"HS256"} . {"userId":"u1","exp":1795736343} . signature
-        let token = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJ1MSIsImV4cCI6MTc5NTczNjM0M30.c2ln"
-        #expect(APIClient.expiry(of: token) == Date(timeIntervalSince1970: 1_795_736_343))
-        #expect(APIClient.expiry(of: "not-a-jwt") == nil)
-        #expect(APIClient.expiry(of: "a.e30.c") == nil, "no exp claim")
-    }
-}
-
 @MainActor
 @Suite struct ProgressOutboxTests {
     let key = ProgressKey(itemID: "item1")
 
-    @Test func keepsTheNewestUntilDelivered() {
-        let outbox = ProgressOutbox(fileURL: nil)
-        let first = outbox.record(key, currentTime: 10, duration: 100, at: Date(timeIntervalSince1970: 1000))
-        let second = outbox.record(key, currentTime: 20, duration: 100, at: Date(timeIntervalSince1970: 1001))
-        #expect(outbox.position(for: key)?.currentTime == 20)
-
-        outbox.delivered(key, recordedAt: first) // an older sync finished late
-        #expect(outbox.position(for: key)?.currentTime == 20)
-        outbox.delivered(key, recordedAt: second)
-        #expect(outbox.position(for: key) == nil)
-    }
-
-    @Test func flushSendsWhatsNewerThanTheServer() async throws {
-        let older = ProgressKey(itemID: "older")
-        let server = StubServer { request in
-            if request.url?.path() == "/api/me" {
-                // "older" was updated on the server at 5_000_000 ms; "item1" never.
-                return (200, StubServer.json(["mediaProgress": [["libraryItemId": "older", "episodeId": NSNull(), "duration": 100, "progress": 0.5, "currentTime": 50, "isFinished": false, "lastUpdate": 5_000_000]]]))
-            }
-            return (200, Data("OK".utf8))
-        }
-        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
-        let outbox = ProgressOutbox(fileURL: nil)
-        outbox.record(key, currentTime: 42, duration: 100, at: Date(timeIntervalSince1970: 4000))
-        outbox.record(older, currentTime: 10, duration: 100, at: Date(timeIntervalSince1970: 4000)) // 4_000_000 ms < server's
-
-        await outbox.flush(client: client, deviceID: "cabs-tests")
-
-        #expect(outbox.pending.isEmpty)
-        let patches = server.requests.filter { $0.httpMethod == "PATCH" }
-        #expect(patches.map { $0.url!.path() } == ["/api/me/progress/item1"])
-        #expect(patches.first?.jsonBody?["currentTime"] as? Double == 42)
-    }
-
-    @Test func offlineListeningAddsUpAndGoesAsOneSession() async throws {
+    @Test func listeningAddsUpAndGoesAsOneSession() async throws {
         let server = StubServer { _ in (200, Data("OK".utf8)) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let outbox = ProgressOutbox(fileURL: nil)
-        outbox.recordOffline(key, title: "Moby-Dick", startTime: 100, currentTime: 115, duration: 500, listened: 15, at: Date(timeIntervalSince1970: 2000))
-        outbox.recordOffline(key, title: "Moby-Dick", startTime: 100, currentTime: 130, duration: 500, listened: 15, at: Date(timeIntervalSince1970: 2015))
-        outbox.delivered(key, recordedAt: 9_999_999) // an online sync must not drop unsent listening
-        #expect(outbox.position(for: key)?.offline?.timeListening == 30)
+        outbox.record(key, title: "Moby-Dick", startTime: 100, currentTime: 115, duration: 500, listened: 15, at: Date(timeIntervalSince1970: 2000))
+        outbox.record(key, title: "Moby-Dick", startTime: 100, currentTime: 130, duration: 500, listened: 15, at: Date(timeIntervalSince1970: 2015))
+        #expect(outbox.pending[key]?.timeListening == 30)
+        #expect(outbox.startPosition(for: key) == 130)
 
         await outbox.flush(client: client, deviceID: "device-1")
 
         #expect(outbox.pending.isEmpty)
+        #expect(outbox.startPosition(for: key) == 130, "the position is still known for the next offline start")
         let request = try #require(server.requests.first)
         #expect(server.requests.count == 1)
+        #expect(request.httpMethod == "POST")
         #expect(request.url?.path() == "/api/session/local")
         let body = try #require(request.jsonBody)
+        #expect(UUID(uuidString: body["id"] as? String ?? "") != nil, "the server requires a UUID")
         #expect(body["libraryItemId"] as? String == "item1")
         #expect(body["mediaType"] as? String == "book")
         #expect(body["startTime"] as? Double == 100)
@@ -98,11 +57,20 @@ extension DownloadManager {
         #expect((body["deviceInfo"] as? [String: Any])?["deviceId"] as? String == "device-1")
     }
 
-    @Test func movingWithoutListeningIsOnlyAPosition() {
+    @Test func keepsWhatCouldNotBeSentAndDropsWhatTheServerNoLongerHas() async {
+        let gone = ProgressKey(itemID: "gone")
+        let server = StubServer { request in
+            if request.jsonBody?["libraryItemId"] as? String == "gone" { return (500, Data("Media item not found".utf8)) }
+            throw URLError(.notConnectedToInternet)
+        }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let outbox = ProgressOutbox(fileURL: nil)
-        outbox.recordOffline(key, title: "Moby-Dick", startTime: 0, currentTime: 60, duration: 500, listened: 0)
-        #expect(outbox.position(for: key)?.currentTime == 60)
-        #expect(outbox.position(for: key)?.offline == nil)
+        outbox.record(key, title: "Moby-Dick", startTime: 0, currentTime: 30, duration: 500, listened: 30)
+        outbox.record(gone, title: "Deleted", startTime: 0, currentTime: 30, duration: 500, listened: 30)
+
+        await outbox.flush(client: client, deviceID: "device-1")
+
+        #expect(Array(outbox.pending.keys) == [key])
     }
 
     @Test func remembersServerPositionsForOfflineStarts() {
@@ -117,15 +85,18 @@ extension DownloadManager {
         #expect(outbox.startPosition(for: ProgressKey(itemID: "never-started")) == nil)
         #expect(outbox.pending.isEmpty, "remembering is not something to send")
 
-        outbox.record(key, currentTime: 230, duration: 500)
-        #expect(outbox.startPosition(for: key) == 230, "what's waiting to be sent wins")
+        outbox.note(key, currentTime: 230)
+        #expect(outbox.startPosition(for: key) == 230, "where the player got to wins")
+        #expect(outbox.pending.isEmpty)
     }
 
     @Test func survivesRelaunch() {
         let file = FileManager.default.temporaryDirectory.appending(path: "cabs-outbox-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        ProgressOutbox(fileURL: file).record(key, currentTime: 33, duration: 100)
-        #expect(ProgressOutbox(fileURL: file).position(for: key)?.currentTime == 33)
+        ProgressOutbox(fileURL: file).record(key, title: "Moby-Dick", startTime: 0, currentTime: 33, duration: 100, listened: 33)
+        let relaunched = ProgressOutbox(fileURL: file)
+        #expect(relaunched.pending[key]?.timeListening == 33)
+        #expect(relaunched.startPosition(for: key) == 33)
     }
 }
 
@@ -161,7 +132,7 @@ extension LiveServerTests {
         offlineCredentials.serverURL = URL(string: "http://127.0.0.1:9")!
         let offline = APIClient(credentials: offlineCredentials, store: InMemoryCredentialStore(offlineCredentials))
         // The device last saw the server at 0:43; offline listening picks up there.
-        for _ in 0..<2 { try await client.updateProgress(itemID: pride.id, episodeID: nil, currentTime: 43, duration: 135) }
+        try await client.setProgress(itemID: pride.id, currentTime: 43, duration: 135)
         let statsBefore = try await client.send("api/me/listening-stats").decode(ListeningStats.self).totalTime
         let outbox = ProgressOutbox(fileURL: nil)
         outbox.remember(try await client.mediaProgress(), for: [key])
@@ -175,15 +146,15 @@ extension LiveServerTests {
         }
         #expect(player.currentTime > 45.5, "did not cross into the second downloaded file")
         player.pause()
-        let pending = try #require(outbox.position(for: key))
+        let pending = try #require(outbox.pending[key])
         #expect(abs(pending.currentTime - player.currentTime) < 0.5)
-        #expect((pending.offline?.timeListening ?? 0) > 2, "listened seconds are kept for the server's stats")
+        #expect(pending.timeListening > 2, "listened seconds are kept for the server's stats")
         await player.stop()
-        #expect(outbox.position(for: key) == pending, "closing without more listening adds nothing")
+        #expect(outbox.pending[key] == pending, "closing without more listening adds nothing")
 
         // Back online: the position and the time listened reach the server.
         await outbox.flush(client: client, deviceID: "cabs-tests")
-        #expect(outbox.position(for: key) == nil)
+        #expect(outbox.pending[key] == nil)
         let saved = try #require(try await client.mediaProgress()[key])
         #expect(abs(saved.currentTime - pending.currentTime) < 1)
         let statsAfter = try await client.send("api/me/listening-stats").decode(ListeningStats.self).totalTime
@@ -231,4 +202,15 @@ extension LiveServerTests {
 
 struct ListeningStats: Decodable {
     let totalTime: Double
+}
+
+extension APIClient {
+    /// `PATCH /api/me/progress/<item>[/<episode>]`: puts the test account at `currentTime`.
+    /// (The app itself reports progress through listening sessions.) With `isFinished` left
+    /// out, the server keeps the position and decides finished or not by its own rules.
+    func setProgress(itemID: String, episodeID: String? = nil, currentTime: Double, duration: Double) async throws {
+        struct Body: Encodable { let currentTime: Double; let duration: Double; let progress: Double }
+        let path = ["api/me/progress", itemID, episodeID].compactMap(\.self).joined(separator: "/")
+        _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: currentTime / duration))
+    }
 }

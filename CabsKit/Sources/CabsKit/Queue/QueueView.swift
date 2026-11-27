@@ -12,60 +12,54 @@ struct QueueView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                ScreenTitle("Queue") {
-                    if !queue.entries.isEmpty { editButton }
-                }
-                if queue.entries.isEmpty {
-                    EmptyStateView(
-                        title: nil,
-                        symbol: "list.bullet",
-                        heading: "Nothing up next",
-                        message: "Choose Play Next or Play Last on a book or episode to line it up here."
-                    )
-                } else {
+            List {
+                if !queue.entries.isEmpty {
                     Text(summary)
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 6)
-                    List {
-                        ForEach(queue.entries) { entry in
-                            QueueRow(entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying, remaining: remaining(entry), fraction: fraction(entry)) {
-                                if player.currentKey == entry.id {
-                                    player.togglePlayPause()
-                                } else {
-                                    Task { await player.play(entry.item, episode: entry.episode) }
-                                }
-                            }
-                            .listRowBackground(Theme.background)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                            .swipeActions {
-                                Button("Remove", role: .destructive) { queue.remove(entry.id) }
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                    ForEach(queue.entries) { entry in
+                        QueueRow(entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying, remaining: remaining(entry), fraction: fraction(entry)) {
+                            if player.currentKey == entry.id {
+                                player.togglePlayPause()
+                            } else {
+                                Task { await player.play(entry.item, episode: entry.episode) }
                             }
                         }
-                        .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
-                        .onDelete { queue.remove(atOffsets: $0) }
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                        .swipeActions {
+                            Button("Remove", role: .destructive) { queue.remove(entry.id) }
+                        }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                    .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
+                    .onDelete { queue.remove(atOffsets: $0) }
                 }
             }
-            .screenBackground()
-            .hidesNavigationBar()
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .overlay {
+                if queue.entries.isEmpty {
+                    ContentUnavailableView(
+                        "Nothing up next", systemImage: "list.bullet",
+                        description: Text("Choose Play Next or Play Last on a book or episode to line it up here.")
+                    )
+                }
+            }
+            .navigationTitle("Queue")
+            .toolbar {
+                #if os(iOS)
+                if !queue.entries.isEmpty {
+                    ToolbarItem(placement: .primaryAction) { EditButton() }
+                }
+                #endif
+            }
             .task { await refreshProgress() }
             .refreshable { await refreshProgress() }
         }
-    }
-
-    @ViewBuilder
-    private var editButton: some View {
-        #if os(iOS)
-        EditButton()
-            .font(.callout.weight(.semibold))
-            .frame(minHeight: 44)
-        #endif
     }
 
     private var summary: String {

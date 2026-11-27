@@ -61,15 +61,13 @@ struct BookDetailView: View {
                     DownloadButton(item: item)
                 }
 
-                if let description = book.media.metadata.description.map(Format.plainText), !description.isEmpty {
-                    Text(description)
-                        .font(.subheadline)
-                        .lineSpacing(3)
-                        .foregroundStyle(Theme.text.opacity(0.85))
-                }
+                DescriptionText(plain: book.media.metadata.descriptionPlain, html: book.media.metadata.description)
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.text.opacity(0.85))
 
                 if let message = errorMessage {
-                    RetryMessage(message: message) { await load() }
+                    LoadFailedView(message: message) { await load() }
                 }
 
                 if let chapters = detail?.media.chapters, !chapters.isEmpty {
@@ -244,15 +242,13 @@ struct PodcastDetailView: View {
 
                 ShowSettingsCard(podcastID: item.id)
 
-                if let description = podcast.media.metadata.description.map(Format.plainText), !description.isEmpty {
-                    Text(description)
-                        .font(.subheadline)
-                        .lineLimit(4)
-                        .foregroundStyle(Theme.text.opacity(0.85))
-                }
+                DescriptionText(plain: podcast.media.metadata.descriptionPlain, html: podcast.media.metadata.description)
+                    .font(.subheadline)
+                    .lineLimit(4)
+                    .foregroundStyle(Theme.text.opacity(0.85))
 
                 if let message = errorMessage {
-                    RetryMessage(message: message) { await load() }
+                    LoadFailedView(message: message) { await load() }
                 }
 
                 if !episodes.isEmpty {

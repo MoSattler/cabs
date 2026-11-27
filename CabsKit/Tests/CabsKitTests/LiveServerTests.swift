@@ -84,11 +84,13 @@ struct LiveServerTests {
     /// sign-in, relaunch from the Keychain, token expiry, then a sign-out from another device.
     @MainActor
     @Test func userJourney() async throws {
-        // The real Keychain where this test process may use it (macOS); an iOS test bundle
-        // without a host app may not, and the UI test covers the app's Keychain there.
-        let keychain = KeychainCredentialStore(service: "app.cabs.tests.\(UUID().uuidString)")
-        let store: any CredentialStore = (try? keychain.save(Credentials(serverURL: config.url, userID: "probe", username: "probe", accessToken: "", refreshToken: ""))) != nil ? keychain : InMemoryCredentialStore()
-        store.clear()
+        // The real Keychain on macOS. An iOS test bundle without a host app has no Keychain
+        // access; there the app's own Keychain use is covered by the UI test.
+        #if os(macOS)
+        let store: any CredentialStore = KeychainCredentialStore(service: "app.cabs.tests.\(UUID().uuidString)")
+        #else
+        let store: any CredentialStore = InMemoryCredentialStore()
+        #endif
         defer { store.clear() }
 
         // First launch: nothing saved, so the Connect screen shows with no notice.

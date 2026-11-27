@@ -1,36 +1,32 @@
 import Foundation
 import Observation
 
-/// What the player recorded that the server may not have yet: positions whose sync failed, and
-/// listening done with no connection at all. It goes to the server later. Offline listening is
-/// sent as a session, so the server counts the time listened as well as the position; the
-/// server keeps its own position when another device has listened since. It also remembers the
-/// last position this device knows for each download, so offline playback starts in the right
-/// place. Stored per account.
+/// Listening the server hasn't heard about: done with no connection, or whose sync failed.
+/// Each book or episode has at most one such session waiting. It is sent with
+/// `POST /api/session/local`, Audiobookshelf's way to sync sessions recorded on a device: the
+/// server adds the time listened to its history and updates the position unless it has a newer
+/// one. The outbox also remembers the last position this device knows for each download, so
+/// offline playback starts in the right place. Stored per account.
 @MainActor
 @Observable
 public final class ProgressOutbox {
-    /// Listening that happened without a server session.
-    struct OfflineListening: Codable, Equatable {
-        /// The id the server will know this session by.
-        let sessionID: String
+    /// A listening session recorded on the device.
+    struct LocalSession: Codable, Equatable {
+        /// The id the server will know this session by (a UUID, as the server requires).
+        let id: String
         let title: String
         let startTime: Double
         /// Milliseconds since 1970.
         let startedAt: Double
-        /// Seconds actually listened, in total for this session.
-        var timeListening: Double
-    }
-
-    struct Position: Codable, Equatable {
         var currentTime: Double
         var duration: Double
-        /// Milliseconds since 1970, comparable with the server's `lastUpdate`.
-        var recordedAt: Double
-        var offline: OfflineListening?
+        /// Seconds actually listened, in total for this session.
+        var timeListening: Double
+        /// Milliseconds since 1970; the server compares it with its own last update.
+        var updatedAt: Double
     }
 
-    private(set) var pending: [ProgressKey: Position] = [:]
+    private(set) var pending: [ProgressKey: LocalSession] = [:]
     /// Last known position per book or episode: from the server, or from playing here.
     private var known: [ProgressKey: Double] = [:]
     private let fileURL: URL?
@@ -40,7 +36,7 @@ public final class ProgressOutbox {
         self.fileURL = fileURL
         if let fileURL, let data = try? Data(contentsOf: fileURL),
            let stored = try? JSONDecoder().decode(Stored.self, from: data) {
-            pending = Dictionary(stored.pending.map { ($0.key, $0.position) }, uniquingKeysWith: { $1 })
+            pending = Dictionary(stored.pending.map { ($0.key, $0.session) }, uniquingKeysWith: { $1 })
             known = Dictionary(stored.known.map { ($0.key, $0.time) }, uniquingKeysWith: { $1 })
         }
     }
@@ -51,13 +47,20 @@ public final class ProgressOutbox {
         pending[key]?.currentTime ?? known[key]
     }
 
+    /// The position the player just reached, whether or not it could be sent.
+    func note(_ key: ProgressKey, currentTime: Double) {
+        guard known[key] != currentTime else { return }
+        known[key] = currentTime
+        save()
+    }
+
     /// Notes the server's positions for `keys` (the downloads), for starting offline later.
     /// A finished item starts over, as it does on the server.
     func remember(_ progress: [ProgressKey: MediaProgress], for keys: some Sequence<ProgressKey>) {
         var changed = false
-        for key in keys {
+        for key in keys where pending[key] == nil {
             let time = progress[key].map { $0.isFinished ? 0 : $0.currentTime }
-            if known[key] != time, pending[key] == nil {
+            if known[key] != time {
                 known[key] = time
                 changed = true
             }
@@ -65,91 +68,49 @@ public final class ProgressOutbox {
         if changed { save() }
     }
 
-    /// A position the player is about to send through its server session.
-    /// Returns the time it was recorded, for `delivered`.
-    @discardableResult
-    func record(_ key: ProgressKey, currentTime: Double, duration: Double, at now: Date = Date()) -> Double {
-        let recordedAt = Self.milliseconds(now)
-        pending[key] = Position(currentTime: currentTime, duration: duration, recordedAt: recordedAt, offline: pending[key]?.offline)
-        known[key] = currentTime
-        save()
-        return recordedAt
-    }
-
-    /// A position reached while listening with no server session, after `listened` more seconds.
-    /// `startTime` is where that listening began; it is used when this starts a new session.
-    func recordOffline(_ key: ProgressKey, title: String, startTime: Double, currentTime: Double, duration: Double, listened: Double, at now: Date = Date()) {
-        // Nothing new since the last record (closing after a pause): keep its time stamp.
-        if listened <= 0, let existing = pending[key], abs(existing.currentTime - currentTime) < 0.5 { return }
-        guard listened > 0 || pending[key]?.offline != nil else {
-            // Moved without listening (a seek while paused): a position, not a session.
-            record(key, currentTime: currentTime, duration: duration, at: now)
-            return
-        }
-        let recordedAt = Self.milliseconds(now)
-        var offline = pending[key]?.offline ?? OfflineListening(
-            sessionID: UUID().uuidString.lowercased(), title: title, startTime: startTime,
-            startedAt: recordedAt - listened * 1000, timeListening: 0
+    /// Listening the server didn't get: `listened` more seconds, now at `currentTime`.
+    /// `startTime` is where it began; it is used when this starts a new session.
+    func record(_ key: ProgressKey, title: String, startTime: Double, currentTime: Double, duration: Double, listened: Double, at now: Date = Date()) {
+        // Nothing new since the last record (closing after a pause): keep its time stamp, which
+        // the server compares with its own.
+        if listened <= 0, let waiting = pending[key], abs(waiting.currentTime - currentTime) < 0.5 { return }
+        let timestamp = (now.timeIntervalSince1970 * 1000).rounded()
+        var session = pending[key] ?? LocalSession(
+            id: UUID().uuidString.lowercased(), title: title, startTime: startTime,
+            startedAt: timestamp - listened * 1000, currentTime: currentTime, duration: duration,
+            timeListening: 0, updatedAt: timestamp
         )
-        offline.timeListening += listened
-        pending[key] = Position(currentTime: currentTime, duration: duration, recordedAt: recordedAt, offline: offline)
+        session.currentTime = currentTime
+        session.duration = duration
+        session.timeListening += listened
+        session.updatedAt = timestamp
+        pending[key] = session
         known[key] = currentTime
         save()
     }
 
-    /// The server has the position recorded at `recordedAt`. Offline listening stays until
-    /// `flush` has sent it, because the time listened still has to reach the server.
-    func delivered(_ key: ProgressKey, recordedAt: Double) {
-        guard let position = pending[key], position.recordedAt <= recordedAt, position.offline == nil else { return }
-        pending[key] = nil
-        save()
-    }
-
-    func position(for key: ProgressKey) -> Position? {
-        pending[key]
-    }
-
-    /// Sends what's waiting. Offline listening goes as a session; a bare position is skipped
-    /// (and forgotten) when the server's is newer.
+    /// Sends what's waiting. A session that grew while it was being sent stays, and updates the
+    /// same session on the server next time.
     func flush(client: APIClient, deviceID: String) async {
-        guard !pending.isEmpty else { return }
-        var serverProgress: [ProgressKey: MediaProgress]?
-        for (key, position) in pending {
-            if let offline = position.offline {
-                do {
-                    try await client.syncOfflineSession(key: key, position: position, offline: offline, deviceID: deviceID)
-                } catch CabsError.server(status: 500) {
-                    // The server no longer has the book or episode.
-                } catch {
-                    continue
-                }
-                // More listening recorded meanwhile stays, and updates the same session next time.
-                if pending[key] == position { remove(key) }
-            } else {
-                if serverProgress == nil { serverProgress = try? await client.mediaProgress() }
-                guard let serverProgress else { return }
-                let isNewer = (serverProgress[key]?.lastUpdate ?? 0) < position.recordedAt
-                if isNewer, (try? await client.updateProgress(itemID: key.itemID, episodeID: key.episodeID, currentTime: position.currentTime, duration: position.duration)) == nil {
-                    continue
-                }
-                delivered(key, recordedAt: position.recordedAt)
+        for (key, session) in pending {
+            do {
+                try await client.syncLocalSession(session, key: key, deviceID: deviceID)
+            } catch CabsError.server(status: 500) {
+                // Documented answer when the server no longer has the book or episode.
+            } catch {
+                continue
+            }
+            if pending[key] == session {
+                pending[key] = nil
+                save()
             }
         }
-    }
-
-    private func remove(_ key: ProgressKey) {
-        pending[key] = nil
-        save()
-    }
-
-    private static func milliseconds(_ date: Date) -> Double {
-        (date.timeIntervalSince1970 * 1000).rounded()
     }
 
     private struct Stored: Codable {
         struct Pending: Codable {
             let key: ProgressKey
-            let position: Position
+            let session: LocalSession
         }
         struct Known: Codable {
             let key: ProgressKey
@@ -164,7 +125,7 @@ public final class ProgressOutbox {
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let stored = Stored(
-                pending: pending.map { Stored.Pending(key: $0.key, position: $0.value) },
+                pending: pending.map { Stored.Pending(key: $0.key, session: $0.value) },
                 known: known.map { Stored.Known(key: $0.key, time: $0.value) }
             )
             try JSONEncoder().encode(stored).write(to: fileURL, options: .atomic)
@@ -175,9 +136,8 @@ public final class ProgressOutbox {
 }
 
 extension APIClient {
-    /// `POST /api/session/local`: a listening session that happened on the device. The server
-    /// adds it to the listening history and updates progress unless it has something newer.
-    func syncOfflineSession(key: ProgressKey, position: ProgressOutbox.Position, offline: ProgressOutbox.OfflineListening, deviceID: String) async throws {
+    /// `POST /api/session/local` ("Sync a Local Session" in the API docs).
+    func syncLocalSession(_ session: ProgressOutbox.LocalSession, key: ProgressKey, deviceID: String) async throws {
         struct DeviceInfo: Encodable {
             let deviceId: String
             let clientName = "Cabs"
@@ -199,10 +159,10 @@ extension APIClient {
             let deviceInfo: DeviceInfo
         }
         _ = try await send("api/session/local", method: "POST", json: Body(
-            id: offline.sessionID, libraryItemId: key.itemID, episodeId: key.episodeID,
-            mediaType: key.episodeID == nil ? "book" : "podcast", displayTitle: offline.title,
-            duration: position.duration, startTime: offline.startTime, currentTime: position.currentTime,
-            timeListening: offline.timeListening, startedAt: offline.startedAt, updatedAt: position.recordedAt,
+            id: session.id, libraryItemId: key.itemID, episodeId: key.episodeID,
+            mediaType: key.episodeID == nil ? "book" : "podcast", displayTitle: session.title,
+            duration: session.duration, startTime: session.startTime, currentTime: session.currentTime,
+            timeListening: session.timeListening, startedAt: session.startedAt, updatedAt: session.updatedAt,
             deviceInfo: DeviceInfo(deviceId: deviceID)
         ))
     }

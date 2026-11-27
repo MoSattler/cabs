@@ -58,12 +58,14 @@ public final class SSOSignIn: Sendable {
         guard let http = response as? HTTPURLResponse else { throw CabsError.unexpectedResponse }
         switch http.statusCode {
         case 300..<400:
-            guard let location = http.value(forHTTPHeaderField: "Location"), let url = URL(string: location, relativeTo: server)?.absoluteURL else {
-                throw CabsError.unexpectedResponse
-            }
+            // "It will include your generated state-parameter, check if it matches."
+            guard let location = http.value(forHTTPHeaderField: "Location"), let url = URL(string: location, relativeTo: server)?.absoluteURL,
+                  URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value == state
+            else { throw CabsError.unexpectedResponse }
             return url
-        case 400 where String(decoding: body, as: UTF8.self).localizedCaseInsensitiveContains("redirect_uri"):
-            throw CabsError.ssoRedirectNotAllowed
+        case 400:
+            // "You submitted an invalid parameter": the server says which in the body.
+            throw CabsError.ssoRefused(reason: String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
         default:
             throw CabsError.server(status: http.statusCode)
         }

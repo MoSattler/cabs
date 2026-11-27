@@ -142,15 +142,4 @@ enum Format {
     static func day(_ date: Date) -> String {
         date.formatted(.dateTime.month(.abbreviated).day())
     }
-
-    /// Descriptions from Audiobookshelf are often HTML from a feed or a metadata provider.
-    static func plainText(_ html: String) -> String {
-        var text = html
-            .replacingOccurrences(of: "<br\\s*/?>|</p>", with: "\n", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        for (entity, character) in ["&nbsp;": " ", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&"] {
-            text = text.replacingOccurrences(of: entity, with: character)
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 }

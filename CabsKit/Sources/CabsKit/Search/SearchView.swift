@@ -6,7 +6,6 @@ struct SearchView: View {
 
     @State private var model: SearchModel
     @State private var query = ""
-    @FocusState private var isFocused: Bool
     @Environment(Player.self) private var player
 
     init(client: APIClient) {
@@ -18,64 +17,6 @@ struct SearchView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                ScreenTitle("Search")
-                field
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                content
-            }
-            .screenBackground()
-            .hidesNavigationBar()
-            .libraryDestinations(client: client)
-            .task(id: query) {
-                // Wait for a pause in typing before asking the server.
-                try? await Task.sleep(for: .milliseconds(300))
-                guard !Task.isCancelled else { return }
-                await model.search(query)
-            }
-        }
-    }
-
-    private var field: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.tertiary)
-                .accessibilityHidden(true)
-            TextField("Books, authors, podcasts, episodes", text: $query)
-                .textFieldStyle(.plain)
-                .fieldTraits(.search)
-                .focused($isFocused)
-                .submitLabel(.search)
-                .accessibilityLabel("Search")
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                    isFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary)
-                }
-                .buttonStyle(.plain)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .font(.body)
-        .foregroundStyle(Theme.text)
-        .padding(.leading, 12)
-        .frame(minHeight: 44)
-        .background(Theme.surface, in: .rect(cornerRadius: 12))
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if trimmed.count < 2 {
-            message("Search books, authors, series, podcasts and episodes in all your libraries.")
-        } else if let error = model.errorMessage {
-            message(error)
-        } else if model.results.isEmpty && model.searchedFor == trimmed {
-            message("No results for “\(trimmed)”.")
-        } else {
             List {
                 section("Books", model.results.books) { item in
                     NavigationLink(value: item) { ResultRow(item: item, client: client, title: item.title, subtitle: [item.author, item.series].compactMap(\.self).joined(separator: " · ")) }
@@ -113,8 +54,31 @@ struct SearchView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
+            .background(Theme.background)
             .tint(Theme.text)
+            .overlay { unavailable }
+            .navigationTitle("Search")
+            .searchable(text: $query, prompt: "Books, authors, podcasts, episodes")
+            .fieldTraits(.search)
+            .libraryDestinations(client: client)
+            .task(id: query) {
+                // Wait for a pause in typing before asking the server.
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                await model.search(query)
+            }
+        }
+    }
+
+    /// What to show instead of results: a prompt, an error, or the system's "no results".
+    @ViewBuilder
+    private var unavailable: some View {
+        if trimmed.count < 2 {
+            ContentUnavailableView("Search your libraries", systemImage: "magnifyingglass", description: Text("Books, authors, series, podcasts and episodes."))
+        } else if let error = model.errorMessage {
+            ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(error))
+        } else if model.results.isEmpty && model.searchedFor == trimmed {
+            ContentUnavailableView.search(text: trimmed)
         }
     }
 
@@ -129,14 +93,6 @@ struct SearchView: View {
         }
     }
 
-    private func message(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(Theme.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 }
 
 private struct ResultRow: View {

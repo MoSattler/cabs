@@ -99,7 +99,7 @@ start)
   fi
 
   echo "Audiobookshelf running at $url (user $username, password $password)"
-  echo "Live tests: ABS_TEST_URL=$url ABS_TEST_USERNAME=$username ABS_TEST_PASSWORD=$password scripts/test.sh --filter LiveServer"
+  echo "Live tests: ABS_TEST_URL=$url ABS_TEST_USERNAME=$username ABS_TEST_PASSWORD=$password swift test --package-path CabsKit"
   ;;
 *)
   echo "usage: $0 [start|stop]" >&2

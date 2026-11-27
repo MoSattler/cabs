@@ -22,10 +22,9 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    ScreenTitle("Library") { serverButton }
                     content
                 }
-                .padding(.bottom, 24)
+                .padding(.vertical, 12)
             }
             .background(Theme.background)
             .refreshable { await model.load(preferring: storedLibraryID) }
@@ -48,29 +47,16 @@ struct LibraryView: View {
                 if let id { storedLibraryID = id }
             }
             .libraryDestinations(client: client)
-            .hidesNavigationBar()
+            .navigationTitle("Library")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Settings", systemImage: "gearshape") { showsAccount = true }
+                }
+            }
         }
         .sheet(isPresented: $showsAccount) {
             SettingsSheet(app: app, client: client)
         }
-    }
-
-    private var serverButton: some View {
-        Button {
-            showsAccount = true
-        } label: {
-            HStack(spacing: 8) {
-                Circle().fill(Theme.positive).frame(width: 8, height: 8)
-                Text(client.serverURL.host() ?? "Server").lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-            }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(Theme.raised, in: .capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
     }
 
     @ViewBuilder
@@ -81,16 +67,14 @@ struct LibraryView: View {
                     ProgressView()
                 } else if let message = model.errorMessage {
                     VStack(spacing: 28) {
-                        RetryMessage(message: message) { await model.load(preferring: storedLibraryID) }
+                        LoadFailedView(message: message) { await model.load(preferring: storedLibraryID) }
                         if !player.downloads.completed.isEmpty {
                             // The server can't be reached: what's on the device still plays.
                             DownloadsSection().padding(.horizontal, 20)
                         }
                     }
                 } else {
-                    Text("This server has no libraries you can see.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
+                    ContentUnavailableView("No libraries", systemImage: "books.vertical", description: Text("This server has no libraries you can see."))
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 300)
@@ -262,20 +246,18 @@ struct ProgressBar: View {
     }
 }
 
-struct RetryMessage: View {
+/// Something couldn't be loaded: what went wrong, and a way to try again.
+struct LoadFailedView: View {
     let message: String
     let retry: () async -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        ContentUnavailableView {
+            Label("Couldn't load", systemImage: "exclamationmark.triangle")
+        } description: {
             Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .multilineTextAlignment(.center)
-            Button("Try again") { Task { await retry() } }
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
+        } actions: {
+            Button("Try Again") { Task { await retry() } }
         }
-        .padding(.horizontal, 40)
     }
 }

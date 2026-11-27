@@ -102,8 +102,6 @@ struct PlayerView: View {
         Group {
             if let loaded = player.loaded, let timeline = player.timeline {
                 content(loaded: loaded, timeline: timeline)
-            } else {
-                Color.clear.onAppear { dismiss() }
             }
         }
         .background(Theme.background)

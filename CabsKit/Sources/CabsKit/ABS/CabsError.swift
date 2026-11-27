@@ -14,7 +14,8 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case network(String)
     case unexpectedResponse
     case unsupportedAudioFormat
-    case ssoRedirectNotAllowed
+    case ssoRefused(reason: String)
+    case downloadNotAllowed
     case formatNotDownloadable
 
     public var errorDescription: String? {
@@ -41,8 +42,10 @@ public enum CabsError: Error, Equatable, LocalizedError {
             message
         case .unexpectedResponse:
             "The server sent a response Cabs doesn't understand."
-        case .ssoRedirectNotAllowed:
-            "The server doesn't allow Cabs to use SSO yet. An admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
+        case .ssoRefused(let reason):
+            "The server refused to start single sign-on (\(reason)). If it hasn't been set up for Cabs yet, an admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
+        case .downloadNotAllowed:
+            "Your account on this server isn't allowed to download."
         case .unsupportedAudioFormat:
             "The server sent no audio for this item."
         case .formatNotDownloadable:

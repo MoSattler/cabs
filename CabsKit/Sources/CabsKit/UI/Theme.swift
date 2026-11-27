@@ -49,16 +49,6 @@ extension View {
         #endif
     }
 
-    /// Root tab screens draw their own large title.
-    @ViewBuilder
-    func hidesNavigationBar() -> some View {
-        #if os(iOS)
-        toolbar(.hidden, for: .navigationBar)
-        #else
-        self
-        #endif
-    }
-
     /// Pushed screens: small centred title, back button.
     @ViewBuilder
     func inlineNavigationTitle(_ title: String) -> some View {
@@ -69,11 +59,6 @@ extension View {
         #endif
     }
 
-    /// Fills the screen with the app background, content pinned to the top.
-    func screenBackground() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
-    }
 }
 
 /// Filled accent button from the design (Sign in, Resume, Play).

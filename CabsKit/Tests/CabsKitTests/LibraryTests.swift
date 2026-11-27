@@ -101,7 +101,7 @@ enum Fixture {
         #expect(progress[ProgressKey(itemID: book.id)]?.currentTime == 60)
     }
 
-    @Test func coverUsesCacheAndUpdateStamp() async throws {
+    @Test func coverAsksForTheWidth() async throws {
         let server = StubServer { _ in (200, Data([0xFF, 0xD8])) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let book = try Fixture.decode(LibraryItem.self, "book-expanded")
@@ -110,9 +110,8 @@ enum Fixture {
 
         #expect(data == Data([0xFF, 0xD8]))
         let request = try #require(server.requests.first)
-        #expect(request.cachePolicy == .returnCacheDataElseLoad)
-        #expect(request.url?.query()?.contains("ts=\(Int(book.updatedAt))") == true)
-        #expect(request.url?.query()?.contains("width=400") == true)
+        #expect(request.url?.path() == "/api/items/\(book.id)/cover")
+        #expect(request.url?.query() == "width=400", "only documented parameters")
     }
 
     @Test func coverIsNilWithoutOne() async throws {
@@ -223,5 +222,17 @@ enum Fixture {
 
         #expect(model.selectedLibrary?.name == "Podcasts")
         #expect(model.items.allSatisfy { $0.id.hasPrefix("show-") })
+    }
+}
+
+@MainActor
+@Suite struct HTMLTextTests {
+    @Test func readsFeedHTMLAsText() {
+        let html = "<p>We ride the <strong>last</strong> crossing &amp; talk to the crew.</p><p>It&#8217;s cold.</p>"
+        let text = HTMLText.plain(html)
+        #expect(text.contains("We ride the last crossing & talk to the crew."))
+        #expect(text.contains("It’s cold."))
+        #expect(!text.contains("<") && !text.contains("&amp;"))
+        #expect(HTMLText.plain("Plain already") == "Plain already")
     }
 }

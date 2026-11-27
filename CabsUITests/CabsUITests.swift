@@ -80,7 +80,7 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No bookmarks in this book yet."].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
         app.buttons["Close player"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap() // back to the Library grid
+        app.navigationBars.buttons["Library"].tap() // back to the Library grid
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
 
         // A podcast: its own settings, and its episodes.
@@ -93,7 +93,7 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Skip intro"].exists)
         XCTAssertTrue(app.staticTexts["Episodes"].waitForExistence(timeout: 10))
         attachScreenshot("podcast")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons["Library"].tap()
         app.buttons["Audiobooks"].tap()
 
         // Queue: what's playing is on top.
@@ -103,12 +103,12 @@ final class CabsUITests: XCTestCase {
 
         // Inbox: loads (empty right after the first sign-in).
         app.tabBars.buttons["Inbox"].tap()
-        XCTAssertTrue(app.staticTexts["Inbox"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 10))
         attachScreenshot("inbox")
 
         // Search across libraries.
         app.tabBars.buttons["Search"].tap()
-        let search = app.textFields["Search"]
+        let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("sherlock\n") // Return closes the keyboard, which would cover the tab bar

@@ -73,18 +73,26 @@ public actor APIClient {
         return Dictionary(progress.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Cover image bytes, or nil when the item has none. Served from the URL cache when possible:
-    /// the URL carries `updatedAt`, so a changed cover gets a new cache entry.
+    /// Cover image bytes at `width` pixels, or nil when the item has none.
     public func cover(of item: LibraryItem, width: Int) async throws -> Data? {
         guard item.hasCover else { return nil }
         do {
-            return try await send("api/items/\(item.id)/cover", query: [
-                URLQueryItem(name: "width", value: String(width)),
-                URLQueryItem(name: "ts", value: String(Int(item.updatedAt))),
-            ], cachePolicy: .returnCacheDataElseLoad).data
+            return try await send("api/items/\(item.id)/cover", query: [URLQueryItem(name: "width", value: String(width))]).data
         } catch CabsError.server(status: 404) {
             return nil
         }
+    }
+
+    /// Whether the server lets this account download files (`permissions.download`).
+    public func canDownload() async throws -> Bool {
+        struct Payload: Decodable {
+            struct User: Decodable {
+                struct Permissions: Decodable { let download: Bool }
+                let permissions: Permissions
+            }
+            let user: User
+        }
+        return try await send("api/authorize", method: "POST").decode(Payload.self).user.permissions.download
     }
 
     /// Ends the session on the server and forgets it on this device.
@@ -94,42 +102,22 @@ public actor APIClient {
         store.clear()
     }
 
-    /// A GET request for `path` with a token good for at least five more minutes, for work
-    /// that runs outside this client (file downloads).
-    public func authorizedRequest(_ path: String) async throws -> URLRequest {
-        var token = credentials.accessToken
-        if let expiry = Self.expiry(of: token), expiry.timeIntervalSinceNow < 300 {
-            token = try await refreshed(replacing: token).accessToken
-        }
-        var request = try URLRequest(url: serverURL, path: path, method: "GET")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        return request
-    }
-
-    /// The `exp` claim of a JWT, or nil if it has none.
-    static func expiry(of token: String) -> Date? {
-        let parts = token.split(separator: ".")
-        guard parts.count == 3 else { return nil }
-        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-        struct Claims: Decodable { let exp: Double? }
-        guard let data = Data(base64Encoded: payload), let exp = (try? JSONDecoder().decode(Claims.self, from: data))?.exp else { return nil }
-        return Date(timeIntervalSince1970: exp)
+    /// A GET request for `path` carrying the current access token, for transfers that run
+    /// outside this client (file downloads). If the server answers 401, call `authorize()`,
+    /// which renews the token, and ask again.
+    public func authorizedRequest(_ path: String) throws -> URLRequest {
+        try URLRequest(url: serverURL, path: path, method: "GET", headers: ["Authorization": "Bearer \(credentials.accessToken)"])
     }
 
     // MARK: Plumbing
 
-    func send(
-        _ path: String, method: String = "GET", query: [URLQueryItem] = [], json body: (any Encodable)? = nil,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
-    ) async throws -> HTTPResponse {
+    func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json body: (any Encodable)? = nil) async throws -> HTTPResponse {
         func perform(token: String) async throws -> HTTPResponse {
-            var request = try URLRequest(
+            let request = try URLRequest(
                 url: serverURL, path: path, method: method, query: query,
                 headers: ["Authorization": "Bearer \(token)"],
                 json: body
             )
-            request.cachePolicy = cachePolicy
             return try await CabsKit.send(request, using: transport)
         }
 

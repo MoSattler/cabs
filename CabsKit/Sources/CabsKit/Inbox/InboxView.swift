@@ -14,39 +14,16 @@ struct InboxView: View {
 
     var body: some View {
         let entries = inbox.visibleEntries(hiding: player.queue)
-        VStack(alignment: .leading, spacing: 0) {
-            ScreenTitle("Inbox") {
+        NavigationStack {
+            List {
                 if !entries.isEmpty {
-                    Button("Archive all") {
-                        let count = entries.count
-                        inbox.archiveAll()
-                        showToast(count == 1 ? "Archived 1 item" : "Archived \(count) items")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
-                    .background(Theme.raised, in: .capsule)
-                    .buttonStyle(.plain)
+                    Text(entries.count == 1 ? "1 new · tap or swipe to triage" : "\(entries.count) new · tap or swipe to triage")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
                 }
-            }
-            if entries.isEmpty {
-                ScrollView {
-                    EmptyStateView(
-                        title: nil,
-                        symbol: "tray",
-                        heading: "Inbox zero",
-                        message: "New episodes from your podcasts and books added to your libraries show up here."
-                    )
-                    .frame(minHeight: 480)
-                }
-                .refreshable { await refresh() }
-            } else {
-                Text(entries.count == 1 ? "1 new · tap or swipe to triage" : "\(entries.count) new · tap or swipe to triage")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
-                List(entries) { entry in
+                ForEach(entries) { entry in
                     InboxRow(entry: entry, client: client, isExpanded: expanded == entry.id, toggle: {
                         withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id }
                     }, act: { act($0, on: entry) })
@@ -70,13 +47,33 @@ struct InboxView: View {
                         .tint(Color(hex: 0x4A4E57))
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .refreshable { await refresh() }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .overlay {
+                if entries.isEmpty {
+                    ContentUnavailableView(
+                        "Inbox zero", systemImage: "tray",
+                        description: Text("New episodes from your podcasts and books added to your libraries show up here.")
+                    )
+                }
+            }
+            .refreshable { await refresh() }
+            .navigationTitle("Inbox")
+            .toolbar {
+                if !entries.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Archive All") {
+                            let count = entries.count
+                            inbox.archiveAll()
+                            showToast(count == 1 ? "Archived 1 item" : "Archived \(count) items")
+                        }
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) { toastView }
         }
-        .screenBackground()
-        .overlay(alignment: .bottom) { toastView }
     }
 
     enum Action { case play, playNext, playLast, archive }
@@ -184,13 +181,11 @@ private struct InboxRow: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let blurb {
-                        Text(blurb)
-                            .font(.footnote)
-                            .lineSpacing(2)
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(3)
-                    }
+                    DescriptionText(plain: entry.item.media.metadata.descriptionPlain.flatMap { entry.episode == nil ? $0 : nil }, html: entry.episode?.description ?? entry.item.media.metadata.description)
+                        .font(.footnote)
+                        .lineSpacing(2)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(3)
                     HStack(spacing: 8) {
                         actionButton("Play", "play.fill", .play, primary: true)
                         actionButton("Play Next", "text.line.first.and.arrowtriangle.forward", .playNext)
@@ -208,10 +203,6 @@ private struct InboxRow: View {
     private var meta: String {
         let added = (entry.episode?.addedAt ?? entry.item.addedAt).map { Format.day(Date(timeIntervalSince1970: $0 / 1000)) }
         return [entry.subtitle, added, entry.duration.map(Format.duration)].compactMap(\.self).joined(separator: " · ")
-    }
-
-    private var blurb: String? {
-        (entry.episode?.description ?? entry.item.media.metadata.description).map(Format.plainText).flatMap(\.nonEmpty)
     }
 
     private func actionButton(_ title: String, _ symbol: String, _ action: InboxView.Action, primary: Bool = false) -> some View {

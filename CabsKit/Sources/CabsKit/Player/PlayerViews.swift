@@ -198,9 +198,9 @@ struct PlayerView: View {
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
         // A tap from the phone when the button starts to close the player; RootView gives the
-        // stronger one for its arrival. A swipe down gets only that one: the sheet doesn't say
-        // when a swipe begins.
-        .sensoryFeedback(.impact, trigger: closeStarts)
+        // one for its arrival. A swipe down gets only that one: the sheet doesn't say when a
+        // swipe begins.
+        .sensoryFeedback(.impact(weight: .heavy), trigger: closeStarts)
     }
 
     private func content(loaded: Player.Loaded, timeline: Timeline) -> some View {

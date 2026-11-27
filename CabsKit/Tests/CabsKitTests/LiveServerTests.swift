@@ -62,6 +62,7 @@ struct LiveServerTests {
             } while true
             #expect(!items.isEmpty, "library \(library.name) is empty")
             #expect(Set(items.map(\.id)).count == items.count)
+            #expect(Set(try await client.allItems(in: library.id).map(\.id)) == Set(items.map(\.id)), "all at once is the same as page by page")
             _ = try await client.continueListening(in: library.id)
 
             for item in items {

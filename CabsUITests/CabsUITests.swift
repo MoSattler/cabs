@@ -39,15 +39,15 @@ final class CabsUITests: XCTestCase {
         app.buttons["Sign in"].tap()
         dismissSavePasswordPrompt()
 
-        // Library: libraries, Continue listening, covers.
+        // Library: books and podcasts in one A–Z list.
         app.tabBars.buttons["Library"].tap()
-        XCTAssertTrue(app.buttons["Audiobooks"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Continue listening"].waitForExistence(timeout: 10))
+        let pride = app.buttons["Pride and Prejudice, Jane Austen"].firstMatch
+        XCTAssertTrue(pride.waitForExistence(timeout: 15))
+        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
+        XCTAssertTrue(show.exists, "podcasts are in the same list as books")
         attachScreenshot("library")
 
         // Book detail, then play: the mini player appears.
-        let pride = app.buttons["Pride and Prejudice, Jane Austen"].firstMatch
-        XCTAssertTrue(pride.waitForExistence(timeout: 10))
         pride.tap()
         XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 10))
 
@@ -80,12 +80,10 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No bookmarks in this book yet."].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
         app.buttons["Close player"].tap()
-        app.navigationBars.buttons["Library"].tap() // back to the Library grid
+        app.navigationBars.buttons["Library"].tap() // back to the Library list
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
 
         // A podcast: its own settings, and its episodes.
-        app.buttons["Podcasts"].tap()
-        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         show.tap()
         XCTAssertTrue(app.staticTexts["New episodes go to"].waitForExistence(timeout: 10))
@@ -94,7 +92,6 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Episodes"].waitForExistence(timeout: 10))
         attachScreenshot("podcast")
         app.navigationBars.buttons["Library"].tap()
-        app.buttons["Audiobooks"].tap()
 
         // Queue: what's playing is on top.
         app.tabBars.buttons["Queue"].tap()

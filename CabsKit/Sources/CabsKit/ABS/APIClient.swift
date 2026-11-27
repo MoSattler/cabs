@@ -56,6 +56,15 @@ public actor APIClient {
         ]).decode(ItemsPage.self)
     }
 
+    /// Every book or podcast of a library, without chapters or episodes. `limit=0` is the
+    /// documented way to ask for all of them.
+    public func allItems(in libraryID: String) async throws -> [LibraryItem] {
+        try await send("api/libraries/\(libraryID)/items", query: [
+            URLQueryItem(name: "minified", value: "1"),
+            URLQueryItem(name: "limit", value: "0"),
+        ]).decode(ItemsPage.self).results
+    }
+
     /// Books, or podcasts with their in-progress episode, from the library's Continue Listening shelf.
     public func continueListening(in libraryID: String) async throws -> [LibraryItem] {
         let shelves = try await send("api/libraries/\(libraryID)/personalized").decode([Shelf].self)

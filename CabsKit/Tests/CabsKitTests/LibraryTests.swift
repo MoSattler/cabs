@@ -95,6 +95,20 @@ enum Fixture {
         #expect(query == ["minified": "1", "sort": "addedAt", "desc": "1", "limit": "60", "page": "2"])
     }
 
+    @Test func allItemsAsksForEverything() async throws {
+        let server = StubServer { _ in (200, try Fixture.data("items-page")) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+
+        let items = try await client.allItems(in: "lib1")
+
+        #expect(items.count == 4)
+        #expect(items.first { $0.title == "A Study in Scarlet" }?.sortTitle == "Study in Scarlet, A")
+        let url = try #require(server.requests.first?.url)
+        #expect(url.path() == "/api/libraries/lib1/items")
+        let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(query == ["minified": "1", "limit": "0"])
+    }
+
     @Test func continueListeningPicksThatShelf() async throws {
         let server = StubServer { _ in (200, try Fixture.data("book-personalized")) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
@@ -137,28 +151,20 @@ enum Fixture {
 
 @MainActor
 @Suite struct LibraryModelTests {
-    /// Two libraries; the book library has `total` items served `pageSize` at a time.
-    private func server(total: Int, firstLibraryDelay: Duration = .zero) -> StubServer {
+    /// Two libraries: four books and two podcasts.
+    private func server(failing: Flag = Flag()) -> StubServer {
         StubServer { request in
             let path = request.url!.path()
-            let query = request.url!.query() ?? ""
+            if failing.isSet { throw URLError(.timedOut) }
             switch path {
             case "/api/libraries":
                 return (200, StubServer.libraries)
-            case "/api/me":
-                return (200, try Fixture.data("me"))
-            case let p where p.hasSuffix("/personalized"):
-                return (200, p.contains("lib1") ? try Fixture.data("book-personalized") : StubServer.json([]))
-            case let p where p.hasSuffix("/items"):
-                if p.contains("lib1") { try await Task.sleep(for: firstLibraryDelay) }
-                let page = Int(query.components(separatedBy: "page=").last ?? "0") ?? 0
-                let template = try JSONSerialization.jsonObject(with: Fixture.data("items-page")) as! [String: Any]
-                let item = (template["results"] as! [[String: Any]])[1]
-                let start = page * LibraryModel.pageSize
-                let results = (start..<min(start + LibraryModel.pageSize, total)).map { index in
-                    item.merging(["id": "\(p.contains("lib1") ? "book" : "show")-\(index)"]) { $1 }
-                }
-                return (200, StubServer.json(["results": results, "total": total]))
+            case "/api/libraries/lib1/items":
+                return (200, try Fixture.data("items-page"))
+            case "/api/libraries/lib2/items":
+                let shelves = try JSONSerialization.jsonObject(with: Fixture.data("podcast-personalized")) as! [[String: Any]]
+                let shows = shelves.first { $0["id"] as? String == "recently-added" }!["entities"]!
+                return (200, StubServer.json(["results": shows, "total": 2]))
             default:
                 return (404, Data())
             }
@@ -169,69 +175,56 @@ enum Fixture {
         LibraryModel(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport))
     }
 
-    @Test func opensPreferredLibraryElseFirst() async {
-        let model = model(server(total: 3))
-        await model.load(preferring: "lib2")
-        #expect(model.selectedLibrary?.name == "Podcasts")
+    @Test func booksAndPodcastsMakeOneAlphabeticalList() async {
+        let server = server()
+        let model = model(server)
+        #expect(!model.hasLoaded)
+        await model.load()
 
-        let other = self.model(server(total: 3))
-        await other.load(preferring: "gone")
-        #expect(other.selectedLibrary?.name == "Audiobooks")
-        #expect(other.items.count == 3)
-        #expect(other.continueListening.map(\.title) == ["Pride and Prejudice"])
-        #expect(other.progress(for: other.continueListening[0])?.currentTime == 60)
+        // "A Study in Scarlet" is filed under S, as the server files it.
+        #expect(model.items.map(\.title) == ["Field Notes Radio", "Frankenstein", "Moby-Dick", "Pride and Prejudice", "Signal and Noise", "A Study in Scarlet"])
+        #expect(model.hasLoaded && model.errorMessage == nil)
+        let itemRequests = server.requests(to: "/api/libraries/lib1/items") + server.requests(to: "/api/libraries/lib2/items")
+        #expect(itemRequests.count == 2)
+        #expect(itemRequests.allSatisfy { $0.url?.query()?.contains("limit=0") == true }, "everything, not a page")
     }
 
-    @Test func loadsNextPageOnlyAtTheEnd() async throws {
-        let model = model(server(total: 130))
-        await model.load(preferring: nil)
-        #expect(model.items.count == 60)
+    @Test func sectionsFollowTheLetterIndex() async {
+        let model = model(server())
+        await model.load()
 
-        await model.loadMore(after: model.items[10])
-        #expect(model.items.count == 60)
-
-        await model.loadMore(after: try #require(model.items.last))
-        await model.loadMore(after: try #require(model.items.last))
-        #expect(model.items.count == 130)
-        #expect(Set(model.items.map(\.id)).count == 130)
-
-        await model.loadMore(after: try #require(model.items.last))
-        #expect(model.items.count == 130)
+        let sections = model.sections(matching: "")
+        #expect(sections.map(\.id) == ["F", "M", "P", "S"])
+        #expect(sections.last?.items.map(\.title) == ["Signal and Noise", "A Study in Scarlet"])
     }
 
-    @Test func aFailedSwitchCanBeTriedAgain() async {
+    @Test(arguments: [("Moby-Dick", "M"), ("émile", "E"), ("  Zadig", "Z"), ("50+2", "#"), ("Ωmega", "#"), ("", "#")])
+    func indexLetters(title: String, letter: String) {
+        #expect(LibraryModel.indexLetter(for: title) == letter)
+    }
+
+    @Test func searchNarrowsByTitleOrAuthor() async {
+        let model = model(server())
+        await model.load()
+
+        #expect(model.sections(matching: "MOBY").flatMap(\.items).map(\.title) == ["Moby-Dick"])
+        #expect(model.sections(matching: " austen ").flatMap(\.items).map(\.title) == ["Pride and Prejudice"])
+        #expect(model.sections(matching: "zzz").isEmpty)
+    }
+
+    @Test func aFailedRefreshKeepsTheList() async {
         let failing = Flag()
-        let base = server(total: 2)
-        let flaky = StubServer { request in
-            if failing.isSet, request.url!.path().contains("lib2") { throw URLError(.timedOut) }
-            let (data, response) = try await base.transport(request)
-            return ((response as! HTTPURLResponse).statusCode, data)
-        }
-        let model = model(flaky)
-        await model.load(preferring: "lib1")
+        let model = model(server(failing: failing))
+        await model.load()
 
         failing.set()
-        await model.select("lib2")
-        #expect(model.selectedLibrary?.name == "Audiobooks")
+        await model.load()
+        #expect(model.items.count == 6)
         #expect(model.errorMessage != nil)
 
         failing.clear()
-        await model.select("lib2")
-        #expect(model.selectedLibrary?.name == "Podcasts")
+        await model.load()
         #expect(model.errorMessage == nil)
-    }
-
-    @Test func latestSelectionWins() async {
-        let model = model(server(total: 2, firstLibraryDelay: .milliseconds(200)))
-        await model.load(preferring: "lib2")
-
-        async let slow: Void = model.select("lib1")
-        try? await Task.sleep(for: .milliseconds(20))
-        await model.select("lib2")
-        await slow
-
-        #expect(model.selectedLibrary?.name == "Podcasts")
-        #expect(model.items.allSatisfy { $0.id.hasPrefix("show-") })
     }
 }
 

@@ -31,6 +31,8 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
 
     public struct Metadata: Codable, Sendable, Hashable {
         public let title: String
+        /// The title as the server files it: "Study in Scarlet, A".
+        public let titleIgnorePrefix: String?
         public let subtitle: String?
         /// Books.
         public let authorName: String?
@@ -45,6 +47,8 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var title: String { media.metadata.title }
+    /// What an A–Z list sorts and files it by.
+    var sortTitle: String { media.metadata.titleIgnorePrefix.flatMap(\.nonEmpty) ?? title }
     public var author: String? { (media.metadata.authorName ?? media.metadata.author).flatMap(\.nonEmpty) }
     public var narrator: String? { media.metadata.narratorName.flatMap(\.nonEmpty) }
     public var series: String? { media.metadata.seriesName.flatMap(\.nonEmpty) }

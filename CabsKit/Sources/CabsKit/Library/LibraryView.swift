@@ -1,16 +1,14 @@
 import SwiftUI
 
-/// Library tab: library switcher, Continue Listening shelf and a cover grid, newest first.
+/// Library tab: every book and podcast in one A–Z list, with a search field and a letter index.
 struct LibraryView: View {
     let app: AppModel
     let client: APIClient
 
     @State private var model: LibraryModel
+    @State private var query = ""
     @State private var showsAccount = false
     @Environment(Player.self) private var player
-    @AppStorage("selectedLibraryID") private var storedLibraryID = ""
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
     init(app: AppModel, client: APIClient) {
         self.app = app
@@ -20,154 +18,122 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    content
+            content
+                .background(Theme.background)
+                .refreshable { await model.load() }
+                .task {
+                    if !model.hasLoaded { await model.load() }
                 }
-                .padding(.vertical, 12)
-            }
-            .background(Theme.background)
-            .refreshable { await model.load(preferring: storedLibraryID) }
-            .task {
-                // Runs each time the tab comes back: pick up what was listened to meanwhile.
-                if model.libraries.isEmpty {
-                    await model.load(preferring: storedLibraryID)
-                } else {
-                    await model.refreshProgress()
+                .libraryDestinations(client: client)
+                .navigationTitle("Library")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.large)
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search library")
+                #else
+                .searchable(text: $query, prompt: "Search library")
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Settings", systemImage: "gearshape") { showsAccount = true }
+                    }
                 }
-            }
-            .onChange(of: player.isPlaying) { _, isPlaying in
-                guard !isPlaying else { return }
-                Task {
-                    try? await Task.sleep(for: .seconds(1)) // let the pause reach the server
-                    await model.refreshProgress()
-                }
-            }
-            .onChange(of: model.selectedID) { _, id in
-                if let id { storedLibraryID = id }
-            }
-            .libraryDestinations(client: client)
-            .navigationTitle("Library")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Settings", systemImage: "gearshape") { showsAccount = true }
-                }
-            }
         }
         .sheet(isPresented: $showsAccount) {
             SettingsSheet(app: app, client: client)
         }
     }
 
-    @ViewBuilder
+    /// One list from the start, so the navigation bar opens with its large title; loading,
+    /// failure and emptiness lie over it.
     private var content: some View {
-        if model.libraries.isEmpty {
-            Group {
-                if model.isLoading {
-                    ProgressView()
-                } else if let message = model.errorMessage {
+        let sections = model.sections(matching: query)
+        return List {
+            if let message = model.errorMessage, !model.items.isEmpty {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.accent)
+                    .listRowBackground(Theme.background)
+            }
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.items) { item in
+                        NavigationLink(value: item) {
+                            LibraryRow(item: item, client: client)
+                        }
+                        .listRowBackground(Theme.background)
+                        .contextMenu {
+                            if item.mediaType == .book { QueueActions(item: item) }
+                        }
+                    }
+                }
+                .indexLetter(section.id)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .letterIndexVisible()
+        .overlay {
+            if !model.items.isEmpty {
+                if sections.isEmpty { ContentUnavailableView.search(text: query) }
+            } else if let message = model.errorMessage {
+                ScrollView {
                     VStack(spacing: 28) {
-                        LoadFailedView(message: message) { await model.load(preferring: storedLibraryID) }
+                        LoadFailedView(message: message) { await model.load() }
                         if !player.downloads.completed.isEmpty {
                             // The server can't be reached: what's on the device still plays.
                             DownloadsSection().padding(.horizontal, 20)
                         }
                     }
-                } else {
-                    ContentUnavailableView("No libraries", systemImage: "books.vertical", description: Text("This server has no libraries you can see."))
                 }
+            } else if model.hasLoaded {
+                ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text("This server has no books or podcasts you can see."))
+            } else {
+                ProgressView()
             }
-            .frame(maxWidth: .infinity, minHeight: 300)
+        }
+    }
+}
+
+/// One book or podcast: cover and title.
+private struct LibraryRow: View {
+    let item: LibraryItem
+    let client: APIClient
+
+    var body: some View {
+        HStack(spacing: 14) {
+            CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6)
+                .frame(width: 52, height: 52)
+            Text(item.title)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([item.title, item.author].compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+private extension View {
+    /// Files a list section under a letter of the list's index. The system has had that index
+    /// since iOS 26; before, the list simply has none.
+    @ViewBuilder
+    func indexLetter(_ letter: String) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            sectionIndexLabel(letter)
         } else {
-            if model.libraries.count > 1 {
-                libraryPicker
-            }
-            if let message = model.errorMessage {
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 20)
-            }
-            if !model.continueListening.isEmpty {
-                shelf
-            }
-            grid
+            self
         }
     }
 
-    private var libraryPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.libraries) { library in
-                    let selected = library.id == model.selectedID
-                    Button {
-                        Task { await model.select(library.id) }
-                    } label: {
-                        Text(library.name)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 36)
-                            .foregroundStyle(selected ? Theme.background : Theme.text)
-                            .background(selected ? Theme.text : .clear, in: .capsule)
-                            .overlay(Capsule().strokeBorder(selected ? Theme.text : Theme.hairline))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 2)
+    @ViewBuilder
+    func letterIndexVisible() -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            listSectionIndexVisibility(.visible)
+        } else {
+            self
         }
-    }
-
-    private var shelf: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "In progress" : "Continue listening")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(model.continueListening, id: \.listID) { item in
-                        NavigationLink(value: item) {
-                            ShelfTile(item: item, client: client, progress: model.progress(for: item))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-        }
-    }
-
-    private var grid: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "Shows" : "All books")
-                Spacer()
-                Text("Newest first")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.trailing, 20)
-            }
-            if model.items.isEmpty && !model.isLoading {
-                Text("Nothing in this library yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 20)
-            }
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(model.items) { item in
-                    NavigationLink(value: item) {
-                        CoverView(item: item, client: client)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        if item.mediaType == .book { QueueActions(item: item) }
-                    }
-                    .accessibilityLabel([item.title, item.author].compactMap(\.self).joined(separator: ", "))
-                    .task { await model.loadMore(after: item) }
-                }
-            }
-            .padding(.horizontal, 16)
-        }
+        #else
+        self
+        #endif
     }
 }
 
@@ -180,52 +146,6 @@ extension View {
             case .podcast: PodcastDetailView(client: client, item: item)
             }
         }
-    }
-}
-
-/// A Continue Listening tile: cover, progress and time left.
-private struct ShelfTile: View {
-    let item: LibraryItem
-    let client: APIClient
-    let progress: MediaProgress?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CoverView(item: item, client: client)
-            if let progress {
-                ProgressBar(fraction: progress.progress)
-                Text(Format.duration(progress.remaining) + " left")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-            }
-            if let episode = item.recentEpisode {
-                Text(episode.title)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(2)
-            }
-        }
-        .frame(width: 124)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        var parts = [item.recentEpisode?.title, item.title].compactMap(\.self)
-        if let progress { parts.append(Format.duration(progress.remaining) + " left") }
-        return parts.joined(separator: ", ")
-    }
-}
-
-struct SectionTitle: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.title3.weight(.bold))
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 20)
     }
 }
 

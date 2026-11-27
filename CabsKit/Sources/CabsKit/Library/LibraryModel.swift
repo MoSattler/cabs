@@ -1,115 +1,81 @@
 import Foundation
 import Observation
 
-/// The Library tab: the server's libraries, and for the selected one its Continue Listening shelf
-/// and a newest-first grid loaded page by page.
+/// The Library tab: every book and podcast the server shows this account, in one A–Z list.
 @MainActor
 @Observable
 final class LibraryModel {
-    nonisolated static let pageSize = 60
+    /// One letter of the index and what is filed under it.
+    struct Section: Identifiable, Equatable {
+        /// "#", or "A" to "Z".
+        let id: String
+        var items: [LibraryItem]
+    }
 
-    private(set) var libraries: [Library] = []
-    private(set) var selectedID: String?
+    /// Sorted the way the list shows them.
     private(set) var items: [LibraryItem] = []
-    private(set) var total = 0
-    private(set) var continueListening: [LibraryItem] = []
-    private(set) var progress: [ProgressKey: MediaProgress] = [:]
     private(set) var isLoading = false
+    private(set) var hasLoaded = false
     private(set) var errorMessage: String?
 
     private let client: APIClient
-    private var requestedID: String?
-    private var nextPage = 0
-    private var isLoadingMore = false
 
     init(client: APIClient) {
         self.client = client
     }
 
-    var selectedLibrary: Library? { libraries.first { $0.id == selectedID } }
-
-    /// Loads the libraries and opens the current one, else `preferredID`, else the first.
-    func load(preferring preferredID: String?) async {
+    /// Loads all libraries at once and merges them. A refresh that fails keeps what's shown.
+    func load() async {
         isLoading = true
         defer { isLoading = false }
-        await run {
-            libraries = try await client.libraries()
-            let wanted = selectedID ?? preferredID
-            guard let id = libraries.first(where: { $0.id == wanted })?.id ?? libraries.first?.id else {
-                selectedID = nil
-                items = []
-                total = 0
-                continueListening = []
-                return
+        do {
+            let client = self.client
+            let libraries = try await client.libraries()
+            let loaded = try await withThrowingTaskGroup(of: [LibraryItem].self) { group in
+                for library in libraries {
+                    group.addTask { try await client.allItems(in: library.id) }
+                }
+                var all: [LibraryItem] = []
+                for try await items in group { all += items }
+                return all
             }
-            try await open(id)
-        }
-    }
-
-    func select(_ libraryID: String) async {
-        guard libraryID != requestedID else { return }
-        await run { try await open(libraryID) }
-    }
-
-    /// Call as each grid item appears; fetches the next page when the last loaded one shows.
-    func loadMore(after item: LibraryItem) async {
-        guard item.id == items.last?.id, items.count < total, !isLoadingMore, let id = selectedID else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        // A failed page is retried the next time the last item appears.
-        guard let page = try? await client.items(in: id, page: nextPage, limit: Self.pageSize), selectedID == id else { return }
-        let known = Set(items.map(\.id))
-        items += page.results.filter { !known.contains($0.id) }
-        total = page.total
-        nextPage += 1
-    }
-
-    func progress(for item: LibraryItem) -> MediaProgress? {
-        progress[ProgressKey(itemID: item.id, episodeID: item.recentEpisode?.id)]
-    }
-
-    /// Just the Continue Listening shelf and progress, after listening or coming back to the tab.
-    func refreshProgress() async {
-        guard let id = selectedID else { return }
-        async let shelf = client.continueListening(in: id)
-        async let progress = client.mediaProgress()
-        guard let fresh = try? await (shelf, progress), selectedID == id else { return }
-        continueListening = fresh.0
-        self.progress = fresh.1
-    }
-
-    private func open(_ libraryID: String) async throws {
-        requestedID = libraryID
-        async let page = client.items(in: libraryID, page: 0, limit: Self.pageSize)
-        async let shelf = client.continueListening(in: libraryID)
-        async let progress = client.mediaProgress()
-        let loaded: (ItemsPage, [LibraryItem], [ProgressKey: MediaProgress])
-        do {
-            loaded = try await (page, shelf, progress)
-        } catch {
-            // Let the same library be chosen again after a failed load.
-            if requestedID == libraryID { requestedID = selectedID }
-            throw error
-        }
-        // A newer selection won while this one loaded.
-        guard requestedID == libraryID else { return }
-        selectedID = libraryID
-        items = loaded.0.results
-        total = loaded.0.total
-        nextPage = 1
-        continueListening = loaded.1
-        self.progress = loaded.2
-    }
-
-    private func run(_ work: () async throws -> Void) async {
-        do {
-            try await work()
+            items = loaded.sorted {
+                switch $0.sortTitle.localizedStandardCompare($1.sortTitle) {
+                case .orderedAscending: true
+                case .orderedDescending: false
+                case .orderedSame: $0.id < $1.id
+                }
+            }
+            hasLoaded = true
             errorMessage = nil
         } catch is CancellationError {
             return
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// The list by letter, narrowed to titles and authors that contain `query`.
+    func sections(matching query: String) -> [Section] {
+        Self.sections(of: items, matching: query)
+    }
+
+    nonisolated static func sections(of items: [LibraryItem], matching query: String) -> [Section] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var byLetter: [String: [LibraryItem]] = [:]
+        for item in items where query.isEmpty || item.title.localizedStandardContains(query) || item.author?.localizedStandardContains(query) == true {
+            byLetter[indexLetter(for: item.sortTitle), default: []].append(item)
+        }
+        // "#" first, as in the index.
+        return byLetter.keys.sorted().map { Section(id: $0, items: byLetter[$0] ?? []) }
+    }
+
+    /// The index letter a title is filed under: its first letter without accents, or "#".
+    nonisolated static func indexLetter(for title: String) -> String {
+        let first = title.trimmingCharacters(in: .whitespaces).prefix(1)
+        let letter = first.folding(options: .diacriticInsensitive, locale: nil).uppercased()
+        guard letter.count == 1, let character = letter.first, character.isASCII, character.isLetter else { return "#" }
+        return letter
     }
 }
 

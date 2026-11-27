@@ -22,7 +22,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 
 1. **Queue** — up next list, drag to reorder, mini player, tab bar.
 2. **Inbox** — tap a row to expand triage actions; Undo toast; Archive all; empty state. (Clickable in the canvas.)
-3. **Library** — library switcher (each ABS library), Continue listening shelf, cover grid; podcast tiles show new-episode counts.
+3. **Library** — every book and podcast of every ABS library in one A–Z list (cover and title), with a search field and the system's letter index. Modelled on Castro's Library, without its History, Listening Stats and Sideloads rows.
 4. **Player** — chapter-relative scrubber with whole-book progress, ±15/30 s, chapter skip, speed, sleep timer (incl. end of chapter), chapters sheet, bookmark.
 5. **Book detail** — resume / up next / download, chapter list with played state.
 6. **Podcast detail** — per-show routing (Inbox / Queue / Archive), speed, skip intro, episode list with status.

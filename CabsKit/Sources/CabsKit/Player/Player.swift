@@ -19,6 +19,20 @@ public final class Player {
         /// Stops at the date; `minutes` is what was chosen.
         case until(Date, minutes: Int)
         case endOfChapter
+
+        /// What the lock screen says in place of the author while the timer runs, after
+        /// Castro's: "💤 in 5 mins".
+        func note(at now: Date) -> String? {
+            switch self {
+            case .off:
+                return nil
+            case .until(let date, _):
+                let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
+                return "💤 in \(minutes) \(minutes == 1 ? "min" : "mins")"
+            case .endOfChapter:
+                return "💤 at the end of the chapter"
+            }
+        }
     }
 
     var skipBackSeconds: Double { Preferences.skipBack }
@@ -96,6 +110,7 @@ public final class Player {
     private let announcer = Announcer()
     #endif
     private var nowPlayingChapterID: Int?
+    private var nowPlayingSleepNote: String?
     private let nowPlaying = NowPlaying()
 
     init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, shows: ShowSettingsStore, deviceID: String) {
@@ -350,6 +365,7 @@ public final class Player {
         sleepExtension.forget()
         sleepTimer = timer
         sleepAt = timer == .endOfChapter ? (currentChapter?.end ?? duration) : nil
+        updateNowPlaying()
     }
 
     /// Takes an entry off the Queue for good. What is in progress is in the Queue, so if it is
@@ -435,7 +451,7 @@ public final class Player {
         countListening()
         if listenedSinceSync >= Self.syncInterval { sync() }
         checkSleepTimer()
-        if currentChapter?.id != nowPlayingChapterID { updateNowPlaying() }
+        if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
 
     private func itemEnded(_ id: ObjectIdentifier?, failed: Bool) {
@@ -553,8 +569,12 @@ public final class Player {
         sleepAt = nil
     }
 
+    /// The sleep timer as the lock screen shows it now.
+    var sleepNote: String? { sleepTimer.note(at: Date()) }
+
     private func updateNowPlaying() {
         nowPlayingChapterID = currentChapter?.id
+        nowPlayingSleepNote = sleepNote
         nowPlaying.update(from: self)
     }
 

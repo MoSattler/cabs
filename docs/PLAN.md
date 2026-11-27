@@ -21,7 +21,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Find and subscribe | The Search tab, after Castro's: finds podcasts by name; a result opens the podcast's page with Subscribe and the feed's episodes. Subscribing adds it to the server, which follows the feed from then on; the newest episode is fetched right away. What is on the server is searched in the Library tab | `GET /api/search/podcast` (the server asks iTunes; any account), `POST /api/podcasts/feed`, `POST /api/podcasts`, `POST /api/podcasts/:id/download-episodes` (admins only). Artwork in the search comes straight from Apple's servers: the one thing Cabs fetches that isn't on the user's server, and the sign-in screen says so |
 | Speed | Castro's steps: 0.8× to 2.2× by a tenth, on a slider in the player | Local |
 | Downloads | The Queue and nothing else is on the device: entering the Queue downloads (Wi-Fi only), leaving it or finishing deletes. No download buttons and no setting | Local |
-| Sleep timer | Castro's steps, a live countdown, and "Sleep timer extended": Play within 10 minutes of the timer stopping playback says so and starts the same timer again | Local |
+| Sleep timer | Castro's steps, a live countdown, and "Sleep timer extended": Play within 10 minutes of the timer stopping playback says so and starts the same timer again. On the lock screen the author's line says when it sleeps ("💤 in 5 mins") | Local |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
 ## Screens (in the design)

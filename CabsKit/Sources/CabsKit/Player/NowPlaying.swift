@@ -56,7 +56,8 @@ final class NowPlaying {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(player.rate),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        if let author = loaded.author { info[MPMediaItemPropertyArtist] = author }
+        // A running sleep timer takes the author's line, as in Castro.
+        if let line = player.sleepNote ?? loaded.author { info[MPMediaItemPropertyArtist] = line }
         #if os(iOS)
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         #endif

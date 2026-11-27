@@ -18,6 +18,8 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Played | Finished | `mediaProgress.isFinished` |
 | Episode artwork | The picture in the episode's own file once it is downloaded, else the podcast's cover | ABS keeps one cover per podcast and none per episode (the feed's per-episode image isn't stored), so the file is the only source |
 | Chapters | Titles and times: the chapter bar, the list, the chapter-wide scrubber, sleep at the end of a chapter. A chapter's picture takes the cover's place in the player and its link gets a button | ABS gives `id`, `start`, `end`, `title` per chapter. Pictures and links are read from the audio file with AVFoundation's chapter metadata (measured with MP3/ID3 chapters), for items that are one file and not converted by the server |
+| Speed | Castro's steps: 0.8× to 2.2× by a tenth, on a slider in the player | Local |
+| Downloads | The Queue and nothing else is on the device: entering the Queue downloads (Wi-Fi only), leaving it or finishing deletes. No download buttons and no setting | Local |
 | Sleep timer | Castro's steps, a live countdown, and "Sleep timer extended": Play within 10 minutes of the timer stopping playback says so and starts the same timer again | Local |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
@@ -110,7 +112,7 @@ Rules that keep it simple:
 | M3 ✅ | Queue: add, reorder, auto-advance, remove when finished | Finishing an item plays the next one; a book finished on another device drops out |
 | M4 ✅ | Inbox: detection, triage, per-show routing, Undo | New episode lands in Inbox; routing rules respected |
 | M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
-| M6 ✅ | Search, Settings (skip lengths, default speed, remove finished downloads), Dynamic Type | Search finds books, series, authors, podcasts and episodes on a real server |
+| M6 ✅ | Search, Settings (skip lengths, default speed), Dynamic Type | Search finds books, series, authors, podcasts and episodes on a real server |
 | M7 | CarPlay (needs Apple's CarPlay audio entitlement), widgets, background inbox refresh | Needs Xcode: new targets |
 
 ## Risks to spike early (in M0/M2)

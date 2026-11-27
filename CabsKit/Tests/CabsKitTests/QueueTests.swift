@@ -221,9 +221,9 @@ extension LiveServerTests {
         await session.player.removeFromQueue(key).value
     }
 
-    /// Everything in the Queue is kept on the device: entering the Queue downloads, and leaving
-    /// it removes that download. A download someone asked for stays; a format that can only be
-    /// streamed is left alone.
+    /// The Queue and nothing else is kept on the device: entering the Queue downloads, leaving it
+    /// removes the download, and a download of something outside the Queue goes at the next
+    /// change. A format that can only be streamed is left alone.
     @MainActor
     @Test func theQueueIsKeptDownloaded() async throws {
         let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
@@ -233,27 +233,21 @@ extension LiveServerTests {
         let frankenstein = try #require(items.first { $0.title == "Frankenstein" })
         let moby = try #require(items.first { $0.title == "Moby-Dick" })
         let opus = try #require(items.first { $0.title == "The Time Machine" })
-        let queued = ProgressKey(itemID: frankenstein.id), asked = ProgressKey(itemID: moby.id)
+        let queued = ProgressKey(itemID: frankenstein.id), outside = ProgressKey(itemID: moby.id)
 
         let session = Session(client: client, storage: .temporary)
         try await session.downloads.download(moby)
+        #expect(session.downloads.state(of: outside) != .none)
         session.queue.add(frankenstein, at: .last)
-        session.queue.add(moby, at: .last)
         session.queue.add(opus, at: .last)
+        #expect(session.downloads.state(of: outside) == .none, "not in the Queue: not on the device")
 
-        for _ in 0..<120 where session.downloads.state(of: queued) != .done || session.downloads.state(of: asked) != .done {
-            try await Task.sleep(for: .milliseconds(250))
-        }
+        for _ in 0..<120 where session.downloads.state(of: queued) != .done { try await Task.sleep(for: .milliseconds(250)) }
         #expect(session.downloads.state(of: queued) == .done, "queued: downloaded without asking")
-        #expect(session.downloads.state(of: asked) == .done)
         #expect(session.downloads.state(of: ProgressKey(itemID: opus.id)) == .none, "only streams: left alone")
 
         session.queue.remove(queued)
-        session.queue.remove(asked)
         #expect(session.downloads.state(of: queued) == .none, "left the Queue: its download goes with it")
-        #expect(session.downloads.state(of: asked) == .done, "a download someone asked for stays")
-
-        session.downloads.delete(asked)
         await session.end()
     }
 

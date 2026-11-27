@@ -26,14 +26,13 @@ import Testing
 @Suite(.serialized) struct PreferencesTests {
     @Test func defaultsAndChanges() {
         let defaults = UserDefaults.standard
-        let keys = [Preferences.skipBackKey, Preferences.skipForwardKey, Preferences.defaultRateKey, Preferences.removeFinishedDownloadsKey]
+        let keys = [Preferences.skipBackKey, Preferences.skipForwardKey, Preferences.defaultRateKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
         keys.forEach(defaults.removeObject)
 
         #expect(Preferences.skipBack == 15 && Preferences.skipForward == 30)
         #expect(Preferences.defaultRate == 1)
-        #expect(!Preferences.removeFinishedDownloads)
 
         defaults.set(10.0, forKey: Preferences.skipBackKey)
         defaults.set(45.0, forKey: Preferences.skipForwardKey)

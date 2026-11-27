@@ -58,7 +58,7 @@ struct BookDetailView: View {
                     .menuIndicator(.hidden)
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.queue.contains(item) ? "Queued. Queue options" : "Add to Queue")
-                    DownloadButton(item: item)
+                    DownloadStatus(item: item)
                 }
 
                 DescriptionText(plain: book.media.metadata.descriptionPlain, html: book.media.metadata.description)
@@ -278,7 +278,6 @@ struct PodcastDetailView: View {
                         .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                         .contextMenu {
                             QueueActions(item: item, episode: entry.episode)
-                            DownloadActions(item: item, episode: entry.episode)
                         }
                     }
                 }

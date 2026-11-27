@@ -57,7 +57,7 @@ final class CabsUITests: XCTestCase {
 
         // It is in the Queue, so it was downloaded without asking (a background transfer).
         // Play: the mini player appears.
-        XCTAssertTrue(app.buttons["Downloaded. Download options"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["Downloaded"].firstMatch.waitForExistence(timeout: 30))
         // The book has progress, so its button says Resume; "Play" is also on the bar above the tabs.
         let play = app.buttons["Resume"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 5))
@@ -136,9 +136,10 @@ final class CabsUITests: XCTestCase {
         app.tabBars.buttons["Library"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Playback"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Remove download of Pride and Prejudice"].waitForExistence(timeout: 5), "the download is listed")
+        // What is in the Queue is on the device, and listed here.
+        XCTAssertTrue(app.staticTexts["Downloads"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch.waitForExistence(timeout: 5), "the download is listed")
         attachScreenshot("settings")
-        app.buttons["Remove download of Pride and Prejudice"].tap()
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 15))
     }

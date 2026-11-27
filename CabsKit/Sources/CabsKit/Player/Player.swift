@@ -23,7 +23,13 @@ public final class Player {
 
     var skipBackSeconds: Double { Preferences.skipBack }
     var skipForwardSeconds: Double { Preferences.skipForward }
-    static let speeds: [Float] = [1.0, 1.2, 1.5, 1.8, 2.0, 0.8]
+    /// Castro's speeds: 0.8× to 2.2× in steps of a tenth.
+    static let speeds: [Float] = (8...22).map { Float($0) / 10 }
+
+    /// The speed on offer nearest to `rate`.
+    static func nearestSpeed(to rate: Float) -> Float {
+        speeds.min { abs($0 - rate) < abs($1 - rate) } ?? 1
+    }
     static let syncInterval: Double = 15
 
     /// A chapter's picture, decoded for the screen, and its link.
@@ -327,17 +333,17 @@ public final class Player {
         updateNowPlaying()
     }
 
-    /// The speed button: the next speed, remembered for this podcast if it has its own speed,
+    /// The speed chosen in the player: remembered for this podcast if it has its own speed,
     /// otherwise as the default speed.
-    func cycleRate() {
-        let index = Self.speeds.firstIndex(of: rate).map { $0 + 1 } ?? 0
-        let next = Self.speeds[index % Self.speeds.count]
+    func chooseRate(_ rate: Float) {
+        let rate = Self.nearestSpeed(to: rate)
+        guard rate != self.rate else { return }
         if let key = loaded?.key, key.episodeID != nil, shows.settings(for: key.itemID).speed != nil {
-            shows.update(key.itemID) { $0.speed = next }
+            shows.update(key.itemID) { $0.speed = rate }
         } else {
-            UserDefaults.standard.set(Double(next), forKey: Preferences.defaultRateKey)
+            UserDefaults.standard.set(Double(rate), forKey: Preferences.defaultRateKey)
         }
-        setRate(next)
+        setRate(rate)
     }
 
     func setSleepTimer(_ timer: SleepTimer) {
@@ -367,6 +373,7 @@ public final class Player {
         queue.remove(key)
         return Task {
             if currentKey == key { await stop() }
+            downloads.delete(key) // what is finished leaves the device
             try? await client.markFinished(key)
         }
     }
@@ -447,10 +454,10 @@ public final class Player {
         lastTick = nil
         sync()
         updateNowPlaying()
-        // Finished: off the Queue (and the device, if so set), and on to what's next.
+        // Finished: off the Queue and the device, and on to what's next.
         if let finished = currentKey {
             queue.remove(finished)
-            if Preferences.removeFinishedDownloads { downloads.delete(finished) }
+            downloads.delete(finished)
         }
         if let next = queue.entries.first {
             Task { await play(next.item, episode: next.episode) }

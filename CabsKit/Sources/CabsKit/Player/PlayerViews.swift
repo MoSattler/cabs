@@ -354,12 +354,22 @@ struct PlayerView: View {
                 .pickerStyle(.segmented)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Label("Speed", systemImage: "speedometer")
+                Label("Speed \(Format.rate(player.rate))", systemImage: "speedometer")
                     .font(.subheadline.weight(.semibold))
-                Picker("Playback speed", selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
-                    ForEach(Player.speeds.sorted(), id: \.self) { Text(Format.rate($0)).tag($0) }
+                    .monospacedDigit()
+                // Castro's steps, a tenth apart: too many for a row of buttons.
+                Slider(
+                    value: Binding(get: { Double(player.rate) }, set: { player.chooseRate(Float($0)) }),
+                    in: Double(Player.speeds.first ?? 1)...Double(Player.speeds.last ?? 1),
+                    step: 0.1
+                ) {
+                    Text("Playback speed")
+                } minimumValueLabel: {
+                    Text(Format.rate(Player.speeds.first ?? 1)).font(.caption).foregroundStyle(Theme.secondary)
+                } maximumValueLabel: {
+                    Text(Format.rate(Player.speeds.last ?? 1)).font(.caption).foregroundStyle(Theme.secondary)
                 }
-                .pickerStyle(.segmented)
+                .tint(Theme.accent)
             }
         }
     }

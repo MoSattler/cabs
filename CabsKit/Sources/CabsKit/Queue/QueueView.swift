@@ -12,15 +12,13 @@ struct QueueView: View {
 
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
-    /// The book or podcast whose screen the row's chevron opened.
-    @State private var opened: MediaEntry?
     /// The entry whose actions are showing.
     @State private var expanded: ProgressKey?
 
     private var queue: QueueStore { player.queue }
 
     var body: some View {
-        NavigationStack {
+        TabStack(client: client) {
             List {
                 if !queue.entries.isEmpty {
                     Text(summary)
@@ -42,8 +40,7 @@ struct QueueView: View {
                                 entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
                                 download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
                                 isExpanded: expanded == entry.id,
-                                toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                                open: { opened = entry }
+                                toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
                             )
                             .listRowBackground(Theme.background)
                             .listRowSeparator(.hidden)
@@ -83,8 +80,6 @@ struct QueueView: View {
                 }
             }
             .navigationTitle("Queue")
-            .navigationDestination(item: $opened) { EntryScreen(entry: $0, client: client) }
-            .libraryDestinations(client: client)
             .task { await refreshProgress() }
             .refreshable { await refreshProgress() }
         }
@@ -159,7 +154,8 @@ private struct QueueRow: View {
     let fraction: Double?
     let isExpanded: Bool
     let toggle: () -> Void
-    let open: () -> Void
+
+    @Environment(\.openEntry) private var openEntry
 
     private static let coverSide: CGFloat = 72
 
@@ -187,7 +183,7 @@ private struct QueueRow: View {
             .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
             .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
 
-            DetailsButton(title: entry.title, action: open)
+            DetailsButton(title: entry.title) { openEntry(entry) }
         }
         .padding(12)
         .background {

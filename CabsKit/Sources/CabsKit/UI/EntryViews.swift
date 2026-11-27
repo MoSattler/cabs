@@ -103,7 +103,8 @@ struct EntryRow: View {
     /// What the row offers once tapped.
     var actions: [RowActionBar.Action] = []
     let toggle: () -> Void
-    let open: () -> Void
+
+    @Environment(\.openEntry) private var openEntry
 
     var body: some View {
         VStack(spacing: 0) {
@@ -145,7 +146,7 @@ struct EntryRow: View {
             .buttonStyle(.plain)
             .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
 
-            DetailsButton(title: entry.title, action: open)
+            DetailsButton(title: entry.title) { openEntry(entry) }
         }
         .padding(12)
         .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))

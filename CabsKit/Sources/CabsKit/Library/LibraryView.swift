@@ -17,14 +17,13 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        TabStack(client: client) {
             content
                 .background(Theme.background)
                 .refreshable { await model.load() }
                 .task {
                     if !model.hasLoaded { await model.load() }
                 }
-                .libraryDestinations(client: client)
                 .navigationTitle("Library")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.large)
@@ -134,13 +133,6 @@ private extension View {
         #else
         self
         #endif
-    }
-}
-
-extension View {
-    /// Book and podcast screens for `NavigationLink(value: LibraryItem)`.
-    func libraryDestinations(client: APIClient) -> some View {
-        navigationDestination(for: LibraryItem.self) { LibraryItemScreen(item: $0, client: client) }
     }
 }
 

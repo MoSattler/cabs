@@ -223,7 +223,6 @@ struct PodcastDetailView: View {
     @State private var filter = Filter.newest
     @State private var query = ""
     @State private var expanded: ProgressKey?
-    @State private var opened: MediaEntry?
     @State private var showsSettings = false
     @State private var showsWholeDescription = false
 
@@ -267,8 +266,7 @@ struct PodcastDetailView: View {
                     entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
                     isExpanded: expanded == entry.id,
                     actions: expanded == entry.id ? actions(for: entry) : [],
-                    toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                    open: { opened = entry }
+                    toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
                 )
                 .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                 .contextMenu {
@@ -290,7 +288,6 @@ struct PodcastDetailView: View {
         .searchable(text: $query, prompt: "Search episodes")
         #endif
         .inlineNavigationTitle(podcast.title)
-        .navigationDestination(item: $opened) { EntryScreen(entry: $0, client: client) }
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
                 ScrollView {

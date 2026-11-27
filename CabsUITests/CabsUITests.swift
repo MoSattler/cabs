@@ -116,6 +116,16 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove from Queue"].waitForExistence(timeout: 5))
         attachScreenshot("queue")
         queued.tap()
+        // An episode's chevron opens its page, and the podcast named there opens the podcast.
+        app.buttons["Details for Ep. 216: The Night Ferry"].tap()
+        let podcastLink = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
+        XCTAssertTrue(podcastLink.waitForExistence(timeout: 5))
+        podcastLink.tap()
+        XCTAssertTrue(app.buttons["Show Settings"].waitForExistence(timeout: 5), "the podcast's page, not the episode's again")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(podcastLink.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(queued.waitForExistence(timeout: 5))
 
         // Inbox: loads (empty right after the first sign-in).
         app.tabBars.buttons["Inbox"].tap()

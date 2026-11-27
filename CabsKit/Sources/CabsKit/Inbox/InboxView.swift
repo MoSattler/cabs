@@ -9,14 +9,12 @@ struct InboxView: View {
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
     @State private var expanded: ProgressKey?
-    /// The book or podcast whose screen the row's chevron opened.
-    @State private var opened: MediaEntry?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
 
     var body: some View {
         let entries = inbox.visibleEntries(hiding: player.queue)
-        NavigationStack {
+        TabStack(client: client) {
             List {
                 if !entries.isEmpty {
                     Text(entries.count == 1 ? "1 new · tap or swipe to triage" : "\(entries.count) new · tap or swipe to triage")
@@ -29,8 +27,7 @@ struct InboxView: View {
                     EntryRow(
                         entry: entry, client: client, isExpanded: expanded == entry.id,
                         actions: expanded == entry.id ? actions(for: entry) : [],
-                        toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                        open: { opened = entry }
+                        toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
                     )
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
@@ -66,8 +63,6 @@ struct InboxView: View {
             }
             .refreshable { await refresh() }
             .navigationTitle("Inbox")
-            .navigationDestination(item: $opened) { EntryScreen(entry: $0, client: client) }
-            .libraryDestinations(client: client)
             .toolbar {
                 if !entries.isEmpty {
                     ToolbarItem(placement: .primaryAction) {

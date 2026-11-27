@@ -35,7 +35,7 @@ enum PodcastStub {
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)
             case ("POST", "/api/podcasts/feed"): (200, feed)
-            case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data())
+            case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data("Podcast already exists".utf8))
             case ("POST", _): (200, Data())
             default: (404, Data())
             }
@@ -144,7 +144,7 @@ enum PodcastStub {
         await model.search("revolutions")
         let podcast = try #require(model.results.first)
         await model.add(podcast)
-        #expect(model.adding[podcast.id] == .failed("The server returned an error (400)."))
+        #expect(model.adding[podcast.id] == .failed("The server returned an error (400): Podcast already exists."))
         #expect(!model.isInLibrary(podcast))
 
         let noFeed = try #require(model.results.last)

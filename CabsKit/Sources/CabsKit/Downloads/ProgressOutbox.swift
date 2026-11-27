@@ -95,7 +95,7 @@ public final class ProgressOutbox {
         for (key, session) in pending {
             do {
                 try await client.syncLocalSession(session, key: key, deviceID: deviceID)
-            } catch CabsError.server(status: 500) {
+            } catch CabsError.server(status: 500, _) {
                 // Documented answer when the server no longer has the book or episode.
             } catch {
                 continue

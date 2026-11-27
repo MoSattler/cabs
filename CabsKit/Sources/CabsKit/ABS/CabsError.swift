@@ -10,7 +10,8 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case invalidCredentials
     case tooManyAttempts
     case sessionExpired
-    case server(status: Int)
+    /// `reason` is what the server said about it, when it said something short in plain text.
+    case server(status: Int, reason: String? = nil)
     case network(String)
     case unexpectedResponse
     case unsupportedAudioFormat
@@ -36,8 +37,12 @@ public enum CabsError: Error, Equatable, LocalizedError {
             "Too many sign-in attempts. Wait a few minutes and try again."
         case .sessionExpired:
             "You've been signed out. Sign in again to continue."
-        case .server(let status):
-            "The server returned an error (\(status))."
+        case .server(let status, let reason):
+            if let reason {
+                "The server returned an error (\(status)): \(reason)\(reason.hasSuffix(".") ? "" : ".")"
+            } else {
+                "The server returned an error (\(status))."
+            }
         case .network(let message):
             message
         case .unexpectedResponse:

@@ -16,6 +16,15 @@ struct HTTPResponse {
 
     var isSuccess: Bool { (200..<300).contains(status) }
 
+    /// What the server said about a refusal: Audiobookshelf answers many with a line of plain
+    /// text ("Podcast already exists"). Nil for an empty body, a page or a document.
+    var reason: String? {
+        guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty, text.count <= 200, !text.contains("\n"), let first = text.first, !"<{[".contains(first)
+        else { return nil }
+        return text
+    }
+
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: data)

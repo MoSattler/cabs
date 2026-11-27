@@ -108,7 +108,7 @@ public actor APIClient {
         guard item.hasCover else { return nil }
         do {
             return try await send("api/items/\(item.id)/cover", query: [URLQueryItem(name: "width", value: String(width))]).data
-        } catch CabsError.server(status: 404) {
+        } catch CabsError.server(status: 404, _) {
             return nil
         }
     }
@@ -161,7 +161,7 @@ public actor APIClient {
                 throw CabsError.sessionExpired
             }
         }
-        guard response.isSuccess else { throw CabsError.server(status: response.status) }
+        guard response.isSuccess else { throw CabsError.server(status: response.status, reason: response.reason) }
         return response
     }
 

@@ -163,16 +163,6 @@ extension View {
             }
         }
     }
-
-    /// Full screen on iPhone; a sheet where there is no full-screen cover.
-    @ViewBuilder
-    func fullScreen<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
-        #if os(iOS)
-        fullScreenCover(isPresented: isPresented, content: content)
-        #else
-        sheet(isPresented: isPresented, content: content)
-        #endif
-    }
 }
 
 /// The full player: cover, chapter, scrubber, transport, speed, sleep timer, chapters.

@@ -66,8 +66,11 @@ struct MainTabView: View {
         .environment(player)
         .environment(session.inbox)
         .environment(session.shows)
-        .fullScreen(isPresented: $showsPlayer) {
-            PlayerView(client: client).environment(player)
+        // A sheet, so the player can be swiped down as well as closed with its button.
+        .sheet(isPresented: $showsPlayer) {
+            PlayerView(client: client)
+                .environment(player)
+                .presentationDragIndicator(.visible)
         }
         // The player screen is about what's loaded; with nothing loaded it closes.
         .onChange(of: player.loaded == nil) { _, isEmpty in

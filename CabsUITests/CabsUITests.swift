@@ -84,6 +84,12 @@ final class CabsUITests: XCTestCase {
         removeBookmark.tap()
         XCTAssertTrue(app.staticTexts["No bookmarks in this book yet."].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
+        // Swiping the player down closes it, like its button.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        XCTAssertTrue(app.buttons["Close player"].waitForNonExistence(timeout: 5))
+        miniPlayer.tap()
+        XCTAssertTrue(app.buttons["Close player"].waitForExistence(timeout: 5))
         app.buttons["Close player"].tap()
         app.navigationBars.buttons["Library"].tap() // back to the Library list
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))

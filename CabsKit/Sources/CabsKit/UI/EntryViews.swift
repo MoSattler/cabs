@@ -1,0 +1,156 @@
+import SwiftUI
+
+/// A book's or an episode's cover as the lists show it, after Castro's: the download's
+/// percentage while it arrives, a corner mark once it is on the device, and a badge for its state.
+struct EntryCover: View {
+    /// The badge at the cover's top leading corner.
+    enum Mark {
+        case playing, paused, queued, played
+
+        var symbol: String {
+            switch self {
+            case .playing: "waveform"
+            case .paused: "pause.fill"
+            case .queued: "arrow.turn.down.right"
+            case .played: "checkmark"
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .playing: "Playing"
+            case .paused: "Paused"
+            case .queued: "In the Queue"
+            case .played: "Played"
+            }
+        }
+    }
+
+    let entry: MediaEntry
+    let client: APIClient
+    var download: DownloadManager.State = .none
+    var mark: Mark?
+    var side: CGFloat = 72
+
+    var body: some View {
+        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
+            .frame(width: side, height: side)
+            .overlay {
+                if case .downloading(let fraction) = download {
+                    Text(Format.percent(fraction))
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black.opacity(0.55))
+                        .accessibilityLabel("Downloading, \(Format.percent(fraction))")
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                switch download {
+                case .done: corner("arrow.down").accessibilityLabel("Downloaded")
+                case .failed: corner("exclamationmark").accessibilityLabel("Download failed")
+                case .none, .downloading: EmptyView()
+                }
+            }
+            .clipShape(.rect(cornerRadius: 8))
+            .overlay(alignment: .topLeading) {
+                if let mark {
+                    Image(systemName: mark.symbol)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.accent, in: .circle)
+                        .offset(x: -5, y: -5)
+                        .accessibilityLabel(mark.label)
+                }
+            }
+    }
+
+    private func corner(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .heavy))
+            .foregroundStyle(.white)
+            .padding(3)
+            .frame(width: 26, height: 26, alignment: .bottomTrailing)
+            .background(.black, in: CornerTriangle())
+    }
+}
+
+/// The bottom trailing half of a square.
+private struct CornerTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// One entry of the Inbox or of a podcast's episode list, after Castro's: cover, title, length
+/// and date, and the start of its description. Tapping it shows its actions; the chevron opens
+/// its own screen.
+struct EntryRow: View {
+    let entry: MediaEntry
+    let client: APIClient
+    var download: DownloadManager.State = .none
+    var mark: EntryCover.Mark?
+    let isExpanded: Bool
+    let toggle: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: toggle) {
+                HStack(alignment: .top, spacing: 14) {
+                    EntryCover(entry: entry, client: client, download: download, mark: mark)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.title)
+                            .font(.headline)
+                            .foregroundStyle(mark == .played ? Theme.secondary : Theme.text)
+                            .lineLimit(2)
+                        Text(meta)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.tertiary)
+                            .lineLimit(1)
+                        DescriptionText(plain: entry.item.media.metadata.descriptionPlain.flatMap { entry.episode == nil ? $0 : nil }, html: entry.episode?.description ?? entry.item.media.metadata.description)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(2)
+                    }
+                    .multilineTextAlignment(.leading)
+                    // Opening the actions must not squeeze the title back to one line.
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
+
+            DetailsButton(title: entry.title, action: open)
+        }
+        .padding(12)
+        .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))
+    }
+
+    /// "47m • Today" for an episode, "7h 02m • Jane Austen" for a book.
+    private var meta: String {
+        [entry.duration.map(Format.duration), entry.origin].compactMap(\.self).joined(separator: " • ")
+    }
+}
+
+/// What an entry's chevron opens: the episode's own screen, or the book's.
+struct EntryScreen: View {
+    let entry: MediaEntry
+    let client: APIClient
+
+    var body: some View {
+        if let episode = entry.episode {
+            EpisodeDetailView(client: client, podcast: entry.item, episode: episode)
+        } else {
+            LibraryItemScreen(item: entry.item, client: client)
+        }
+    }
+}

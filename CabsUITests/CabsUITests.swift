@@ -90,11 +90,14 @@ final class CabsUITests: XCTestCase {
         // A podcast: its own settings, and its episodes.
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         show.tap()
+        XCTAssertTrue(app.buttons["Newest"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "The Night Ferry")).firstMatch.waitForExistence(timeout: 10))
+        attachScreenshot("podcast")
+        app.buttons["Show Settings"].tap()
         XCTAssertTrue(app.staticTexts["New episodes go to"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Playback speed"].exists)
         XCTAssertTrue(app.staticTexts["Skip intro"].exists)
-        XCTAssertTrue(app.staticTexts["Episodes"].waitForExistence(timeout: 10))
-        attachScreenshot("podcast")
+        app.buttons["Done"].tap()
         app.navigationBars.buttons["Library"].tap()
 
         // Queue: what's playing is on top.

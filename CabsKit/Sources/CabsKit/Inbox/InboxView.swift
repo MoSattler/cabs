@@ -10,7 +10,7 @@ struct InboxView: View {
     @Environment(InboxStore.self) private var inbox
     @State private var expanded: ProgressKey?
     /// The book or podcast whose screen the row's chevron opened.
-    @State private var opened: LibraryItem?
+    @State private var opened: MediaEntry?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -33,10 +33,10 @@ struct InboxView: View {
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
                     } else {
-                        InboxRow(
+                        EntryRow(
                             entry: entry, client: client, isExpanded: expanded == entry.id,
                             toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                            open: { opened = entry.item }
+                            open: { opened = entry }
                         )
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
@@ -73,7 +73,7 @@ struct InboxView: View {
             }
             .refreshable { await refresh() }
             .navigationTitle("Inbox")
-            .navigationDestination(item: $opened) { LibraryItemScreen(item: $0, client: client) }
+            .navigationDestination(item: $opened) { EntryScreen(entry: $0, client: client) }
             .libraryDestinations(client: client)
             .toolbar {
                 if !entries.isEmpty {
@@ -163,59 +163,6 @@ struct InboxView: View {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.updatesFrequently)
         }
-    }
-}
-
-/// One entry of the Inbox, after Castro's: cover, title, length and date, and the start of
-/// its description. Tapping it shows its actions; the chevron opens the book or podcast.
-private struct InboxRow: View {
-    let entry: MediaEntry
-    let client: APIClient
-    let isExpanded: Bool
-    let toggle: () -> Void
-    let open: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button(action: toggle) {
-                    HStack(alignment: .top, spacing: 14) {
-                        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
-                            .frame(width: 72, height: 72)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.title)
-                                .font(.headline)
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(2)
-                            Text(meta)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.tertiary)
-                                .lineLimit(1)
-                            DescriptionText(plain: entry.item.media.metadata.descriptionPlain.flatMap { entry.episode == nil ? $0 : nil }, html: entry.episode?.description ?? entry.item.media.metadata.description)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(2)
-                        }
-                        .multilineTextAlignment(.leading)
-                        // Opening the actions must not squeeze the title back to one line.
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
-
-                DetailsButton(title: entry.title, action: open)
-            }
-            .padding(12)
-            .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))
-        }
-    }
-
-    /// "47m • Today" for an episode, "7h 02m • Jane Austen" for a book.
-    private var meta: String {
-        [entry.duration.map(Format.duration), entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 }
 

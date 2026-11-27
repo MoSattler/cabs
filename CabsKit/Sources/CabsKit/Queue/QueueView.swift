@@ -11,7 +11,7 @@ struct QueueView: View {
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     /// The book or podcast whose screen the row's chevron opened.
-    @State private var opened: LibraryItem?
+    @State private var opened: MediaEntry?
     /// The entry whose actions are showing.
     @State private var expanded: ProgressKey?
 
@@ -41,7 +41,7 @@ struct QueueView: View {
                                 download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
                                 isExpanded: expanded == entry.id,
                                 toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                                open: { opened = entry.item }
+                                open: { opened = entry }
                             )
                             .listRowBackground(Theme.background)
                             .listRowSeparator(.hidden)
@@ -73,7 +73,7 @@ struct QueueView: View {
                 }
             }
             .navigationTitle("Queue")
-            .navigationDestination(item: $opened) { LibraryItemScreen(item: $0, client: client) }
+            .navigationDestination(item: $opened) { EntryScreen(entry: $0, client: client) }
             .libraryDestinations(client: client)
             .task { await refreshProgress() }
             .refreshable { await refreshProgress() }
@@ -194,66 +194,13 @@ private struct QueueRow: View {
     }
 
     private var cover: some View {
-        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
-            .frame(width: Self.coverSide, height: Self.coverSide)
-            .overlay {
-                if case .downloading(let fraction) = download {
-                    Text(Format.percent(fraction))
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.black.opacity(0.55))
-                        .accessibilityLabel("Downloading, \(Format.percent(fraction))")
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                switch download {
-                case .done: corner("arrow.down")
-                case .failed: corner("exclamationmark")
-                case .none, .downloading: EmptyView()
-                }
-            }
-            .clipShape(.rect(cornerRadius: 8))
-            .overlay(alignment: .topLeading) {
-                if isLoaded {
-                    Image(systemName: isPlaying ? "waveform" : "pause.fill")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(width: 22, height: 22)
-                        .background(Theme.accent, in: .circle)
-                        .offset(x: -5, y: -5)
-                        .accessibilityHidden(true)
-                }
-            }
-    }
-
-    /// Castro's mark in the cover's corner: downloaded, or a download that failed.
-    private func corner(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 9, weight: .heavy))
-            .foregroundStyle(.white)
-            .padding(3)
-            .frame(width: 26, height: 26, alignment: .bottomTrailing)
-            .background(.black, in: CornerTriangle())
-            .accessibilityHidden(true)
+        EntryCover(entry: entry, client: client, download: download, mark: isLoaded ? (isPlaying ? .playing : .paused) : nil, side: Self.coverSide)
     }
 
     /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
     private var detail: String {
         let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
         return [time, entry.origin].compactMap(\.self).joined(separator: " • ")
-    }
-}
-
-/// The bottom trailing half of a square.
-private struct CornerTriangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.closeSubpath()
-        return path
     }
 }
 

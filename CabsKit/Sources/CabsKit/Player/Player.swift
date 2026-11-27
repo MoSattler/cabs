@@ -200,7 +200,7 @@ public final class Player {
             } else {
                 resume()
             }
-            nowPlaying.loadArtwork(for: loaded?.item, client: client)
+            nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

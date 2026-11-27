@@ -33,7 +33,7 @@ struct EntryCover: View {
     var side: CGFloat = 72
 
     var body: some View {
-        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
+        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8, episodeID: entry.episode?.id)
             .frame(width: side, height: side)
             .overlay {
                 if case .downloading(let fraction) = download {

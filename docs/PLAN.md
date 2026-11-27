@@ -16,6 +16,8 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Archive | Hidden from Inbox; still in Library | Local only (v1) |
 | Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1), `shows-<user>.json` |
 | Played | Finished | `mediaProgress.isFinished` |
+| Episode artwork | The picture in the episode's own file once it is downloaded, else the podcast's cover | ABS keeps one cover per podcast and none per episode (the feed's per-episode image isn't stored), so the file is the only source |
+| Chapters | Titles and times: the chapter bar, the list, the chapter-wide scrubber, sleep at the end of a chapter | ABS gives `id`, `start`, `end`, `title` per chapter; no chapter images or links |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
 ## Screens (in the design)

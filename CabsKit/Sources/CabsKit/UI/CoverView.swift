@@ -15,14 +15,18 @@ extension Image {
 #endif
 
 /// Square cover art. Until the image arrives (or when there is none) it shows the title set
-/// in type, like the design's placeholder covers.
+/// in type, like the design's placeholder covers. For an episode it shows the picture in the
+/// episode's own file once that is on the device, and the podcast's cover otherwise.
 struct CoverView: View {
     let item: LibraryItem
     let client: APIClient
     /// Pixel width to ask the server for.
     var pixelWidth = 400
     var cornerRadius: CGFloat = 10
+    /// The episode shown, when it is one.
+    var episodeID: String?
 
+    @Environment(Player.self) private var player: Player?
     @State private var image: PlatformImage?
 
     var body: some View {
@@ -38,10 +42,20 @@ struct CoverView: View {
             .background(Theme.raised)
             .clipShape(.rect(cornerRadius: cornerRadius))
             .accessibilityHidden(true)
-            .task(id: cacheKey) { await load() }
+            .task(id: loadKey) { await load() }
     }
 
     private var cacheKey: String { "\(item.id)-\(Int(item.updatedAt))-\(pixelWidth)" }
+
+    /// The episode, once its file is on the device.
+    private var downloadedEpisode: ProgressKey? {
+        guard let episodeID, let player else { return nil }
+        let key = ProgressKey(itemID: item.id, episodeID: episodeID)
+        return player.downloads.state(of: key) == .done ? key : nil
+    }
+
+    /// Loads again when the item changes and when the episode's file arrives or goes.
+    private var loadKey: String { "\(cacheKey)-\(downloadedEpisode?.episodeID ?? "")" }
 
     private func placeholder(side: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: side * 0.04) {
@@ -63,6 +77,18 @@ struct CoverView: View {
 
     private func load() async {
         // Runs again when the item changes: never keep showing the previous item's cover.
+        if let episode = downloadedEpisode, let player {
+            let ownKey = "\(episode.itemID)-\(episode.episodeID ?? "")-own" as NSString
+            let wanted = loadKey
+            image = CoverMemoryCache.shared.object(forKey: ownKey)
+            if image != nil { return }
+            if let data = await player.downloads.episodeArtwork(for: episode), let decoded = PlatformImage(data: data) {
+                CoverMemoryCache.shared.setObject(decoded, forKey: ownKey)
+                if wanted == loadKey { image = decoded }
+                return
+            }
+            guard wanted == loadKey else { return }
+        }
         let key = cacheKey
         image = CoverMemoryCache.shared.object(forKey: key as NSString)
         if image != nil { return }

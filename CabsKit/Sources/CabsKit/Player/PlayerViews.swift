@@ -20,7 +20,7 @@ struct MiniPlayer: View {
                 HStack(spacing: 12) {
                     Button(action: open) {
                         HStack(spacing: 12) {
-                            CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6)
+                            CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6, episodeID: loaded.key.episodeID)
                                 .frame(width: coverSide, height: coverSide)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(loaded.title)
@@ -71,7 +71,7 @@ struct MiniPlayer: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        CoverView(item: first.item, client: client, pixelWidth: 200, cornerRadius: 6)
+                        CoverView(item: first.item, client: client, pixelWidth: 200, cornerRadius: 6, episodeID: first.episode?.id)
                             .frame(width: coverSide, height: coverSide)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(first.title)
@@ -173,7 +173,7 @@ struct PlayerView: View {
 
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
-    @State private var scrubTime: Double?
+    @State private var scrub = Scrubbing()
     @State private var showsChapters = false
     @State private var showsBookmarks = false
     @State private var page = Page.cover
@@ -204,7 +204,7 @@ struct PlayerView: View {
     }
 
     private func content(loaded: Player.Loaded, timeline: Timeline) -> some View {
-        let time = scrubTime ?? player.currentTime
+        let time = scrub.time ?? player.currentTime
         let item = loaded.item
         return VStack(spacing: 0) {
             ZStack {
@@ -231,7 +231,7 @@ struct PlayerView: View {
             .padding(.top, 12)
             .padding(.horizontal, 24)
 
-            pages(item: item, timeline: timeline)
+            pages(loaded: loaded, timeline: timeline)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, 16)
 
@@ -248,8 +248,8 @@ struct PlayerView: View {
 
     /// The two pages, swiped between sideways or chosen at the top.
     @ViewBuilder
-    private func pages(item: LibraryItem, timeline: Timeline) -> some View {
-        let cover = CoverView(item: item, client: client, pixelWidth: 900, cornerRadius: 16)
+    private func pages(loaded: Player.Loaded, timeline: Timeline) -> some View {
+        let cover = CoverView(item: loaded.item, client: client, pixelWidth: 900, cornerRadius: 16, episodeID: loaded.key.episodeID)
             .frame(maxWidth: 320)
             .padding(.horizontal, 24)
         let settings = settings(timeline: timeline)
@@ -374,15 +374,9 @@ struct PlayerView: View {
         let range = chapter.map { $0.start...max($0.end, $0.start + 1) } ?? 0...max(timeline.duration, 1)
         return VStack(spacing: 6) {
             Slider(
-                value: Binding(get: { min(max(time, range.lowerBound), range.upperBound) }, set: { scrubTime = $0 }),
+                value: Binding(get: { min(max(time, range.lowerBound), range.upperBound) }, set: { seek(to: scrub.changed(to: $0)) }),
                 in: range,
-                onEditingChanged: { editing in
-                    guard !editing, let target = scrubTime else { return }
-                    Task {
-                        await player.seek(to: target)
-                        scrubTime = nil
-                    }
-                }
+                onEditingChanged: { seek(to: scrub.editing($0)) }
             )
             .tint(Theme.accent)
             .accessibilityLabel(chapter == nil ? "Position" : "Position in chapter")
@@ -401,6 +395,15 @@ struct PlayerView: View {
             .font(.caption.weight(.medium).monospacedDigit())
             .foregroundStyle(Theme.secondary)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// Sends the player where the scrubber says, if it says anywhere.
+    private func seek(to target: Double?) {
+        guard let target else { return }
+        Task {
+            await player.seek(to: target)
+            scrub.arrived(at: target)
         }
     }
 

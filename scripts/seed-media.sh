@@ -78,10 +78,19 @@ podcast() { # podcast <show> <colour> <first episode number> <titles...>
   d="/podcasts/$show"
   mkdir -p "$d"
   day=10
+  first=1
   for title in "$@"; do
     audio 40 "$d/Episode $number.mp3" \
       -metadata title="Ep. $number: $title" -metadata artist="$show" -metadata album="$show" \
       -metadata date="2026-11-$day" -metadata track="$number"
+    # A show's first episode carries a picture of its own in its file, as some feeds' do.
+    if [ "$first" = 1 ]; then
+      cover 0xF2CC8F /tmp/episode.jpg
+      ffmpeg -loglevel error -y -i "$d/Episode $number.mp3" -i /tmp/episode.jpg -map 0:a -map 1:v -c copy \
+        -id3v2_version 3 -disposition:v attached_pic /tmp/episode.mp3
+      mv /tmp/episode.mp3 "$d/Episode $number.mp3"
+      first=0
+    fi
     number=$((number + 1))
     day=$((day + 7))
   done

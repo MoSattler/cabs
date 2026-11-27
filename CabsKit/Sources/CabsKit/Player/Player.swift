@@ -108,8 +108,9 @@ public final class Player {
 
     /// Starts `item` (or one of its episodes) where the person left off, at the top of the
     /// Queue; resumes it if it's already loaded. Requests run one after another, and one that
-    /// was overtaken by a newer request before it started is dropped.
-    func play(_ item: LibraryItem, episode: Episode? = nil) async {
+    /// was overtaken by a newer request before it started is dropped. `paused` loads it without
+    /// starting.
+    func play(_ item: LibraryItem, episode: Episode? = nil, paused: Bool = false) async {
         queue.moveToTop(item, episode: episode)
         playRequest += 1
         let request = playRequest
@@ -118,16 +119,24 @@ public final class Player {
         let task = Task {
             await previous?.value
             guard request == playRequest else { return }
-            await begin(item, episode: episode)
+            await begin(item, episode: episode, paused: paused)
             isLoading = false
         }
         playTask = task
         await task.value
     }
 
-    private func begin(_ item: LibraryItem, episode: Episode?) async {
+    /// The Queue's first entry is the one in the player. After a reorder put another entry
+    /// first, that one takes over: playing if something was playing, loaded and paused if it
+    /// was paused. With nothing loaded, nothing starts.
+    func followQueueOrder() async {
+        guard let first = queue.entries.first, let currentKey, first.id != currentKey else { return }
+        await play(first.item, episode: first.episode, paused: !isPlaying)
+    }
+
+    private func begin(_ item: LibraryItem, episode: Episode?, paused: Bool = false) async {
         if isCurrent(item, episode: episode) {
-            resume()
+            if !paused { resume() }
             return
         }
         await closeSession()
@@ -175,7 +184,11 @@ public final class Player {
             }
             startTime = start
             await load(at: start)
-            resume()
+            if paused {
+                updateNowPlaying()
+            } else {
+                resume()
+            }
             nowPlaying.loadArtwork(for: loaded?.item, client: client)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

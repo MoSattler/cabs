@@ -257,6 +257,43 @@ extension LiveServerTests {
         await session.end()
     }
 
+    /// Reordering the Queue so that another entry is first hands the player to that entry:
+    /// playing if something was playing, paused if it was paused.
+    @MainActor
+    @Test func aNewFirstEntryTakesOverThePlayer() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let books = try #require(try await client.libraries().first { $0.mediaType == .book })
+        let items = try await client.allItems(in: books.id)
+        let moby = try #require(items.first { $0.title == "Moby-Dick" })
+        let pride = try #require(items.first { $0.title == "Pride and Prejudice" })
+        try await client.setProgress(itemID: moby.id, currentTime: 10, duration: 120)
+        try await client.setProgress(itemID: pride.id, currentTime: 20, duration: 135)
+
+        let queue = QueueStore(fileURL: nil)
+        queue.add(pride, at: .last)
+        let player = Player.forTests(client, queue: queue)
+        player.avPlayer.isMuted = true
+
+        // Nothing loaded: reordering starts nothing.
+        await player.followQueueOrder()
+        #expect(player.loaded == nil)
+
+        await player.play(moby)
+        #expect(queue.entries.map(\.title) == ["Moby-Dick", "Pride and Prejudice"])
+        queue.move(fromOffsets: [1], toOffset: 0)
+        await player.followQueueOrder()
+        #expect(player.loaded?.key.itemID == pride.id)
+        #expect(player.isPlaying, "something was playing: the new first entry plays")
+
+        player.pause()
+        queue.move(fromOffsets: [0], toOffset: 2)
+        await player.followQueueOrder()
+        #expect(player.loaded?.key.itemID == moby.id)
+        #expect(!player.isPlaying, "it was paused: the new first entry is loaded, paused")
+        await player.stop()
+    }
+
     /// The end of one book starts the next one in the Queue, and the finished one leaves it.
     @MainActor
     @Test func finishingAdvancesTheQueue() async throws {

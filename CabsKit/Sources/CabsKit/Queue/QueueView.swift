@@ -56,6 +56,8 @@ struct QueueView: View {
                             fromOffsets: IndexSet(source.filter { !rows[$0].isActions }.map { EntryListRow.entryOffset(of: $0, in: rows) }),
                             toOffset: EntryListRow.entryOffset(of: destination, in: rows)
                         )
+                        // A new first entry takes over the player, as in Castro.
+                        Task { await player.followQueueOrder() }
                     }
                 }
             }

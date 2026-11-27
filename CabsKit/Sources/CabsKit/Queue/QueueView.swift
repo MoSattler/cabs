@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Queue tab: what's playing, then what plays next, in order. Tap to play, drag to reorder,
-/// swipe to remove.
+/// Queue tab: what's playing, then what plays next, in order. Whatever is in progress on the
+/// server is here too. Tap to play, drag to reorder, swipe to remove.
 struct QueueView: View {
     let client: APIClient
+    /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
+    let sync: () async -> [ProgressKey: MediaProgress]?
 
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
@@ -31,11 +33,11 @@ struct QueueView: View {
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .swipeActions {
-                            Button("Remove", role: .destructive) { queue.remove(entry.id) }
+                            Button("Remove", role: .destructive) { player.removeFromQueue(entry.id) }
                         }
                     }
                     .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
-                    .onDelete { queue.remove(atOffsets: $0) }
+                    .onDelete { offsets in offsets.map { queue.entries[$0].id }.forEach { player.removeFromQueue($0) } }
                 }
             }
             .listStyle(.plain)
@@ -45,7 +47,7 @@ struct QueueView: View {
                 if queue.entries.isEmpty {
                     ContentUnavailableView(
                         "Nothing up next", systemImage: "list.bullet",
-                        description: Text("Choose Play Next or Play Last on a book or episode to line it up here.")
+                        description: Text("Books and episodes you've started show up here. Choose Play Next or Play Last to add more.")
                     )
                 }
             }
@@ -82,9 +84,7 @@ struct QueueView: View {
     }
 
     private func refreshProgress() async {
-        guard let fresh = try? await client.mediaProgress() else { return }
-        progress = fresh
-        queue.removeFinished(fresh.filter { $0.key != player.currentKey })
+        if let fresh = await sync() { progress = fresh }
     }
 }
 
@@ -154,7 +154,7 @@ struct QueueActions: View {
         }
         if player.queue.contains(item, episode: episode), player.currentKey != ProgressKey(itemID: item.id, episodeID: episode?.id) {
             Button(role: .destructive) {
-                player.queue.remove(ProgressKey(itemID: item.id, episodeID: episode?.id))
+                player.removeFromQueue(ProgressKey(itemID: item.id, episodeID: episode?.id))
             } label: {
                 Label("Remove from Queue", systemImage: "minus.circle")
             }

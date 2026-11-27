@@ -38,7 +38,7 @@ struct MainTabView: View {
         let client = session.client
         let player = session.player
         TabView {
-            QueueView(client: client)
+            QueueView(client: client, sync: session.syncQueue)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Queue", systemImage: "list.bullet") }
 

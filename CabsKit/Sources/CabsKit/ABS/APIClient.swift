@@ -82,6 +82,20 @@ public actor APIClient {
         return Dictionary(progress.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Books and episodes started and not finished, most recently listened first ("Get Library
+    /// Items In Progress"). An episode comes as its podcast with `recentEpisode` set. The server
+    /// also lists what was removed from Continue Listening; `MediaProgress.isInProgress` tells.
+    public func itemsInProgress(limit: Int) async throws -> [LibraryItem] {
+        struct Payload: Decodable { let libraryItems: [LibraryItem] }
+        return try await send("api/me/items-in-progress", query: [URLQueryItem(name: "limit", value: String(limit))]).decode(Payload.self).libraryItems
+    }
+
+    /// "Remove an Item From Continue Listening": the server stops counting it as in progress
+    /// until it is listened to again. The position is kept.
+    public func removeFromContinueListening(progressID: String) async throws {
+        _ = try await send("api/me/progress/\(progressID)/remove-from-continue-listening")
+    }
+
     /// Cover image bytes at `width` pixels, or nil when the item has none.
     public func cover(of item: LibraryItem, width: Int) async throws -> Data? {
         guard item.hasCover else { return nil }

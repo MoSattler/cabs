@@ -60,6 +60,16 @@ public final class QueueStore {
         save()
     }
 
+    /// What is in progress on the server belongs in the Queue. Those not yet here go to the
+    /// top in the order given, below `playing` (the entry loaded in the player) if that is first.
+    func add(inProgress arrivals: [MediaEntry], playing: ProgressKey?) {
+        var seen = Set(entries.map(\.id))
+        let missing = arrivals.filter { seen.insert($0.id).inserted }
+        guard !missing.isEmpty else { return }
+        entries.insert(contentsOf: missing, at: playing != nil && entries.first?.id == playing ? 1 : 0)
+        save()
+    }
+
     /// Playing something from anywhere puts it at the top.
     func moveToTop(_ item: LibraryItem, episode: Episode?) {
         add(item, episode: episode, at: .next)
@@ -72,11 +82,6 @@ public final class QueueStore {
 
     public func remove(_ id: ProgressKey) {
         entries.removeAll { $0.id == id }
-        save()
-    }
-
-    public func remove(atOffsets offsets: IndexSet) {
-        entries.remove(atOffsets: offsets)
         save()
     }
 

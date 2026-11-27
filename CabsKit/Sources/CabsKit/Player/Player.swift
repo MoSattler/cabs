@@ -265,6 +265,19 @@ public final class Player {
         sleepAt = timer == .endOfChapter ? (currentChapter?.end ?? duration) : nil
     }
 
+    /// Takes an entry off the Queue for good. What is in progress is in the Queue, so if it is
+    /// the one loaded here it stops, and the server is told to drop it from what's in progress;
+    /// otherwise the next sync would bring it back. If the server can't be reached, it will.
+    @discardableResult
+    func removeFromQueue(_ key: ProgressKey) -> Task<Void, Never> {
+        queue.remove(key)
+        return Task {
+            if currentKey == key { await stop() }
+            guard let progress = try? await client.mediaProgress()[key], progress.isInProgress else { return }
+            try? await client.removeFromContinueListening(progressID: progress.id)
+        }
+    }
+
     /// Stops and closes the session (sign-out, or the player going away).
     func stop() async {
         await closeSession()

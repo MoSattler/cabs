@@ -39,6 +39,10 @@ final class CabsUITests: XCTestCase {
         app.buttons["Sign in"].tap()
         dismissSavePasswordPrompt()
 
+        // Queue, the first tab: what is in progress on the server is already in it.
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch.waitForExistence(timeout: 15))
+        attachScreenshot("queue-after-sign-in")
+
         // Library: books and podcasts in one A–Z list.
         app.tabBars.buttons["Library"].tap()
         let pride = app.buttons["Pride and Prejudice, Jane Austen"].firstMatch

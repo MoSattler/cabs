@@ -57,10 +57,25 @@ public final class Session: Identifiable {
     /// then looks for new books and episodes. Offline, both simply wait for the next time.
     func refresh() async {
         await outbox.flush(client: client, deviceID: deviceID)
-        guard let progress = try? await client.mediaProgress() else { return }
+        guard let progress = await syncQueue() else { return }
         outbox.remember(progress, for: downloads.keys)
-        queue.removeFinished(progress.filter { $0.key != player.currentKey })
         try? await inbox.refresh(client: client, queue: queue, progress: progress)
+    }
+
+    /// Brings the Queue in line with the server, which owns progress: what is finished leaves,
+    /// and what is in progress (started here or anywhere else) is in the Queue. Returns the
+    /// server's progress, or nil when it can't be reached.
+    @discardableResult
+    func syncQueue() async -> [ProgressKey: MediaProgress]? {
+        guard let progress = try? await client.mediaProgress() else { return nil }
+        queue.removeFinished(progress.filter { $0.key != player.currentKey })
+        let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
+        // The server's list is cut at `limit`, newest first; every unfinished record covers it.
+        if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {
+            let arrivals = items.map { MediaEntry(item: $0, episode: $0.recentEpisode) }.filter { missing.contains($0.id) }
+            queue.add(inProgress: arrivals, playing: player.currentKey)
+        }
+        return progress
     }
 
     /// Saves the position and stops playback and transfers (sign-out, or the session expired).

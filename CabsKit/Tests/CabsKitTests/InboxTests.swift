@@ -34,7 +34,7 @@ import Testing
         let queue = QueueStore(fileURL: nil)
         inbox.file([book(0, at: 100)], progress: [:], queue: queue)
 
-        let started = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":0.1,"currentTime":12,"isFinished":false}"#.utf8))
+        let started = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"id":"p1","libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":0.1,"currentTime":12,"isFinished":false}"#.utf8))
         queue.add(books[3], at: .last)
         shows.update(show.id) { $0.route = .queue }
         inbox.file([
@@ -66,7 +66,7 @@ import Testing
         inbox.file([book(1, at: 10), book(2, at: 30), episode(0, at: 20)], progress: [:], queue: queue)
         #expect(titles(inbox.entries) == ["Moby-Dick", "Ep. 87: Why Bridges Hum", "A Study in Scarlet"])
 
-        let finished = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":1,"currentTime":120,"isFinished":true}"#.utf8))
+        let finished = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"id":"p1","libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":1,"currentTime":120,"isFinished":true}"#.utf8))
         queue.add(books[1], at: .last)
         inbox.file([], progress: [finished.key: finished], queue: queue)
         #expect(titles(inbox.entries) == ["Ep. 87: Why Bridges Hum"])

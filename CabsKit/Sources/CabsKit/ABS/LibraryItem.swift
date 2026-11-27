@@ -81,6 +81,7 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
 
 /// Where someone is in a book or episode, as the server records it.
 public struct MediaProgress: Decodable, Sendable, Hashable {
+    public let id: String
     public let libraryItemId: String
     public let episodeId: String?
     public let duration: Double
@@ -89,7 +90,11 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
     public let isFinished: Bool
     /// Milliseconds since 1970.
     public let lastUpdate: Double?
+    /// Set by "Remove from Continue Listening"; the server clears it when the position changes.
+    public let hideFromContinueListening: Bool?
 
+    /// Started, not finished, and not taken off the server's Continue Listening list.
+    public var isInProgress: Bool { !isFinished && currentTime > 0 && hideFromContinueListening != true }
     public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
     public var remaining: Double { max(duration - currentTime, 0) }
 }

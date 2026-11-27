@@ -46,13 +46,32 @@ import Testing
         for book in books { queue.add(book, at: .last) }
         queue.move(fromOffsets: [3], toOffset: 0)
         #expect(titles(queue).first == "Frankenstein")
-        queue.remove(atOffsets: [0])
+        queue.remove(queue.entries[0].id)
         queue.remove(queue.entries[0].id)
         #expect(titles(queue) == ["A Study in Scarlet", "Moby-Dick"])
 
         let finished = try! Fixture.decode(MediaProgress.self, "finished-progress", replacing: books[1].id)
         queue.removeFinished([finished.key: finished])
         #expect(titles(queue) == ["Moby-Dick"])
+    }
+
+    @Test func whatIsInProgressJoinsAtTheTop() {
+        let queue = QueueStore(fileURL: nil)
+        queue.add(books[0], at: .last) // loaded in the player
+        queue.add(books[1], at: .last)
+        let playing = queue.entries[0].id
+        // Moby-Dick and Frankenstein are new here; A Study in Scarlet is already queued.
+        let arrivals = [books[2], books[1], books[3]].map { MediaEntry(item: $0, episode: nil) }
+
+        queue.add(inProgress: arrivals, playing: playing)
+        #expect(titles(queue) == ["Pride and Prejudice", "Moby-Dick", "Frankenstein", "A Study in Scarlet"], "below what's playing, in the order given")
+        queue.add(inProgress: arrivals, playing: playing)
+        #expect(queue.entries.count == 4, "nothing twice")
+
+        let idle = QueueStore(fileURL: nil)
+        idle.add(books[0], at: .last)
+        idle.add(inProgress: [MediaEntry(item: books[2], episode: nil)], playing: nil)
+        #expect(titles(idle) == ["Moby-Dick", "Pride and Prejudice"], "nothing loaded: the top")
     }
 
     @Test func persistsAcrossLaunches() throws {
@@ -72,12 +91,112 @@ import Testing
 extension Fixture {
     /// A finished-progress record for `itemID`.
     static func decode(_ type: MediaProgress.Type, _ name: String, replacing itemID: String) throws -> MediaProgress {
-        let json = #"{"libraryItemId":"\#(itemID)","episodeId":null,"duration":50,"progress":1,"currentTime":50,"isFinished":true}"#
+        let json = #"{"id":"progress-\#(itemID)","libraryItemId":"\#(itemID)","episodeId":null,"duration":50,"progress":1,"currentTime":50,"isFinished":true}"#
         return try JSONDecoder().decode(MediaProgress.self, from: Data(json.utf8))
     }
 }
 
+/// The server owns progress; the Queue follows it.
+@MainActor
+@Suite struct QueueSyncTests {
+    /// An account 60 s into Pride and Prejudice (the "me" fixture). `hidden` is set once that
+    /// book has been removed from Continue Listening.
+    private func server(hidden: Flag = Flag()) -> StubServer {
+        StubServer { request in
+            switch request.url!.path() {
+            case "/api/me":
+                var me = try JSONSerialization.jsonObject(with: Fixture.data("me")) as! [String: Any]
+                var progress = me["mediaProgress"] as! [[String: Any]]
+                progress[0]["hideFromContinueListening"] = hidden.isSet
+                me["mediaProgress"] = progress
+                return (200, StubServer.json(me))
+            case "/api/me/items-in-progress":
+                let page = try JSONSerialization.jsonObject(with: Fixture.data("items-page")) as! [String: Any]
+                return (200, StubServer.json(["libraryItems": [(page["results"] as! [[String: Any]])[0]]]))
+            case let path where path.hasSuffix("/remove-from-continue-listening"):
+                hidden.set()
+                return (200, try Fixture.data("me"))
+            default:
+                return (404, Data())
+            }
+        }
+    }
+
+    private func session(_ server: StubServer) -> Session {
+        Session(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), storage: .temporary)
+    }
+
+    @Test func whatIsInProgressOnTheServerIsInTheQueue() async {
+        let server = server()
+        let session = session(server)
+        #expect(session.queue.entries.isEmpty)
+
+        let progress = await session.syncQueue()
+        #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice"])
+        #expect(progress?.count == 1)
+
+        // Already there: the server isn't asked for the list again.
+        await session.syncQueue()
+        let listRequests = server.requests(to: "/api/me/items-in-progress")
+        #expect(listRequests.count == 1)
+        #expect(listRequests.first?.url?.query() == "limit=1")
+    }
+
+    @Test func removingFromTheQueueTellsTheServer() async throws {
+        let server = server()
+        let session = session(server)
+        await session.syncQueue()
+        let key = try #require(session.queue.entries.first?.id)
+        let progressID = try #require(try Fixture.decode(MePayload.self, "me").mediaProgress.first?.id)
+
+        await session.player.removeFromQueue(key).value
+        #expect(session.queue.entries.isEmpty)
+        #expect(server.requests(to: "/api/me/progress/\(progressID)/remove-from-continue-listening").count == 1)
+
+        // The server no longer counts it as in progress, so it stays out.
+        await session.syncQueue()
+        #expect(session.queue.entries.isEmpty)
+    }
+
+    @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
+        let server = server()
+        let session = session(server)
+        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+        session.queue.add(moby, at: .last)
+
+        await session.player.removeFromQueue(ProgressKey(itemID: moby.id)).value
+        #expect(session.queue.entries.isEmpty)
+        #expect(server.requests.allSatisfy { $0.url?.path().hasSuffix("/remove-from-continue-listening") == false })
+    }
+}
+
 extension LiveServerTests {
+    /// What is in progress on the server shows up in the Queue; removing it there is told to
+    /// the server, so it stays out until it is listened to again.
+    @MainActor
+    @Test func theQueueFollowsWhatIsInProgress() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let books = try #require(try await client.libraries().first { $0.mediaType == .book })
+        let frankenstein = try #require(try await client.allItems(in: books.id).first { $0.title == "Frankenstein" })
+        let key = ProgressKey(itemID: frankenstein.id)
+        try await client.setProgress(itemID: frankenstein.id, currentTime: 20, duration: 60)
+
+        let session = Session(client: client, storage: .temporary)
+        await session.syncQueue()
+        #expect(session.queue.contains(key), "started elsewhere: in the Queue")
+
+        await session.player.removeFromQueue(key).value
+        #expect(try await client.mediaProgress()[key]?.hideFromContinueListening == true)
+        await session.syncQueue()
+        #expect(!session.queue.contains(key), "removed: stays out")
+
+        try await client.setProgress(itemID: frankenstein.id, currentTime: 25, duration: 60)
+        await session.syncQueue()
+        #expect(session.queue.contains(key), "listened to again: back")
+        await session.player.removeFromQueue(key).value
+    }
+
     /// The end of one book starts the next one in the Queue, and the finished one leaves it.
     @MainActor
     @Test func finishingAdvancesTheQueue() async throws {

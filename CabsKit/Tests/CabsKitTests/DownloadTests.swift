@@ -77,8 +77,8 @@ extension DownloadManager {
         let outbox = ProgressOutbox(fileURL: nil)
         let finished = ProgressKey(itemID: "done")
         outbox.remember([
-            key: MediaProgress(libraryItemId: "item1", episodeId: nil, duration: 500, progress: 0.4, currentTime: 200, isFinished: false, lastUpdate: 1),
-            finished: MediaProgress(libraryItemId: "done", episodeId: nil, duration: 500, progress: 1, currentTime: 500, isFinished: true, lastUpdate: 1),
+            key: MediaProgress(id: "p1", libraryItemId: "item1", episodeId: nil, duration: 500, progress: 0.4, currentTime: 200, isFinished: false, lastUpdate: 1, hideFromContinueListening: false),
+            finished: MediaProgress(id: "p2", libraryItemId: "done", episodeId: nil, duration: 500, progress: 1, currentTime: 500, isFinished: true, lastUpdate: 1, hideFromContinueListening: false),
         ], for: [key, finished, ProgressKey(itemID: "never-started")])
         #expect(outbox.startPosition(for: key) == 200)
         #expect(outbox.startPosition(for: finished) == 0, "finished items start over")

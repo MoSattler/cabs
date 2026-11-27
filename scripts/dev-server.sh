@@ -72,7 +72,7 @@ start)
   # Some listening progress, so Continue listening and episode states have something to show.
   books=$(api GET /api/libraries | json '[l["id"] for l in d["libraries"] if l["mediaType"]=="book"][0]')
   pride=$(api GET "/api/libraries/$books/items" | json '[i["id"] for i in d["results"] if i["media"]["metadata"]["title"]=="Pride and Prejudice"][0]')
-  api PATCH "/api/me/progress/$pride" '{"currentTime":60,"duration":135,"progress":0.44}' >/dev/null
+  api PATCH "/api/me/progress/$pride" '{"currentTime":60,"duration":135,"progress":0.44,"isFinished":false}' >/dev/null
   shows=$(api GET /api/libraries | json '[l["id"] for l in d["libraries"] if l["mediaType"]=="podcast"][0]')
   field_notes=$(api GET "/api/libraries/$shows/items" | json '[i["id"] for i in d["results"] if i["media"]["metadata"]["title"]=="Field Notes Radio"][0]')
   episodes=$(api GET "/api/items/$field_notes?expanded=1" | json '" ".join(e["id"] for e in sorted(d["media"]["episodes"], key=lambda e: e["publishedAt"]))')

@@ -66,7 +66,7 @@ struct QueueView: View {
             .overlay {
                 if queue.entries.isEmpty {
                     ContentUnavailableView {
-                        Label("Line up what you want to hear", systemImage: "list.bullet")
+                        Label("Line up what you want to hear", systemImage: Theme.queueSymbol)
                     } description: {
                         Text("Books and episodes you've started show up here, along with anything you add with Play Next or Play Last. They're downloaded automatically, so they're ready when you are.")
                     } actions: {

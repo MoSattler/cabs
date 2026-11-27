@@ -45,7 +45,7 @@ struct MainTabView: View {
         TabView(selection: $tab) {
             QueueView(client: client, sync: session.syncQueue) { tab = .library }
                 .miniPlayerInset(client: client) { showsPlayer = true }
-                .tabItem { Label("Queue", systemImage: "list.bullet") }
+                .tabItem { Label("Queue", systemImage: Theme.queueSymbol) }
                 .tag(Tab.queue)
 
             InboxView(client: client, refresh: session.refresh)

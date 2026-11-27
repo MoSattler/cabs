@@ -520,7 +520,7 @@ struct EpisodeDetailView: View {
         } else if let progress, progress.currentTime > 0 {
             statuses.append((Format.duration(progress.remaining) + " left", "clock"))
         }
-        if player.queue.contains(entry.id) { statuses.append(("In Queue", "list.bullet")) }
+        if player.queue.contains(entry.id) { statuses.append(("In Queue", Theme.queueSymbol)) }
         switch player.downloads.state(of: entry.id) {
         case .done: statuses.append(("Downloaded", "arrow.down.circle"))
         case .downloading(let fraction): statuses.append(("Downloading " + Format.percent(fraction), "arrow.down.circle"))

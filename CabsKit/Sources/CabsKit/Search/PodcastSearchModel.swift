@@ -17,6 +17,8 @@ final class PodcastSearchModel {
     /// Nil until the server has said whether this account may add podcasts.
     private(set) var canAdd: Bool?
     private(set) var adding: [Int: Adding] = [:]
+    /// Feeds read so far, by the podcast's directory id. The server reads feeds for admins only.
+    private(set) var feeds: [Int: PodcastFeed] = [:]
     /// Feeds and directory ids of the podcasts the server has.
     private var subscribedFeeds: Set<String> = []
     private var subscribedIDs: Set<String> = []
@@ -66,6 +68,13 @@ final class PodcastSearchModel {
         }
     }
 
+    /// The podcast's feed, for its page: its episodes and its own description. Nothing for
+    /// accounts the server doesn't read feeds for.
+    func loadFeed(of podcast: FoundPodcast) async {
+        guard feeds[podcast.id] == nil, let url = podcast.feedUrl else { return }
+        feeds[podcast.id] = try? await client.podcastFeed(url)
+    }
+
     /// Adds the podcast to the server's first podcast library, has the server follow its feed,
     /// and asks for the newest episode so there is something to listen to.
     func add(_ podcast: FoundPodcast) async {
@@ -83,7 +92,13 @@ final class PodcastSearchModel {
                 adding[podcast.id] = .failed("This server has no podcast library to add it to.")
                 return
             }
-            let feed = try await client.podcastFeed(feedURL)
+            let feed: PodcastFeed
+            if let read = feeds[podcast.id] {
+                feed = read
+            } else {
+                feed = try await client.podcastFeed(feedURL)
+                feeds[podcast.id] = feed
+            }
             let item = try await client.addPodcast(podcast, feed: feed, to: library, folder: folder)
             subscribedFeeds.insert(feedURL)
             subscribedIDs.insert(String(podcast.id))

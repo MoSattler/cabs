@@ -12,7 +12,8 @@ struct FoundPodcast: Decodable, Sendable, Hashable, Identifiable {
     let descriptionPlain: String?
     let releaseDate: String?
     let genres: [String]?
-    /// Where the artwork is. Given to the server when the podcast is added; Cabs doesn't fetch it.
+    /// Where the artwork is, on Apple's servers. Shown in the search, and given to the server
+    /// when the podcast is added.
     let cover: String?
     let trackCount: Int?
     /// Missing for the few directory entries that have no feed to subscribe to.
@@ -71,18 +72,71 @@ enum JSONValue: Codable, Sendable, Hashable {
 }
 
 /// A podcast's feed as the server reads it (`POST /api/podcasts/feed`).
-struct PodcastFeed: Decodable, Sendable {
-    struct Metadata: Decodable, Sendable {
+struct PodcastFeed: Decodable, Sendable, Equatable {
+    struct Metadata: Decodable, Sendable, Equatable {
         let language: String?
         let type: String?
+        /// The podcast's own website.
+        let link: String?
+        let descriptionPlain: String?
     }
 
     let metadata: Metadata
     let episodes: [JSONValue]
 
-    /// The newest episode, by its publication time.
+    /// The newest episode that has audio to fetch, by its publication time.
     var latestEpisode: JSONValue? {
-        episodes.max { ($0["publishedAt"]?.number ?? 0) < ($1["publishedAt"]?.number ?? 0) }
+        episodes.filter { $0["enclosure"]?["url"]?.string?.nonEmpty != nil }
+            .max { ($0["publishedAt"]?.number ?? 0) < ($1["publishedAt"]?.number ?? 0) }
+    }
+
+    /// The episodes as a list shows them, in the feed's order.
+    var listed: [FeedEpisode] {
+        episodes.enumerated().compactMap { FeedEpisode($0.element, position: $0.offset) }
+    }
+}
+
+/// An episode in a feed, before the server has it: what a list needs to show.
+struct FeedEpisode: Identifiable, Equatable, Sendable {
+    let id: Int
+    let title: String
+    let descriptionPlain: String?
+    let published: Date?
+    /// Seconds.
+    let duration: Double?
+    let season: String?
+    let episode: String?
+
+    init?(_ json: JSONValue, position: Int) {
+        guard let title = json["title"]?.string?.nonEmpty else { return nil }
+        id = position
+        self.title = title
+        descriptionPlain = (json["subtitle"]?.string?.nonEmpty ?? json["descriptionPlain"]?.string?.nonEmpty)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        published = json["publishedAt"]?.number.map { Date(timeIntervalSince1970: $0 / 1000) }
+        duration = json["durationSeconds"]?.number ?? json["duration"]?.string.flatMap(Self.seconds)
+        season = json["season"]?.string?.nonEmpty
+        episode = json["episode"]?.string?.nonEmpty
+    }
+
+    /// Feeds write a length as seconds ("754") or as a clock ("12:34", "1:02:03").
+    static func seconds(_ text: String) -> Double? {
+        let parts = text.split(separator: ":").map { Double($0) }
+        guard !parts.isEmpty, parts.count <= 3, parts.allSatisfy({ $0 != nil }) else { return nil }
+        let total = parts.compactMap(\.self).reduce(0) { $0 * 60 + $1 }
+        return total > 0 ? total : nil
+    }
+
+    /// "7m • S1E1 • 18 September 2020".
+    var details: String {
+        let number: String? = switch (season, episode) {
+        case let (season?, episode?): "S\(season)E\(episode)"
+        case let (season?, nil): "S\(season)"
+        case let (nil, episode?): "E\(episode)"
+        case (nil, nil): nil
+        }
+        return [duration.map(Format.duration), number, published.map { $0.formatted(.dateTime.day().month(.wide).year()) }]
+            .compactMap(\.self).joined(separator: " • ")
     }
 }
 

@@ -33,7 +33,7 @@ struct ConnectView: View {
                         ssoButton
                     }
                 }
-                Text("Cabs talks only to your own server. Your sign-in stays in the Keychain.")
+                Text("Cabs talks only to your own server; the one exception is artwork in the podcast search, which comes from Apple. Your sign-in stays in the Keychain.")
                     .font(.footnote)
                     .foregroundStyle(Theme.tertiary)
                     .frame(maxWidth: .infinity)

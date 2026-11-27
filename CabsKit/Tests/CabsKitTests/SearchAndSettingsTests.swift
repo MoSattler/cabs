@@ -18,10 +18,14 @@ enum PodcastStub {
         ["id": "lib1", "name": "Audiobooks", "mediaType": "book", "folders": [["id": "f1", "fullPath": "/audiobooks"]]],
         ["id": "lib2", "name": "Podcasts", "mediaType": "podcast", "folders": [["id": "f2", "fullPath": "/podcasts"]]],
     ]])
-    static let feed = StubServer.json(["podcast": ["metadata": ["language": "en", "type": "serial"], "episodes": [
-        ["title": "Older", "publishedAt": 1000, "enclosure": ["url": "https://example.com/1.mp3"]],
-        ["title": "Newest", "publishedAt": 2000, "enclosure": ["url": "https://example.com/2.mp3"]],
-    ]]])
+    static let feed = StubServer.json(["podcast": [
+        "metadata": ["language": "en", "type": "serial", "link": "https://example.com", "descriptionPlain": "A history of revolutions."],
+        "episodes": [
+            ["title": "Older", "publishedAt": 1_000_000, "duration": "12:34", "season": "1", "episode": "1", "descriptionPlain": " The first one. ", "subtitle": "", "enclosure": ["url": "https://example.com/1.mp3"]],
+            ["title": "Newest", "publishedAt": 2_000_000, "durationSeconds": 90, "duration": "", "season": "", "episode": "", "enclosure": ["url": "https://example.com/2.mp3"]],
+            ["title": "", "publishedAt": 3_000_000],
+        ],
+    ]])
 
     static func server(type: String = "admin", create: Int = 200) -> StubServer {
         StubServer { request in
@@ -95,6 +99,39 @@ enum PodcastStub {
         // Already there: nothing more is sent.
         await model.add(podcast)
         #expect(server.requests(to: "/api/podcasts").count == 1)
+    }
+
+    /// A podcast's page lists the feed's episodes; adding afterwards doesn't read the feed again.
+    @Test func readsTheFeedForThePodcastsPage() async throws {
+        let server = PodcastStub.server()
+        let model = Self.model(server)
+        await model.search("revolutions")
+        let podcast = try #require(model.results.first)
+
+        await model.loadFeed(of: podcast)
+        let feed = try #require(model.feeds[podcast.id])
+        #expect(feed.metadata.link == "https://example.com" && feed.metadata.descriptionPlain == "A history of revolutions.")
+        let episodes = feed.listed
+        #expect(episodes.map(\.title) == ["Older", "Newest"], "an entry without a title isn't an episode")
+        #expect(episodes.first?.duration == 754 && episodes.first?.descriptionPlain == "The first one.")
+        #expect(episodes.first?.details.hasPrefix("12m • S1E1 • ") == true)
+        #expect(episodes.last?.duration == 90 && episodes.last?.season == nil)
+
+        await model.loadFeed(of: podcast)
+        await model.add(podcast)
+        #expect(server.requests(to: "/api/podcasts/feed").count == 1)
+        #expect(model.isInLibrary(podcast))
+    }
+
+    @Test(arguments: [("754", 754.0), ("12:34", 754.0), ("1:02:03", 3723.0)])
+    func feedLengths(text: String, seconds: Double) {
+        #expect(FeedEpisode.seconds(text) == seconds)
+    }
+
+    @Test func aFeedLengthThatIsNotOneIsLeftOut() {
+        #expect(FeedEpisode.seconds("") == nil)
+        #expect(FeedEpisode.seconds("soon") == nil)
+        #expect(FeedEpisode.seconds("0") == nil)
     }
 
     @Test func onlyAdminsMayAddAndFailuresAreSaid() async throws {

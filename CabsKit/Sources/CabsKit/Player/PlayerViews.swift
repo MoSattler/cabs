@@ -177,6 +177,8 @@ struct PlayerView: View {
     @State private var showsChapters = false
     @State private var showsBookmarks = false
     @State private var page = Page.cover
+    /// Counts the taps on the close button.
+    @State private var closeStarts = 0
 
     enum Page { case cover, settings }
 
@@ -195,6 +197,10 @@ struct PlayerView: View {
         .background(Theme.background)
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
+        // A tap from the phone when the button starts to close the player; RootView gives the
+        // stronger one for its arrival. A swipe down gets only that one: the sheet doesn't say
+        // when a swipe begins.
+        .sensoryFeedback(.impact, trigger: closeStarts)
     }
 
     private func content(loaded: Player.Loaded, timeline: Timeline) -> some View {
@@ -209,7 +215,10 @@ struct PlayerView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 130)
                 HStack {
-                    Button { dismiss() } label: {
+                    Button {
+                        closeStarts += 1
+                        dismiss()
+                    } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 20, weight: .semibold))
                             .frame(width: 44, height: 44)

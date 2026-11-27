@@ -14,6 +14,9 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     /// Set on items in episode shelves: the episode the shelf is about.
     public let recentEpisode: Episode?
 
+    /// Identity in a list that may hold several episodes of one show: they share `id`, the show's.
+    var listID: String { [id, recentEpisode?.id].compactMap(\.self).joined(separator: "/") }
+
     public struct Media: Codable, Sendable, Hashable {
         public let metadata: Metadata
         public let coverPath: String?

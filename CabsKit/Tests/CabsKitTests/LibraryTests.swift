@@ -57,6 +57,16 @@ enum Fixture {
         #expect(newest.items.first?.recentEpisode?.title == "Ep. 216: The Night Ferry")
     }
 
+    /// Several episodes of one show in a shelf share the show's id; each still needs its own tile.
+    @Test func episodesOfOneShowAreToldApartInLists() throws {
+        let podcast = try Fixture.decode([Shelf].self, "podcast-personalized")
+        let newest = try #require(podcast.first { $0.id == "newest-episodes" })
+        #expect(Set(newest.items.map(\.id)).count == 2, "five episodes of two shows")
+        #expect(Set(newest.items.map(\.listID)).count == newest.items.count)
+        let show = try #require(podcast.first { $0.id == "recently-added" }?.items.first)
+        #expect(show.listID == show.id)
+    }
+
     @Test func progress() throws {
         let progress = try Fixture.decode(MePayload.self, "me").mediaProgress
         let first = try #require(progress.first)

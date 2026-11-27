@@ -86,7 +86,7 @@ struct SearchView: View {
     private func section<Row: View>(_ title: String, _ items: [LibraryItem], @ViewBuilder row: @escaping (LibraryItem) -> Row) -> some View {
         if !items.isEmpty {
             Section(title) {
-                ForEach(items, id: \.searchID) { item in
+                ForEach(items, id: \.listID) { item in
                     row(item).listRowBackground(Theme.background)
                 }
             }
@@ -114,9 +114,4 @@ private struct ResultRow: View {
         }
         .padding(.vertical, 2)
     }
-}
-
-extension LibraryItem {
-    /// Episodes of one show share the item id; tell them apart in lists.
-    var searchID: String { [id, recentEpisode?.id].compactMap(\.self).joined(separator: "/") }
 }

@@ -125,7 +125,7 @@ struct LibraryView: View {
             SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "In progress" : "Continue listening")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(model.continueListening) { item in
+                    ForEach(model.continueListening, id: \.listID) { item in
                         NavigationLink(value: item) {
                             ShelfTile(item: item, client: client, progress: model.progress(for: item))
                         }

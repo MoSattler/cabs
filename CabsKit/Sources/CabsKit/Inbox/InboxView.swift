@@ -27,7 +27,7 @@ struct InboxView: View {
                     EntryRow(
                         entry: entry, client: client, isExpanded: expanded == entry.id,
                         actions: expanded == entry.id ? actions(for: entry) : [],
-                        toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
+                        toggle: { expanded = expanded == entry.id ? nil : entry.id }
                     )
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)

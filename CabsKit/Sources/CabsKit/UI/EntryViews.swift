@@ -94,6 +94,9 @@ private struct CornerTriangle: Shape {
 ///
 /// The actions are part of this row, which grows to show them. These lists can be hundreds of
 /// rows long, and a List that gets a row inserted far down loses its place.
+///
+/// `toggle` changes `isExpanded` without an animation: the list gives the row its new height
+/// at once, and an animated change makes the entry drift to its place inside it.
 struct EntryRow: View {
     let entry: MediaEntry
     let client: APIClient

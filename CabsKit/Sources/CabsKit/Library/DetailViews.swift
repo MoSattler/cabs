@@ -266,7 +266,7 @@ struct PodcastDetailView: View {
                     entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
                     isExpanded: expanded == entry.id,
                     actions: expanded == entry.id ? actions(for: entry) : [],
-                    toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
+                    toggle: { expanded = expanded == entry.id ? nil : entry.id }
                 )
                 .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                 .contextMenu {
@@ -348,7 +348,7 @@ struct PodcastDetailView: View {
     }
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
-        EntryActions(entry: entry, player: player) { withAnimation(.snappy(duration: 0.25)) { expanded = nil } }.all {
+        EntryActions(entry: entry, player: player) { expanded = nil }.all {
             progress[entry.id] = nil
             Task { await load() }
         }

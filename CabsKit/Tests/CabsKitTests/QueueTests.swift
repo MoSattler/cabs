@@ -169,6 +169,19 @@ extension Fixture {
         #expect(session.queue.entries.isEmpty)
     }
 
+    @Test func markingAsPlayedTellsTheServerItIsFinished() async throws {
+        let server = server()
+        let session = session(server)
+        await session.syncQueue()
+        let key = try #require(session.queue.entries.first?.id)
+
+        await session.player.markPlayed(key).value
+        #expect(session.queue.entries.isEmpty)
+        let request = try #require(server.requests(to: "/api/me/progress/\(key.itemID)").first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.jsonBody?["isFinished"] as? Bool == true)
+    }
+
     @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
         let server = server()
         let session = session(server)

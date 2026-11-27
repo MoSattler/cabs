@@ -90,6 +90,13 @@ public actor APIClient {
         return try await send("api/me/items-in-progress", query: [URLQueryItem(name: "limit", value: String(limit))]).decode(Payload.self).libraryItems
     }
 
+    /// Marks a book or an episode as finished ("Create/Update Media Progress").
+    public func markFinished(_ key: ProgressKey) async throws {
+        struct Body: Encodable { let isFinished = true }
+        let path = ["api/me/progress", key.itemID, key.episodeID].compactMap(\.self).joined(separator: "/")
+        _ = try await send(path, method: "PATCH", json: Body())
+    }
+
     /// "Remove an Item From Continue Listening": the server stops counting it as in progress
     /// until it is listened to again. The position is kept.
     public func removeFromContinueListening(progressID: String) async throws {

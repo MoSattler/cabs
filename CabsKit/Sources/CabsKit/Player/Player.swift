@@ -278,6 +278,18 @@ public final class Player {
         }
     }
 
+    /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is
+    /// finished, and finished entries leave the Queue. If the server can't be reached, the next
+    /// sync brings it back.
+    @discardableResult
+    func markPlayed(_ key: ProgressKey) -> Task<Void, Never> {
+        queue.remove(key)
+        return Task {
+            if currentKey == key { await stop() }
+            try? await client.markFinished(key)
+        }
+    }
+
     /// Stops and closes the session (sign-out, or the player going away).
     func stop() async {
         await closeSession()

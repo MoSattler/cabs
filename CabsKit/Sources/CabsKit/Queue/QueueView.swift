@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Queue tab: what's playing, then what plays next, in order. Whatever is in progress on the
-/// server is here too, and all of it is kept downloaded. Tap an entry for its actions, drag to
-/// reorder, swipe to remove.
+/// server is here too, and all of it is kept downloaded. Tap an entry for its actions, hold and
+/// drag it to reorder, swipe to remove.
 struct QueueView: View {
     let client: APIClient
     /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
@@ -35,7 +35,6 @@ struct QueueView: View {
                                 .listRowSeparator(.hidden)
                                 .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
                                 .moveDisabled(true)
-                                .deleteDisabled(true)
                         } else {
                             QueueRow(
                                 entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
@@ -58,7 +57,6 @@ struct QueueView: View {
                             toOffset: EntryListRow.entryOffset(of: destination, in: rows)
                         )
                     }
-                    .onDelete { offsets in offsets.filter { !rows[$0].isActions }.map { rows[$0].entry }.forEach(remove) }
                 }
             }
             .listStyle(.plain)
@@ -75,21 +73,14 @@ struct QueueView: View {
             .navigationTitle("Queue")
             .navigationDestination(item: $opened) { LibraryItemScreen(item: $0, client: client) }
             .libraryDestinations(client: client)
-            .toolbar {
-                #if os(iOS)
-                if !queue.entries.isEmpty {
-                    ToolbarItem(placement: .primaryAction) { EditButton() }
-                }
-                #endif
-            }
             .task { await refreshProgress() }
             .refreshable { await refreshProgress() }
         }
     }
 
-    /// The buttons under a tapped entry: Play and Remove. Castro also has a star, a folder and
-    /// a More menu there; Audiobookshelf has nothing to back the first two, and the order is
-    /// changed by dragging.
+    /// The buttons under a tapped entry: Play, Mark as Played and Remove. Castro's star, folder
+    /// and More menu are left out: Audiobookshelf has nothing to back the first two, and the
+    /// order is changed by dragging.
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
@@ -100,6 +91,12 @@ struct QueueView: View {
                     player.togglePlayPause()
                 } else {
                     Task { await player.play(entry.item, episode: entry.episode) }
+                }
+            },
+            .init("Mark as Played", "checkmark") {
+                withAnimation(.snappy(duration: 0.25)) {
+                    expanded = nil
+                    player.markPlayed(entry.id)
                 }
             },
             .init("Remove from Queue", "xmark") { remove(entry) },

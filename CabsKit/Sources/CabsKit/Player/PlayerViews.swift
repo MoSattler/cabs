@@ -231,7 +231,7 @@ struct PlayerView: View {
             .padding(.top, 12)
             .padding(.horizontal, 24)
 
-            pages(loaded: loaded, timeline: timeline)
+            pages(loaded: loaded, timeline: timeline, time: time)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, 16)
 
@@ -240,7 +240,7 @@ struct PlayerView: View {
         }
         .padding(.bottom, 12)
         .sheet(isPresented: $showsChapters) {
-            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime), time: player.currentTime) { chapter in
+            ChapterList(timeline: timeline, current: timeline.chapter(at: player.currentTime), time: player.currentTime, art: { player.chapterArt(at: $0.start) }) { chapter in
                 Task { await player.seek(to: chapter.start) }
             }
         }
@@ -248,10 +248,21 @@ struct PlayerView: View {
 
     /// The two pages, swiped between sideways or chosen at the top.
     @ViewBuilder
-    private func pages(loaded: Player.Loaded, timeline: Timeline) -> some View {
-        let cover = CoverView(item: loaded.item, client: client, pixelWidth: 900, cornerRadius: 16, episodeID: loaded.key.episodeID)
-            .frame(maxWidth: 320)
-            .padding(.horizontal, 24)
+    private func pages(loaded: Player.Loaded, timeline: Timeline, time: Double) -> some View {
+        // The chapter's own picture, when its file has one, takes the cover's place.
+        let cover = Group {
+            if let picture = player.chapterArt(at: time)?.picture {
+                Image(platformImage: picture)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(.rect(cornerRadius: 16))
+                    .accessibilityHidden(true)
+            } else {
+                CoverView(item: loaded.item, client: client, pixelWidth: 900, cornerRadius: 16, episodeID: loaded.key.episodeID)
+            }
+        }
+        .frame(maxWidth: 320, maxHeight: 320)
+        .padding(.horizontal, 24)
         let settings = settings(timeline: timeline)
             .padding(.horizontal, 24)
         #if os(iOS)
@@ -295,7 +306,7 @@ struct PlayerView: View {
             scrubber(timeline: timeline, time: time)
                 .padding(.top, 18)
 
-            extras(loaded: loaded, timeline: timeline)
+            extras(loaded: loaded, timeline: timeline, time: time)
                 .padding(.top, 14)
         }
     }
@@ -330,8 +341,9 @@ struct PlayerView: View {
     private func settings(timeline: Timeline) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                Label(sleepCaption, systemImage: "moon.zzz.fill")
+                Label { sleepCaption } icon: { Image(systemName: "moon.zzz.fill") }
                     .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
                 Picker("Sleep timer", selection: Binding(get: { sleepChoice }, set: { setSleep($0) })) {
                     Text("Off").tag(Sleep.off)
                     ForEach(Self.sleepMinutes, id: \.self) { Text("\($0)").tag(Sleep.minutes($0)) }
@@ -441,8 +453,9 @@ struct PlayerView: View {
         .accessibilityLabel(label)
     }
 
-    /// The row under the scrubber: where the sound goes, the chapters, the bookmarks.
-    private func extras(loaded: Player.Loaded, timeline: Timeline) -> some View {
+    /// The row under the scrubber: where the sound goes, the chapters, the chapter's link,
+    /// the bookmarks.
+    private func extras(loaded: Player.Loaded, timeline: Timeline, time: Double) -> some View {
         HStack(spacing: 36) {
             #if os(iOS)
             RoutePicker()
@@ -454,6 +467,13 @@ struct PlayerView: View {
                     Image(systemName: "list.bullet").font(.system(size: 22)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Chapters")
+            }
+            if let link = player.chapterArt(at: time)?.link {
+                Link(destination: link) {
+                    Image(systemName: "link").font(.system(size: 22)).frame(width: 44, height: 44)
+                }
+                .foregroundStyle(Theme.text)
+                .accessibilityLabel("Open chapter link")
             }
             if !loaded.isEpisode {
                 Button { showsBookmarks = true } label: {
@@ -469,11 +489,12 @@ struct PlayerView: View {
         .buttonStyle(.plain)
     }
 
-    private var sleepCaption: String {
+    /// The timer's state; with minutes chosen, the time left, counting down as in Castro.
+    private var sleepCaption: Text {
         switch player.sleepTimer {
-        case .off: "Sleep timer"
-        case .endOfChapter: "Sleeps at the end of the chapter"
-        case .until(let date, _): "Sleeps in \(max(Int(date.timeIntervalSinceNow / 60) + 1, 1)) min"
+        case .off: Text("Sleep timer")
+        case .endOfChapter: Text("Sleeps at the end of the chapter")
+        case .until(let date, _): Text("Sleeps in ") + Text(timerInterval: Date.now...max(date, .now), countsDown: true)
         }
     }
 }
@@ -500,6 +521,8 @@ private struct ChapterList: View {
     let timeline: Timeline
     let current: Chapter?
     let time: Double
+    /// A chapter's picture and link, if its file has any.
+    let art: (Chapter) -> Player.ChapterArt?
     let select: (Chapter) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -511,32 +534,53 @@ private struct ChapterList: View {
                     VStack(spacing: 8) {
                         ForEach(timeline.chapters) { chapter in
                             let isCurrent = chapter.id == current?.id
-                            Button {
-                                select(chapter)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: chapter.end <= time ? "checkmark.circle.fill" : (isCurrent ? "waveform.circle.fill" : "circle"))
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(isCurrent ? Theme.background : Theme.secondary)
-                                        .accessibilityLabel(chapter.end <= time ? "Heard" : "")
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(chapter.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .multilineTextAlignment(.leading)
-                                        Text(isCurrent ? Format.duration(max(chapter.end - time, 0)) + " remaining" : Format.duration(chapter.end - chapter.start))
-                                            .font(.footnote)
-                                            .opacity(0.7)
+                            let art = art(chapter)
+                            HStack(spacing: 0) {
+                                Button {
+                                    select(chapter)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: chapter.end <= time ? "checkmark.circle.fill" : (isCurrent ? "waveform.circle.fill" : "circle"))
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(isCurrent ? Theme.background : Theme.secondary)
+                                            .accessibilityLabel(chapter.end <= time ? "Heard" : "")
+                                        if let picture = art?.picture {
+                                            Image(platformImage: picture)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 40, height: 40)
+                                                .clipShape(.rect(cornerRadius: 6))
+                                                .accessibilityHidden(true)
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(chapter.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .multilineTextAlignment(.leading)
+                                            Text(isCurrent ? Format.duration(max(chapter.end - time, 0)) + " remaining" : Format.duration(chapter.end - chapter.start))
+                                                .font(.footnote)
+                                                .opacity(0.7)
+                                        }
+                                        Spacer(minLength: 0)
                                     }
-                                    Spacer(minLength: 0)
+                                    .padding(.leading, 14)
+                                    .frame(minHeight: 56)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 56)
-                                .foregroundStyle(isCurrent ? Theme.background : Theme.text)
-                                .background(isCurrent ? Theme.text : Theme.raised, in: .rect(cornerRadius: 12))
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                if let link = art?.link {
+                                    Link(destination: link) {
+                                        Image(systemName: "link")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .frame(width: 48, height: 56)
+                                    }
+                                    .accessibilityLabel("Open the link of \(chapter.title)")
+                                } else {
+                                    Spacer().frame(width: 14)
+                                }
                             }
-                            .buttonStyle(.plain)
+                            .foregroundStyle(isCurrent ? Theme.background : Theme.text)
+                            .background(isCurrent ? Theme.text : Theme.raised, in: .rect(cornerRadius: 12))
                             .id(chapter.id)
                             .accessibilityAddTraits(isCurrent ? .isSelected : [])
                         }

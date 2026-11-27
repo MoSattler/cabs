@@ -248,6 +248,29 @@ extension LiveServerTests {
         #expect(try await client.bookmarks(itemID: moby.id).map(\.title) == ["1. Loomings · 0:12"])
     }
 
+    /// The server lists a chapter's title and times; its picture and link come out of the file,
+    /// here while it is streamed.
+    @MainActor
+    @Test func readsChapterPicturesAndLinksFromTheFile() async throws {
+        let client = try await liveClient()
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Field Notes Radio" })
+        let episode = try #require(try await client.item(show.id).media.episodes?.first { $0.title.hasSuffix("The Night Ferry") })
+
+        let player = Player.forTests(client)
+        await player.play(show, episode: episode, paused: true)
+        #expect(player.timeline?.chapters.map(\.title) == ["Cold open", "The story", "Credits"])
+        for _ in 0..<40 where player.chapterArt.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
+        #expect(player.chapterArt.map(\.start) == [0, 15, 30])
+        #expect(player.chapterArt.map { $0.picture != nil } == [true, true, false])
+        #expect(player.chapterArt(at: 5)?.link?.absoluteString.hasSuffix("/cold-open") == true)
+        #expect(player.chapterArt(at: 20)?.link == nil)
+        #expect(player.chapterArt(at: 35)?.link?.absoluteString.hasSuffix("/credits") == true)
+
+        await player.stop()
+        #expect(player.chapterArt.isEmpty)
+    }
+
     private func liveClient() async throws -> APIClient {
         let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
         return APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))

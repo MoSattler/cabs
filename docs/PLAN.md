@@ -17,7 +17,8 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1), `shows-<user>.json` |
 | Played | Finished | `mediaProgress.isFinished` |
 | Episode artwork | The picture in the episode's own file once it is downloaded, else the podcast's cover | ABS keeps one cover per podcast and none per episode (the feed's per-episode image isn't stored), so the file is the only source |
-| Chapters | Titles and times: the chapter bar, the list, the chapter-wide scrubber, sleep at the end of a chapter | ABS gives `id`, `start`, `end`, `title` per chapter; no chapter images or links |
+| Chapters | Titles and times: the chapter bar, the list, the chapter-wide scrubber, sleep at the end of a chapter. A chapter's picture takes the cover's place in the player and its link gets a button | ABS gives `id`, `start`, `end`, `title` per chapter. Pictures and links are read from the audio file with AVFoundation's chapter metadata (measured with MP3/ID3 chapters), for items that are one file and not converted by the server |
+| Sleep timer | Castro's steps, a live countdown, and "Sleep timer extended": Play within 10 minutes of the timer stopping playback says so and starts the same timer again | Local |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
 ## Screens (in the design)

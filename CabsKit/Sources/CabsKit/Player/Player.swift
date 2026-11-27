@@ -26,6 +26,13 @@ public final class Player {
     static let speeds: [Float] = [1.0, 1.2, 1.5, 1.8, 2.0, 0.8]
     static let syncInterval: Double = 15
 
+    /// A chapter's picture, decoded for the screen, and its link.
+    struct ChapterArt {
+        let start: Double
+        let picture: PlatformImage?
+        let link: URL?
+    }
+
     /// What's loaded: titles for the screens, the item for its cover.
     struct Loaded: Equatable {
         let key: ProgressKey
@@ -61,6 +68,8 @@ public final class Player {
     /// Where this item started playing; the start of a local session if one is needed.
     private var startTime: Double = 0
     private var trackURLs: [URL] = []
+    /// The pictures and links of the chapters in the file being played, read from the file.
+    private(set) var chapterArt: [ChapterArt] = []
     private let client: APIClient
     private let deviceID: String
     private var playTask: Task<Void, Never>?
@@ -74,6 +83,12 @@ public final class Player {
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
     private var sleepAt: Double?
+    private var sleepExtension = SleepExtension()
+    /// Says a sentence to the listener; nothing where there is no speech (tests, the Mac).
+    var announce: (String) async -> Void = { _ in }
+    #if os(iOS)
+    private let announcer = Announcer()
+    #endif
     private var nowPlayingChapterID: Int?
     private let nowPlaying = NowPlaying()
 
@@ -85,6 +100,9 @@ public final class Player {
         self.shows = shows
         self.deviceID = deviceID
         avPlayer.actionAtItemEnd = .advance
+        #if os(iOS)
+        announce = { [announcer] in await announcer.say($0) }
+        #endif
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -201,6 +219,7 @@ public final class Player {
                 resume()
             }
             nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
+            loadChapterArt(for: key)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -218,7 +237,28 @@ public final class Player {
             Task { await seek(to: 0); start() }
             return
         }
+        if let kind = sleepExtension.playPressed() {
+            // The sleep timer stopped it a moment ago and the listener is still there.
+            extendSleepTimer(kind)
+            Task {
+                activateAudioSession()
+                await announce("Sleep timer extended")
+                if !isPlaying, loaded != nil { start() }
+            }
+            return
+        }
         start()
+    }
+
+    private func extendSleepTimer(_ kind: SleepExtension.Kind) {
+        switch kind {
+        case .minutes(let minutes):
+            sleepTimer = .until(Date().addingTimeInterval(Double(minutes) * 60), minutes: minutes)
+        case .endOfChapter:
+            // It stopped at the end of a chapter: the next one is meant.
+            sleepTimer = .endOfChapter
+            sleepAt = timeline?.chapter(at: currentTime + 1)?.end ?? duration
+        }
     }
 
     func pause() {
@@ -247,6 +287,22 @@ public final class Player {
     func previousChapter() async {
         guard let timeline else { return }
         await seek(to: timeline.previousChapterStart(before: currentTime))
+    }
+
+    /// The picture and link of the chapter at `time`, if its file has any.
+    func chapterArt(at time: Double) -> ChapterArt? {
+        chapterArt.last { $0.start <= time + 0.5 }
+    }
+
+    /// One file holds the whole book or episode: its chapters are the ones listed, so what
+    /// they carry can be matched by time. (A book in many files has a chapter per file.)
+    private func loadChapterArt(for key: ProgressKey) {
+        guard trackURLs.count == 1, let url = trackURLs.first else { return }
+        Task {
+            let extras = await ChapterExtra.read(from: url)
+            guard currentKey == key else { return }
+            chapterArt = extras.map { ChapterArt(start: $0.start, picture: $0.picture.flatMap(PlatformImage.init(data:)), link: $0.link) }
+        }
     }
 
     func seek(to time: Double) async {
@@ -285,6 +341,7 @@ public final class Player {
     }
 
     func setSleepTimer(_ timer: SleepTimer) {
+        sleepExtension.forget()
         sleepTimer = timer
         sleepAt = timer == .endOfChapter ? (currentChapter?.end ?? duration) : nil
     }
@@ -402,13 +459,15 @@ public final class Player {
 
     private func checkSleepTimer() {
         switch sleepTimer {
-        case .until(let date, _) where Date() >= date:
+        case .until(let date, let minutes) where Date() >= date:
             sleepTimer = .off
             pause()
+            sleepExtension.timerStopped(.minutes(minutes))
         case .endOfChapter where currentTime >= (sleepAt ?? .infinity) - 0.25:
             sleepTimer = .off
             sleepAt = nil
             pause()
+            sleepExtension.timerStopped(.endOfChapter)
         default:
             break
         }
@@ -478,6 +537,8 @@ public final class Player {
         trackOfItem = [:]
         statusObservations = []
         trackURLs = []
+        chapterArt = []
+        sleepExtension.forget()
         self.session = nil
         self.loaded = nil
         timeline = nil

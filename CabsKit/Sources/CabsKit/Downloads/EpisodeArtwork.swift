@@ -1,6 +1,4 @@
 import AVFoundation
-import ImageIO
-import UniformTypeIdentifiers
 
 /// An episode's own picture. Audiobookshelf keeps one cover per podcast and none per episode,
 /// but an episode's file can carry one: once the file is on the device it is read from there.
@@ -20,18 +18,8 @@ extension DownloadManager {
     nonisolated static func embeddedArtwork(in file: URL, maxPixels: Int = 900) async -> Data? {
         guard let metadata = try? await AVURLAsset(url: file).load(.commonMetadata),
               let item = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first,
-              let original = try? await item.load(.dataValue),
-              let source = CGImageSourceCreateWithData(original as CFData, nil)
+              let original = try? await item.load(.dataValue)
         else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let jpeg = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        return CGImageDestinationFinalize(destination) ? jpeg as Data : nil
+        return ScaledPicture.jpeg(from: original, maxPixels: maxPixels)
     }
 }

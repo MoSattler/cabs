@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Keeps playing with the screen locked or the app in the background. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<!-- Self-hosted servers often run plain http on a home network or behind a custom domain.
 	     The Connect screen warns before a password is sent over http. -->
 	<key>NSAppTransportSecurity</key>

@@ -64,6 +64,13 @@ mkdir -p "$d"
 audio 50 "$d/A Study in Scarlet.mp3" -metadata title="A Study in Scarlet" -metadata artist="Arthur Conan Doyle" -metadata album="A Study in Scarlet"
 cover 0x2F4F4F "$d/cover.jpg"
 
+# A format iOS can't play itself (Opus in Ogg): the server converts it while streaming.
+d="/audiobooks/H. G. Wells/The Time Machine"
+mkdir -p "$d"
+ffmpeg -loglevel error -y -f lavfi -t 60 -i "anullsrc=r=48000:cl=mono" -c:a libopus -b:a 24k \
+  -metadata title="The Time Machine" -metadata artist="H. G. Wells" -metadata album="The Time Machine" "$d/The Time Machine.opus"
+cover 0x6B4E71 "$d/cover.jpg"
+
 # Podcasts: one folder per show, one file per episode.
 podcast() { # podcast <show> <colour> <first episode number> <titles...>
   show=$1 colour=$2 number=$3

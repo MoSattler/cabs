@@ -12,8 +12,9 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 |---|---|---|
 | Inbox | New podcast episodes + books newly added to a library | `recent-episodes`, library items sorted by `addedAt` |
 | Queue | One ordered list of books and episodes | Local only (v1). ABS playlists belong to one library, so one playlist can't hold books and episodes together |
+| Bookmarks | Add, jump to and remove bookmarks in a book | `POST`/`DELETE /api/me/item/:id/bookmark`, `GET /api/me` |
 | Archive | Hidden from Inbox; still in Library | Local only (v1) |
-| Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1) |
+| Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1), `shows-<user>.json` |
 | Played | Finished | `mediaProgress.isFinished` |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
@@ -27,7 +28,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 6. **Podcast detail** — per-show routing (Inbox / Queue / Archive), speed, skip intro, episode list with status.
 7. **Connect** — server URL check, username + password, SSO.
 
-Not drawn yet: Search, Settings, Downloads, Sleep-timer sheet, CarPlay.
+Built without a design: Search, Settings, Downloads, Bookmarks. Not built: CarPlay, widgets (M7).
 
 ## Stack
 
@@ -62,15 +63,18 @@ Live updates: Socket.IO (`user_item_progress_updated`, `item_added`, …) — la
 ## Architecture
 
 ```
-App (SwiftUI)
-├─ Features/  Queue · Inbox · Library · Detail · Player · Connect
-├─ Player/    PlaybackEngine (AVQueuePlayer over a session's tracks)
-│             NowPlaying (MPNowPlayingInfoCenter + MPRemoteCommandCenter)
-│             ProgressReporter (session sync + offline buffer)
-├─ Queue/     QueueStore (ordered list, stored per account)
-│             InboxStore (new-item detection + triage state)
-├─ ABS/       APIClient (typed endpoints, auth refresh) · Models (Codable)
-└─ Storage/   SwiftData models · Keychain · DownloadManager
+Cabs/            the iOS app target: @main and the app delegate, nothing else
+CabsKit/         Swift package with everything below; builds for iOS and macOS
+├─ App/          AppModel (signed in or not) · Session (client, player and stores for one account)
+│                RootView and the tab bar
+├─ ABS/          APIClient (endpoints, token refresh) · AuthService · SSOSignIn · models
+├─ Player/       Player (AVQueuePlayer over files, downloads or the server's HLS stream)
+│                Timeline (one time line over several files) · NowPlaying · player screens
+├─ Queue/        QueueStore (ordered list) · Queue screen
+├─ Inbox/        InboxStore (new-item detection, triage) · ShowSettingsStore · Inbox screen
+├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening)
+├─ Library/      library, book and podcast screens · Search/ · Settings/ · Connect/
+└─ Storage/      Keychain. Everything else per account is a JSON file in Application Support
 ```
 
 Rules that keep it simple:
@@ -106,12 +110,12 @@ Rules that keep it simple:
 ## Risks to spike early (in M0/M2)
 
 - **Multi-file books:** handled in M2 with `AVQueuePlayer`, one item per file; crossing and seeking across files is covered by a live test. Gapless hand-off still needs a listen on a device.
-- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA) need the server's HLS transcode, which needs authenticated segment requests. M2 shows an error for these.
+- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA): played as the server's HLS transcode (`/hls/<session>/output.m3u8`, no token needed). The player waits for the segment it needs, because the server answers 404 until it has converted that far. Such items can't be downloaded.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 
-- **Downloads finishing in the background:** iOS relaunches the app to hand over finished background downloads, but the download session is created with the tab view. Check on a device that downloads finish while the app is suspended; if not, create the session at launch.
-- **Offline listening time:** offline positions reach the server, but the seconds listened offline don't count towards the server's listening stats (that needs `POST /api/session/local`).
+- **Downloads finishing in the background:** the session (and its download manager) is created at launch by the app delegate, so a background relaunch can hand over finished downloads. Still to confirm on a real device.
+- **Offline listening:** recorded as a local session and sent with `POST /api/session/local`, so the server counts the time listened and keeps its own position if another device listened since. The last known position of each download is kept on the device, so offline playback starts in the right place.
 
 ## Open decisions
 

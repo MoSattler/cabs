@@ -79,10 +79,7 @@ struct SettingsSheet: View {
 
                 Button(role: .destructive) {
                     isSigningOut = true
-                    Task {
-                        await player.stop() // saves the position while the session is still valid
-                        await app.signOut()
-                    }
+                    Task { await app.signOut() }
                 } label: {
                     Text("Sign out")
                         .font(.callout.weight(.semibold))

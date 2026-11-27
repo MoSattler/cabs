@@ -15,6 +15,7 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case unexpectedResponse
     case unsupportedAudioFormat
     case ssoRedirectNotAllowed
+    case formatNotDownloadable
 
     public var errorDescription: String? {
         switch self {
@@ -43,7 +44,9 @@ public enum CabsError: Error, Equatable, LocalizedError {
         case .ssoRedirectNotAllowed:
             "The server doesn't allow Cabs to use SSO yet. An admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
         case .unsupportedAudioFormat:
-            "This audio format needs the server to convert it while streaming, which Cabs doesn't support yet."
+            "The server sent no audio for this item."
+        case .formatNotDownloadable:
+            "This audio format can only be streamed: the server converts it while you listen, so it can't be downloaded."
         }
     }
 }

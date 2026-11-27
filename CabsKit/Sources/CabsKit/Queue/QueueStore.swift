@@ -37,13 +37,6 @@ public final class QueueStore {
         }
     }
 
-    /// Application Support/Cabs/queue-<user id>.json
-    public static func file(userID: String) -> URL {
-        URL.applicationSupportDirectory
-            .appending(path: "Cabs", directoryHint: .isDirectory)
-            .appending(path: "queue-\(userID).json")
-    }
-
     public func contains(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
         contains(ProgressKey(itemID: item.id, episodeID: episode?.id))
     }

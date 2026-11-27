@@ -68,12 +68,29 @@ final class LibraryModel {
         progress[ProgressKey(itemID: item.id, episodeID: item.recentEpisode?.id)]
     }
 
+    /// Just the Continue Listening shelf and progress, after listening or coming back to the tab.
+    func refreshProgress() async {
+        guard let id = selectedID else { return }
+        async let shelf = client.continueListening(in: id)
+        async let progress = client.mediaProgress()
+        guard let fresh = try? await (shelf, progress), selectedID == id else { return }
+        continueListening = fresh.0
+        self.progress = fresh.1
+    }
+
     private func open(_ libraryID: String) async throws {
         requestedID = libraryID
         async let page = client.items(in: libraryID, page: 0, limit: Self.pageSize)
         async let shelf = client.continueListening(in: libraryID)
         async let progress = client.mediaProgress()
-        let loaded = try await (page, shelf, progress)
+        let loaded: (ItemsPage, [LibraryItem], [ProgressKey: MediaProgress])
+        do {
+            loaded = try await (page, shelf, progress)
+        } catch {
+            // Let the same library be chosen again after a failed load.
+            if requestedID == libraryID { requestedID = selectedID }
+            throw error
+        }
         // A newer selection won while this one loaded.
         guard requestedID == libraryID else { return }
         selectedID = libraryID

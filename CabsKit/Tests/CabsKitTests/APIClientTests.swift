@@ -112,6 +112,7 @@ final class Flag: @unchecked Sendable {
     private var value = false
 
     func set() { lock.withLock { value = true } }
+    func clear() { lock.withLock { value = false } }
 
     /// Sets the flag; returns false if it was already set.
     func setIfUnset() -> Bool {

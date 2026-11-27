@@ -121,6 +121,17 @@ struct Shelf: Decodable {
 
 struct MePayload: Decodable {
     let mediaProgress: [MediaProgress]
+    let bookmarks: [Bookmark]?
+}
+
+/// A place someone marked in a book. The server identifies it by item and time.
+public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
+    public let libraryItemId: String
+    public let title: String
+    /// Whole seconds from the start of the book.
+    public let time: Int
+
+    public var id: Int { time }
 }
 
 extension String {

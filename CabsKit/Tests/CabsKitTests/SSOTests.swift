@@ -27,7 +27,7 @@ import Testing
     @MainActor
     @Test func ssoOnlyServerIsAcceptedWithoutPasswordFields() async {
         let server = StubServer { _ in (200, StubServer.status(authMethods: ["openid"])) }
-        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), transport: server.transport))
+        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), storage: .temporary, transport: server.transport))
         connect.address = "abs.test"
         await connect.checkServer()
         #expect(connect.errorMessage == nil)
@@ -40,7 +40,7 @@ import Testing
     @MainActor
     @Test func unreachableSSOStartIsReported() async {
         let server = StubServer { _ in (200, StubServer.status(authMethods: ["local", "openid"])) }
-        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), transport: server.transport))
+        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), storage: .temporary, transport: server.transport))
         connect.address = "abs.invalid"
         await connect.checkServer()
         await connect.signInWithSSO { _ in Issue.record("browser must not open"); throw CancellationError() }

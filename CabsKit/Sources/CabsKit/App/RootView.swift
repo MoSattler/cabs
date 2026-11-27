@@ -15,9 +15,9 @@ public struct RootView: View {
                 Theme.background.ignoresSafeArea()
             case .signedOut(let notice):
                 ConnectView(app: app, notice: notice)
-            case .signedIn(let client):
-                MainTabView(app: app, client: client)
-                    .id(client.id)
+            case .signedIn(let session):
+                MainTabView(app: app, session: session)
+                    .id(session.id)
             }
         }
         .foregroundStyle(Theme.text)
@@ -29,37 +29,23 @@ public struct RootView: View {
 
 struct MainTabView: View {
     let app: AppModel
-    let client: APIClient
+    let session: Session
 
-    @State private var player: Player
-    @State private var inbox: InboxStore
     @State private var showsPlayer = false
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel, client: APIClient) {
-        self.app = app
-        self.client = client
-        let queue = QueueStore(fileURL: QueueStore.file(userID: client.userID))
-        let downloads = DownloadManager(
-            client: client,
-            root: DownloadManager.root(userID: client.userID),
-            configuration: DownloadManager.backgroundConfiguration(userID: client.userID)
-        )
-        let outbox = ProgressOutbox(fileURL: ProgressOutbox.file(userID: client.userID))
-        _player = State(initialValue: Player(client: client, queue: queue, downloads: downloads, outbox: outbox))
-        _inbox = State(initialValue: InboxStore(fileURL: InboxStore.file(userID: client.userID)))
-    }
-
     var body: some View {
+        let client = session.client
+        let player = session.player
         TabView {
             QueueView(client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
-            .tabItem { Label("Queue", systemImage: "list.bullet") }
+                .tabItem { Label("Queue", systemImage: "list.bullet") }
 
-            InboxView(client: client, refresh: refreshInbox)
+            InboxView(client: client, refresh: session.refresh)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Inbox", systemImage: "tray") }
-                .badge(inbox.visibleEntries(hiding: player.queue).count)
+                .badge(session.inbox.visibleEntries(hiding: session.queue).count)
 
             LibraryView(app: app, client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
@@ -70,31 +56,20 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
         }
         .environment(player)
-        .environment(inbox)
+        .environment(session.inbox)
+        .environment(session.shows)
         .fullScreen(isPresented: $showsPlayer) {
             PlayerView(client: client).environment(player)
         }
-        .task { await refreshInbox() }
+        .task { await session.refresh() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await refreshInbox() } }
+            if phase == .active { Task { await session.refresh() } }
         }
         .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(player.errorMessage ?? "")
         }
-        // Signed out or session expired: stop the audio, which plays from public session URLs.
-        .onDisappear {
-            player.downloads.stop()
-            Task { await player.stop() }
-        }
-    }
-
-    /// On launch and foreground: sends positions recorded offline, then checks for new books
-    /// and episodes. Offline or a server hiccup just means nothing new this time.
-    private func refreshInbox() async {
-        await player.outbox.flush(client: client)
-        try? await inbox.refresh(client: client, queue: player.queue)
     }
 }
 

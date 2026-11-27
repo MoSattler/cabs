@@ -91,8 +91,61 @@ extension APIClient {
         _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: progress, isFinished: finished))
     }
 
+    /// A book's bookmarks, in order.
+    public func bookmarks(itemID: String) async throws -> [Bookmark] {
+        let all = try await send("api/me").decode(MePayload.self).bookmarks ?? []
+        return all.filter { $0.libraryItemId == itemID }.sorted { $0.time < $1.time }
+    }
+
+    public func addBookmark(itemID: String, time: Int, title: String) async throws -> Bookmark {
+        struct Body: Encodable { let time: Int; let title: String }
+        return try await send("api/me/item/\(itemID)/bookmark", method: "POST", json: Body(time: time, title: title)).decode(Bookmark.self)
+    }
+
+    public func removeBookmark(_ bookmark: Bookmark) async throws {
+        _ = try await send("api/me/item/\(bookmark.libraryItemId)/bookmark/\(bookmark.time)", method: "DELETE")
+    }
+
+    /// The HLS playlist of a session the server converts on the fly. Like the tracks, it needs
+    /// no token: the session id is the key.
+    public nonisolated func streamURL(session: PlaybackSession) -> URL {
+        serverURL.appending(path: "hls/\(session.id)/output.m3u8")
+    }
+
+    /// The stream's pieces in order, read from its playlist: where each starts and its address.
+    func streamSegments(session: PlaybackSession) async throws -> [StreamSegment] {
+        let playlistURL = streamURL(session: session)
+        let (data, response) = try await URLSession.shared.data(from: playlistURL)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CabsError.unsupportedAudioFormat }
+        return StreamSegment.parse(playlist: String(decoding: data, as: UTF8.self), relativeTo: playlistURL)
+    }
+
     public nonisolated func trackURL(session: PlaybackSession, track: AudioTrack) -> URL {
         serverURL.appending(path: "public/session/\(session.id)/track/\(track.index)")
+    }
+}
+
+/// One piece of a converted (HLS) stream. The server makes them as it goes, starting where
+/// playback starts, so a piece may not exist yet when it is first asked for.
+struct StreamSegment: Equatable {
+    let start: Double
+    let url: URL
+
+    /// Reads `#EXTINF:<seconds>,` + file name pairs from a media playlist.
+    static func parse(playlist: String, relativeTo base: URL) -> [StreamSegment] {
+        var segments: [StreamSegment] = []
+        var start = 0.0
+        var duration: Double?
+        for line in playlist.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if line.hasPrefix("#EXTINF:") {
+                duration = Double(line.dropFirst("#EXTINF:".count).prefix { $0 != "," })
+            } else if !line.hasPrefix("#"), let length = duration, let url = URL(string: line, relativeTo: base)?.absoluteURL {
+                segments.append(StreamSegment(start: start, url: url))
+                start += length
+                duration = nil
+            }
+        }
+        return segments
     }
 }
 

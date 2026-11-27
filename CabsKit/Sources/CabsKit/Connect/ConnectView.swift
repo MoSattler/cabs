@@ -51,9 +51,9 @@ struct ConnectView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                .font(.system(size: 30, weight: .semibold))
+            BrandMark()
                 .foregroundStyle(Theme.onAccent)
+                .frame(width: 38, height: 38)
                 .frame(width: 64, height: 64)
                 .background(Theme.accent, in: .rect(cornerRadius: 16))
                 .accessibilityHidden(true)

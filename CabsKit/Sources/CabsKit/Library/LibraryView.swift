@@ -7,6 +7,7 @@ struct LibraryView: View {
 
     @State private var model: LibraryModel
     @State private var showsAccount = false
+    @Environment(Player.self) private var player
     @AppStorage("selectedLibraryID") private var storedLibraryID = ""
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
@@ -29,7 +30,19 @@ struct LibraryView: View {
             .background(Theme.background)
             .refreshable { await model.load(preferring: storedLibraryID) }
             .task {
-                if model.libraries.isEmpty { await model.load(preferring: storedLibraryID) }
+                // Runs each time the tab comes back: pick up what was listened to meanwhile.
+                if model.libraries.isEmpty {
+                    await model.load(preferring: storedLibraryID)
+                } else {
+                    await model.refreshProgress()
+                }
+            }
+            .onChange(of: player.isPlaying) { _, isPlaying in
+                guard !isPlaying else { return }
+                Task {
+                    try? await Task.sleep(for: .seconds(1)) // let the pause reach the server
+                    await model.refreshProgress()
+                }
             }
             .onChange(of: model.selectedID) { _, id in
                 if let id { storedLibraryID = id }
@@ -67,7 +80,13 @@ struct LibraryView: View {
                 if model.isLoading {
                     ProgressView()
                 } else if let message = model.errorMessage {
-                    RetryMessage(message: message) { await model.load(preferring: storedLibraryID) }
+                    VStack(spacing: 28) {
+                        RetryMessage(message: message) { await model.load(preferring: storedLibraryID) }
+                        if !player.downloads.completed.isEmpty {
+                            // The server can't be reached: what's on the device still plays.
+                            DownloadsSection().padding(.horizontal, 20)
+                        }
+                    }
                 } else {
                     Text("This server has no libraries you can see.")
                         .font(.subheadline)

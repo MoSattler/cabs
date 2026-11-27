@@ -242,7 +242,7 @@ struct PodcastDetailView: View {
                     }
                 }
 
-                EpisodeRoutePicker(podcastID: item.id)
+                ShowSettingsCard(podcastID: item.id)
 
                 if let description = podcast.media.metadata.description.map(Format.plainText), !description.isEmpty {
                     Text(description)

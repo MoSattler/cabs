@@ -96,6 +96,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrubTime: Double?
     @State private var showsChapters = false
+    @State private var showsBookmarks = false
 
     var body: some View {
         Group {
@@ -192,6 +193,10 @@ struct PlayerView: View {
             )
             .tint(Theme.accent)
             .accessibilityLabel(chapter == nil ? "Position" : "Position in chapter")
+            .accessibilityAdjustableAction { direction in
+                // VoiceOver's swipe up/down: skip like the buttons do, instead of scrubbing.
+                Task { await player.skip(by: direction == .increment ? player.skipForwardSeconds : -player.skipBackSeconds) }
+            }
             .accessibilityValue("\(Format.clock(time - range.lowerBound)) of \(Format.clock(range.upperBound - range.lowerBound))")
             HStack {
                 Text(Format.clock(time - range.lowerBound))
@@ -279,6 +284,17 @@ struct PlayerView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            if let loaded = player.loaded, !loaded.isEpisode {
+                Button { showsBookmarks = true } label: {
+                    controlLabel(symbol: "bookmark", caption: "Bookmarks")
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $showsBookmarks) {
+                    BookmarksSheet(client: client, itemID: loaded.key.itemID, timeline: timeline)
+                        .environment(player)
+                }
+            }
         }
     }
 
@@ -296,7 +312,7 @@ struct PlayerView: View {
                 Text(title).font(.callout.weight(.bold).monospacedDigit())
             }
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 17))
+                Image(systemName: symbol).font(.system(size: 17)).frame(height: 20)
             }
             Text(caption).font(.caption2).lineLimit(1)
         }

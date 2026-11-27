@@ -41,7 +41,7 @@ struct InboxView: View {
                 }
                 .refreshable { await refresh() }
             } else {
-                Text(entries.count == 1 ? "1 new · tap to triage" : "\(entries.count) new · tap to triage")
+                Text(entries.count == 1 ? "1 new · tap or swipe to triage" : "\(entries.count) new · tap or swipe to triage")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 20)
@@ -53,6 +53,22 @@ struct InboxView: View {
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button { act(.playNext, on: entry) } label: {
+                            Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                        }
+                        .tint(Color(hex: 0xB26A00))
+                        Button { act(.playLast, on: entry) } label: {
+                            Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+                        }
+                        .tint(Color(hex: 0x2F5F8F))
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button { act(.archive, on: entry) } label: {
+                            Label("Archive", systemImage: "archivebox")
+                        }
+                        .tint(Color(hex: 0x4A4E57))
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -216,41 +232,5 @@ extension InboxStore {
     /// Entries not already queued some other way (from the Library, say) since the last refresh.
     func visibleEntries(hiding queue: QueueStore) -> [MediaEntry] {
         entries.filter { !queue.contains($0.id) }
-    }
-}
-
-/// Where a podcast's new episodes go, on the podcast screen.
-struct EpisodeRoutePicker: View {
-    let podcastID: String
-
-    @Environment(InboxStore.self) private var inbox
-
-    var body: some View {
-        let route = inbox.route(for: podcastID)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("New episodes go to")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-            Picker("New episodes go to", selection: Binding(get: { route }, set: { inbox.setRoute($0, for: podcastID) })) {
-                Text("Inbox").tag(InboxStore.Route.inbox)
-                Text("Queue").tag(InboxStore.Route.queue)
-                Text("Archive").tag(InboxStore.Route.archive)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            Text(help(route))
-                .font(.footnote)
-                .foregroundStyle(Theme.secondary)
-        }
-        .padding(14)
-        .background(Theme.surface, in: .rect(cornerRadius: 16))
-    }
-
-    private func help(_ route: InboxStore.Route) -> String {
-        switch route {
-        case .inbox: "New episodes wait in the Inbox until you queue or archive them."
-        case .queue: "New episodes skip the Inbox and go to the end of your Queue."
-        case .archive: "New episodes are archived. Find them here whenever you want one."
-        }
     }
 }

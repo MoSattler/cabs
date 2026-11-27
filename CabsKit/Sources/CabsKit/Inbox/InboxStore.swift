@@ -4,17 +4,13 @@ import Observation
 /// New books and episodes waiting to be triaged: queued (next or last) or archived.
 ///
 /// "New" means added to the server after the last check. The first check only records where
-/// the server is, so an existing library doesn't flood the Inbox. Each podcast can send its new
-/// episodes to the Inbox (default), straight to the end of the Queue, or nowhere (Archive).
+/// the server is, so an existing library doesn't flood the Inbox. Each podcast's settings send
+/// its new episodes to the Inbox (default), straight to the end of the Queue, or nowhere.
 /// Something leaves the Inbox when it's triaged, queued, or started or finished anywhere.
 /// Stored on this device, one file per account.
 @MainActor
 @Observable
 public final class InboxStore {
-    public enum Route: String, Codable, CaseIterable, Sendable {
-        case inbox, queue, archive
-    }
-
     /// What the last triage did, so it can be undone.
     struct Triage {
         let entries: [(entry: MediaEntry, index: Int)]
@@ -22,8 +18,8 @@ public final class InboxStore {
     }
 
     public private(set) var entries: [MediaEntry] = []
-    private(set) var routes: [String: Route] = [:]
     private(set) var lastTriage: Triage?
+    private let shows: ShowSettingsStore
     /// Server time (ms) of the newest item seen; nil until the first check.
     private var watermark: Double?
     private let fileURL: URL?
@@ -31,43 +27,24 @@ public final class InboxStore {
     private struct Stored: Codable {
         var watermark: Double?
         var entries: [MediaEntry]
-        var routes: [String: Route]
     }
 
-    public init(fileURL: URL?) {
+    /// `fileURL` nil keeps the Inbox in memory only (tests, previews).
+    init(fileURL: URL?, shows: ShowSettingsStore) {
         self.fileURL = fileURL
+        self.shows = shows
         if let fileURL, let data = try? Data(contentsOf: fileURL), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
             watermark = stored.watermark
             entries = stored.entries
-            routes = stored.routes
         }
-    }
-
-    /// Application Support/Cabs/inbox-<user id>.json
-    public static func file(userID: String) -> URL {
-        URL.applicationSupportDirectory
-            .appending(path: "Cabs", directoryHint: .isDirectory)
-            .appending(path: "inbox-\(userID).json")
-    }
-
-    // MARK: Routing
-
-    func route(for podcastID: String) -> Route {
-        routes[podcastID] ?? .inbox
-    }
-
-    func setRoute(_ route: Route, for podcastID: String) {
-        routes[podcastID] = route == .inbox ? nil : route
-        save()
     }
 
     // MARK: Detection
 
     /// Looks for books and episodes added since the last check (the newest 50 per library),
     /// files each one, and drops entries that were started, finished or queued meanwhile.
-    func refresh(client: APIClient, queue: QueueStore) async throws {
+    func refresh(client: APIClient, queue: QueueStore, progress: [ProgressKey: MediaProgress]) async throws {
         let libraries = try await client.libraries()
-        let progress = try await client.mediaProgress()
         var arrivals: [(entry: MediaEntry, addedAt: Double)] = []
         for library in libraries {
             switch library.mediaType {
@@ -90,7 +67,7 @@ public final class InboxStore {
         if let watermark {
             for (entry, _) in arrivals.filter({ $0.addedAt > watermark }).sorted(by: { $0.addedAt < $1.addedAt }) {
                 guard progress[entry.id] == nil, !queue.contains(entry.id), !entries.contains(where: { $0.id == entry.id }) else { continue }
-                switch entry.episode == nil ? .inbox : route(for: entry.item.id) {
+                switch entry.episode == nil ? .inbox : shows.settings(for: entry.item.id).route {
                 case .inbox: entries.insert(entry, at: 0)
                 case .queue: queue.add(entry.item, episode: entry.episode, at: .last)
                 case .archive: break
@@ -145,7 +122,7 @@ public final class InboxStore {
         guard let fileURL else { return }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(Stored(watermark: watermark, entries: entries, routes: routes)).write(to: fileURL, options: .atomic)
+            try JSONEncoder().encode(Stored(watermark: watermark, entries: entries)).write(to: fileURL, options: .atomic)
         } catch {
             // Still works for this launch; the next change tries again.
         }

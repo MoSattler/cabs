@@ -190,6 +190,28 @@ enum Fixture {
         #expect(model.items.count == 130)
     }
 
+    @Test func aFailedSwitchCanBeTriedAgain() async {
+        let failing = Flag()
+        let base = server(total: 2)
+        let flaky = StubServer { request in
+            if failing.isSet, request.url!.path().contains("lib2") { throw URLError(.timedOut) }
+            let (data, response) = try await base.transport(request)
+            return ((response as! HTTPURLResponse).statusCode, data)
+        }
+        let model = model(flaky)
+        await model.load(preferring: "lib1")
+
+        failing.set()
+        await model.select("lib2")
+        #expect(model.selectedLibrary?.name == "Audiobooks")
+        #expect(model.errorMessage != nil)
+
+        failing.clear()
+        await model.select("lib2")
+        #expect(model.selectedLibrary?.name == "Podcasts")
+        #expect(model.errorMessage == nil)
+    }
+
     @Test func latestSelectionWins() async {
         let model = model(server(total: 2, firstLibraryDelay: .milliseconds(200)))
         await model.load(preferring: "lib2")

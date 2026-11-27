@@ -1,7 +1,7 @@
 import XCTest
 
-/// End to end against the dev server (scripts/dev-server.sh start): sign in, browse, play,
-/// the Queue, Search, sign out. Server and account come from TEST_RUNNER_ABS_TEST_URL /
+/// End to end against the dev server (scripts/dev-server.sh start): sign in, browse, download,
+/// play, bookmarks, the Queue, a podcast's settings, Search, Settings, sign out. Server and account come from TEST_RUNNER_ABS_TEST_URL /
 /// _USERNAME / _PASSWORD, defaulting to the dev server's.
 @MainActor
 final class CabsUITests: XCTestCase {
@@ -50,6 +50,10 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(pride.waitForExistence(timeout: 10))
         pride.tap()
         XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 10))
+
+        // Download it (a background transfer), then play: the mini player appears.
+        app.buttons["Download"].tap()
+        XCTAssertTrue(app.buttons["Downloaded. Download options"].waitForExistence(timeout: 30))
         let play = app.buttons.matching(NSPredicate(format: "label IN %@", ["Play", "Resume"])).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
@@ -63,9 +67,34 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(pause.waitForExistence(timeout: 10))
         attachScreenshot("player")
         pause.tap()
+
+        // Bookmarks: add one where we are, then remove it.
+        app.buttons["Bookmarks"].tap()
+        let addBookmark = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Add bookmark at")).firstMatch
+        XCTAssertTrue(addBookmark.waitForExistence(timeout: 5))
+        addBookmark.tap()
+        let removeBookmark = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove bookmark")).firstMatch
+        XCTAssertTrue(removeBookmark.waitForExistence(timeout: 10))
+        attachScreenshot("bookmarks")
+        removeBookmark.tap()
+        XCTAssertTrue(app.staticTexts["No bookmarks in this book yet."].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
         app.buttons["Close player"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap() // back to the Library grid
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+
+        // A podcast: its own settings, and its episodes.
+        app.buttons["Podcasts"].tap()
+        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        XCTAssertTrue(app.staticTexts["New episodes go to"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Playback speed"].exists)
+        XCTAssertTrue(app.staticTexts["Skip intro"].exists)
+        XCTAssertTrue(app.staticTexts["Episodes"].waitForExistence(timeout: 10))
+        attachScreenshot("podcast")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Audiobooks"].tap()
 
         // Queue: what's playing is on top.
         app.tabBars.buttons["Queue"].tap()
@@ -91,7 +120,9 @@ final class CabsUITests: XCTestCase {
         app.tabBars.buttons["Library"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Playback"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove download of Pride and Prejudice"].waitForExistence(timeout: 5), "the download is listed")
         attachScreenshot("settings")
+        app.buttons["Remove download of Pride and Prejudice"].tap()
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 15))
     }

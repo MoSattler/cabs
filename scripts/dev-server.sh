@@ -59,7 +59,7 @@ start)
   }
   json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
-  for library in 'Audiobooks:book:/audiobooks:4' 'Podcasts:podcast:/podcasts:2'; do
+  for library in 'Audiobooks:book:/audiobooks:5' 'Podcasts:podcast:/podcasts:2'; do
     IFS=: read -r library_name media_type folder expected <<<"$library"
     id=$(api POST /api/libraries "{\"name\":\"$library_name\",\"mediaType\":\"$media_type\",\"folders\":[{\"fullPath\":\"$folder\"}]}" | json 'd["id"]')
     api POST "/api/libraries/$id/scan" >/dev/null

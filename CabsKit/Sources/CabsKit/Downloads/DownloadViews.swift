@@ -116,20 +116,33 @@ struct DownloadsSection: View {
                 }
             }
             if downloads.isEmpty {
-                Text("Download books and episodes to listen without a connection.")
+                Text("Download books and episodes to listen without a connection. Tap a download to play it.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(downloads) { download in
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(download.entry.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                if let subtitle = download.entry.subtitle {
-                                    Text(subtitle).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
+                            Button {
+                                Task { await player.play(download.entry.item, episode: download.entry.episode) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "play.circle.fill")
+                                        .font(.system(size: 26))
+                                        .foregroundStyle(Theme.accent)
+                                        .accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(download.entry.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                        if let subtitle = download.entry.subtitle {
+                                            Text(subtitle).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
                             }
-                            Spacer()
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Plays the download")
                             Text(ByteCountFormatter.string(fromByteCount: download.bytes, countStyle: .file))
                                 .font(.footnote.monospacedDigit())
                                 .foregroundStyle(Theme.secondary)

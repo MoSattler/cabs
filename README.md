@@ -11,7 +11,7 @@ An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around 
 | `Config/Info.plist` | Keys Xcode can't generate (App Transport Security). |
 | `design/` | Claude Design canvas source. |
 | `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
-| `scripts/` | Test runner and a throwaway Audiobookshelf server. |
+| `scripts/` | Test runner, a throwaway Audiobookshelf server, and the app icon generator (`make-icon.swift`). |
 
 ## Run
 
@@ -23,7 +23,7 @@ Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run th
 scripts/test.sh
 ```
 
-Works with full Xcode or just the Command Line Tools. Live tests against a real server (the dev server comes with four sample books, two podcasts and some listening progress):
+Works with full Xcode or just the Command Line Tools. Live tests against a real server (the dev server comes with five sample books, one of them in a format the server has to convert, two podcasts and some listening progress; the audio is silence):
 
 ```bash
 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start

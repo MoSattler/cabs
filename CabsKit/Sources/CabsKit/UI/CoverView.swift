@@ -62,10 +62,9 @@ struct CoverView: View {
     }
 
     private func load() async {
-        if let cached = CoverMemoryCache.shared.object(forKey: cacheKey as NSString) {
-            image = cached
-            return
-        }
+        // Runs again when the item changes: never keep showing the previous item's cover.
+        image = CoverMemoryCache.shared.object(forKey: cacheKey as NSString)
+        if image != nil { return }
         guard let data = try? await client.cover(of: item, width: pixelWidth),
               let decoded = PlatformImage(data: data)
         else { return }

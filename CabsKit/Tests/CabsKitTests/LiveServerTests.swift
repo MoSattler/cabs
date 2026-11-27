@@ -92,7 +92,7 @@ struct LiveServerTests {
         defer { store.clear() }
 
         // First launch: nothing saved, so the Connect screen shows with no notice.
-        let app = AppModel(store: store)
+        let app = AppModel(store: store, storage: .temporary)
         await app.restore()
         guard case .signedOut(nil) = app.phase else { Issue.record("expected Connect screen, got \(app.phase)"); return }
 
@@ -118,14 +118,16 @@ struct LiveServerTests {
         connect.password = config.password
         await connect.signIn()
         #expect(connect.errorMessage == nil)
-        guard case .signedIn(let client) = app.phase else { Issue.record("not signed in"); return }
+        guard case .signedIn(let session) = app.phase else { Issue.record("not signed in"); return }
+        let client = session.client
         #expect(try await client.libraries().count == 2)
         let saved = try #require(store.load())
 
         // Relaunch: a new AppModel picks the session up from the Keychain.
-        let relaunched = AppModel(store: store)
+        let relaunched = AppModel(store: store, storage: .temporary)
         await relaunched.restore()
-        guard case .signedIn(let restoredClient) = relaunched.phase else { Issue.record("relaunch did not restore"); return }
+        guard case .signedIn(let restored) = relaunched.phase else { Issue.record("relaunch did not restore"); return }
+        let restoredClient = restored.client
         #expect(restoredClient.username == config.username)
 
         // Access token expires; the Library tab's next load refreshes and saves the new pair.

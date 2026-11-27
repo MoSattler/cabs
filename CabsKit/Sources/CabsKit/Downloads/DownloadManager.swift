@@ -124,7 +124,7 @@ public final class DownloadManager {
             chapters = detail.media.chapters ?? []
             duration = detail.media.duration ?? files.map(\.duration).reduce(0, +)
         }
-        // A file AVPlayer can't play is no use offline; such formats only stream (converted by the server).
+        // Only formats Cabs plays as they are get downloaded; the rest only stream, converted by the server.
         guard files.allSatisfy({ supportedMimeTypes.contains($0.mimeType ?? "") }) else { throw CabsError.formatNotDownloadable }
         // A second tap while the details were loading already started it.
         guard downloads[key] == nil else { return }

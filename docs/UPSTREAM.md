@@ -76,15 +76,26 @@ Checked against Audiobookshelf 2.38.0.
 
    Cabs reports the failure; playing again works once the segment exists.
 
-## Where Cabs is off the book
+## Why Cabs has the server convert Ogg and Opus
 
-- **Playable formats.** Cabs sends a hand-written `supportedMimeTypes` list without `audio/ogg`,
-  so the server converts Ogg/Opus files. AVFoundation reports `audio/ogg` as playable
-  (`AVURLAsset.audiovisualMIMETypes()`, macOS 26), and AVPlayer played a 3 h Opus file straight
-  from the server. The official iOS app asks for the original first (`forceDirectPlay`) and
-  converts only if that fails
-  ([audiobookshelf-app#553](https://github.com/advplyr/audiobookshelf-app/issues/553)). The
-  list should come from the platform. Not changed yet.
+Current iOS and macOS can play Ogg (Opus, Vorbis): AVFoundation lists `audio/ogg` as playable,
+and the official iOS app asks for these files as they are
+([audiobookshelf-app#553](https://github.com/advplyr/audiobookshelf-app/issues/553)). Cabs
+doesn't, because AVPlayer can't keep exact time in an Ogg file it is streaming. Measured on
+macOS 26 with a bare AVPlayer and a 1 hour Opus file that changes tone every 5 minutes:
+
+| Asset option | Length reported | Seeks | Until audio starts at 250 KB/s (20 MB file) |
+|---|---|---|---|
+| Default | 1:11:51 to 1:22:01 | Wrong place: 50 seconds and more off late in the file | Under 1 s |
+| `AVURLAssetPreferPreciseDurationAndTimingKey` | 1:00:00 | Exact | 85 s: the whole file is downloaded first |
+
+Resume positions, chapters and bookmarks need exact time. So Cabs leaves `audio/ogg` out of
+`supportedMimeTypes` and the server converts those files; its HLS stream has exact time. That is
+why the list in `Playback.swift` is written by hand and not taken from
+`AVURLAsset.audiovisualMIMETypes()`.
+
+Open: a downloaded Ogg file could be played exactly with the precise-timing option, since
+reading a local file is quick. Cabs doesn't offer Ogg downloads yet.
 
 ## Proposed upstream reports
 

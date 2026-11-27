@@ -110,7 +110,7 @@ Rules that keep it simple:
 ## Risks to spike early (in M0/M2)
 
 - **Multi-file books:** handled in M2 with `AVQueuePlayer`, one item per file; crossing and seeking across files is covered by a live test. Gapless hand-off still needs a listen on a device.
-- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA): played as the server's HLS transcode, the track's `contentUrl` handed to AVPlayer as is. The server answers 404 for segments it hasn't converted yet and AVPlayer then fails the item, so the first attempt can fail; Cabs says so and playing again works (see [UPSTREAM.md](UPSTREAM.md), item 8). Such items can't be downloaded.
+- **Formats AVPlayer can't play, or can't keep exact time in while streaming** (WMA; Ogg and Opus in Ogg): played as the server's HLS transcode, the track's `contentUrl` handed to AVPlayer as is. The server answers 404 for segments it hasn't converted yet and AVPlayer then fails the item, so the first attempt can fail; Cabs says so and playing again works (see [UPSTREAM.md](UPSTREAM.md), item 8). Such items can't be downloaded.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 

@@ -149,7 +149,7 @@ extension LiveServerTests {
         #expect((saved?.currentTime ?? 0) > 1)
     }
 
-    /// A format the server has to convert (Opus in Ogg) plays as the server's HLS stream.
+    /// A format Cabs has the server convert (Opus in Ogg) plays as the server's HLS stream.
     ///
     /// Known server behaviour: it answers 404 for a piece of the stream it hasn't converted yet,
     /// and AVPlayer then fails the item instead of asking again. Depending on timing the first

@@ -50,7 +50,10 @@ public struct AudioTrack: Codable, Sendable, Hashable {
     }
 }
 
-/// Formats AVPlayer plays natively; anything else would need the server's HLS transcode.
+/// Formats Cabs asks the server for as they are; the server converts anything else to an HLS
+/// stream. Written by hand rather than taken from `AVURLAsset.audiovisualMIMETypes()`: current
+/// iOS also lists `audio/ogg`, but AVPlayer can't keep exact time in an Ogg file it is streaming
+/// unless it downloads the whole file first (measurements in docs/UPSTREAM.md).
 let supportedMimeTypes = [
     "audio/mpeg", "audio/mp4", "audio/m4b", "audio/x-m4b", "audio/x-m4a", "audio/aac",
     "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/aiff", "audio/x-aiff",

@@ -64,7 +64,7 @@ mkdir -p "$d"
 audio 50 "$d/A Study in Scarlet.mp3" -metadata title="A Study in Scarlet" -metadata artist="Arthur Conan Doyle" -metadata album="A Study in Scarlet"
 cover 0x2F4F4F "$d/cover.jpg"
 
-# A format iOS can't play itself (Opus in Ogg): the server converts it while streaming.
+# A format Cabs has the server convert while streaming (Opus in Ogg: iOS can't seek in it exactly).
 d="/audiobooks/H. G. Wells/The Time Machine"
 mkdir -p "$d"
 ffmpeg -loglevel error -y -f lavfi -t 60 -i "anullsrc=r=48000:cl=mono" -c:a libopus -b:a 24k \

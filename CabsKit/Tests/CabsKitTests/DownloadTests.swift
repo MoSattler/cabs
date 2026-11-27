@@ -165,7 +165,7 @@ extension LiveServerTests {
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: local.download.folder).path()))
     }
 
-    /// Opus in Ogg can't be played from a file on iOS, so it can't be downloaded either.
+    /// Opus in Ogg is a format Cabs only streams, converted by the server; it isn't downloaded.
     @MainActor
     @Test func refusesToDownloadWhatOnlyStreams() async throws {
         let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)

@@ -40,9 +40,16 @@ public struct Library: Decodable, Sendable, Equatable, Identifiable {
         case podcast
     }
 
+    /// Where a library keeps its files on the server.
+    public struct Folder: Decodable, Sendable, Equatable {
+        public let id: String
+        public let fullPath: String
+    }
+
     public let id: String
     public let name: String
     public let mediaType: MediaType
+    public let folders: [Folder]?
 }
 
 /// The part of the login, refresh and authorize payloads Cabs reads.

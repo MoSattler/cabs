@@ -122,14 +122,10 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 10))
         attachScreenshot("inbox")
 
-        // Search across libraries.
+        // Search: finds podcasts to add to the server (asks the directory, so no search is run here).
         app.tabBars.buttons["Search"].tap()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.tap()
-        search.typeText("sherlock\n") // Return closes the keyboard, which would cover the tab bar
-        XCTAssertTrue(app.staticTexts["A Study in Scarlet"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Sherlock Holmes"].exists)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Find podcasts"].waitForExistence(timeout: 5))
         attachScreenshot("search")
 
         // Settings, then sign out: back to Connect.

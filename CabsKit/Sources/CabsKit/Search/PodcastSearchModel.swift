@@ -1,0 +1,99 @@
+import Foundation
+import Observation
+
+/// The Search tab: finds podcasts in the directory and adds them to the server, which then
+/// follows their feeds. Adding is the server's to allow: only its admins may.
+@MainActor
+@Observable
+final class PodcastSearchModel {
+    enum Adding: Equatable {
+        case working
+        case failed(String)
+    }
+
+    private(set) var results: [FoundPodcast] = []
+    private(set) var searchedFor = ""
+    private(set) var errorMessage: String?
+    /// Nil until the server has said whether this account may add podcasts.
+    private(set) var canAdd: Bool?
+    private(set) var adding: [Int: Adding] = [:]
+    /// Feeds and directory ids of the podcasts the server has.
+    private var subscribedFeeds: Set<String> = []
+    private var subscribedIDs: Set<String> = []
+
+    private let client: APIClient
+    private let country: String
+
+    init(client: APIClient, country: String = Locale.current.region?.identifier.lowercased() ?? "us") {
+        self.client = client
+        self.country = country
+    }
+
+    func isInLibrary(_ podcast: FoundPodcast) -> Bool {
+        subscribedIDs.contains(String(podcast.id)) || podcast.feedUrl.map(subscribedFeeds.contains) == true
+    }
+
+    /// What the server already has, and whether this account may add to it.
+    func load() async {
+        canAdd = (try? await client.canAddPodcasts()) ?? canAdd
+        guard let libraries = try? await client.libraries() else { return }
+        for library in libraries where library.mediaType == .podcast {
+            guard let items = try? await client.allItems(in: library.id) else { continue }
+            subscribedFeeds.formUnion(items.compactMap(\.media.metadata.feedUrl))
+            subscribedIDs.formUnion(items.compactMap(\.media.metadata.itunesId))
+        }
+    }
+
+    /// Results for an older query are dropped.
+    func search(_ query: String) async {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.count >= 2 else {
+            results = []
+            searchedFor = ""
+            errorMessage = nil
+            return
+        }
+        do {
+            let found = try await client.findPodcasts(query, country: country)
+            try Task.checkCancellation()
+            results = found
+            searchedFor = query
+            errorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// Adds the podcast to the server's first podcast library, has the server follow its feed,
+    /// and asks for the newest episode so there is something to listen to.
+    func add(_ podcast: FoundPodcast) async {
+        guard adding[podcast.id] != .working, !isInLibrary(podcast) else { return }
+        guard let feedURL = podcast.feedUrl, !PodcastDirectory.folderName(for: podcast.title).isEmpty else {
+            adding[podcast.id] = .failed("This podcast has no feed to follow.")
+            return
+        }
+        adding[podcast.id] = .working
+        do {
+            let libraries = try await client.libraries()
+            guard let library = libraries.first(where: { $0.mediaType == .podcast && $0.folders?.isEmpty == false }),
+                  let folder = library.folders?.first
+            else {
+                adding[podcast.id] = .failed("This server has no podcast library to add it to.")
+                return
+            }
+            let feed = try await client.podcastFeed(feedURL)
+            let item = try await client.addPodcast(podcast, feed: feed, to: library, folder: folder)
+            subscribedFeeds.insert(feedURL)
+            subscribedIDs.insert(String(podcast.id))
+            adding[podcast.id] = nil
+            if let latest = feed.latestEpisode {
+                // The podcast is added either way; the episode can be fetched on the server later.
+                try? await client.downloadEpisodes([latest], of: item.id)
+            }
+        } catch {
+            adding[podcast.id] = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+}

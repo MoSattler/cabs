@@ -74,6 +74,17 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public let duration: Double?
     /// Expanded podcasts: the episode's file and chapters.
     public let audioTrack: AudioTrack?
+    /// The file as lists of episodes carry it: its length and size, when `duration` is missing.
+    public let audioFile: AudioFile?
+
+    public struct AudioFile: Codable, Sendable, Hashable {
+        public let duration: Double?
+        public let metadata: AudioTrack.FileMetadata?
+    }
+
+    /// Seconds, from wherever the server put it.
+    public var length: Double? { duration ?? audioTrack?.duration ?? audioFile?.duration }
+    public var fileSize: Int64? { audioTrack?.metadata?.size ?? audioFile?.metadata?.size }
     public let chapters: [Chapter]?
 
     public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }

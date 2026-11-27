@@ -247,4 +247,12 @@ enum Fixture {
         #expect(!text.contains("<") && !text.contains("&amp;"))
         #expect(HTMLText.plain("Plain already") == "Plain already")
     }
+
+    @Test func keepsLinksAndFindsWrittenOutAddresses() throws {
+        let linked = HTMLText.linked(#"<p>Read <a href="https://example.com/notes">the notes</a>.</p><p>More at https://example.org/more today.</p>"#)
+        #expect(String(linked.characters).hasPrefix("Read the notes."))
+        let links = linked.runs.compactMap { run in run.link.map { (String(linked[run.range].characters), $0.absoluteString) } }
+        #expect(links.map(\.0) == ["the notes", "https://example.org/more"])
+        #expect(links.map(\.1) == ["https://example.com/notes", "https://example.org/more"])
+    }
 }

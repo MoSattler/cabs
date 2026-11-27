@@ -383,8 +383,8 @@ private extension Array {
     func reversed(_ condition: Bool) -> [Element] { condition ? reversed() : self }
 }
 
-/// What can be done with an episode from its podcast's list or its own screen: Play, Play Next,
-/// Play Last, Mark as Played.
+/// What can be done with an episode from its podcast's list or its own screen. In the Queue:
+/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, Mark as Played.
 @MainActor
 struct EntryActions {
     let entry: MediaEntry
@@ -396,15 +396,29 @@ struct EntryActions {
     func all(afterMarking: @escaping () -> Void = {}) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
-        return [
-            .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+        let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+            before()
+            if isLoaded {
+                player.togglePlayPause()
+            } else {
+                Task { await player.play(entry.item, episode: entry.episode) }
+            }
+        }
+        let markPlayed = RowActionBar.Action("Mark as Played", "checkmark") {
+            before()
+            Task {
+                await player.markPlayed(entry.id).value
+                afterMarking()
+            }
+        }
+        if player.queue.contains(entry.id) {
+            return [play, markPlayed, .init("Remove from Queue", "xmark") {
                 before()
-                if isLoaded {
-                    player.togglePlayPause()
-                } else {
-                    Task { await player.play(entry.item, episode: entry.episode) }
-                }
-            },
+                player.removeFromQueue(entry.id)
+            }]
+        }
+        return [
+            play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
                 before()
                 player.queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey)
@@ -413,13 +427,7 @@ struct EntryActions {
                 before()
                 player.queue.add(entry.item, episode: entry.episode, at: .last, playing: player.currentKey)
             },
-            .init("Mark as Played", "checkmark") {
-                before()
-                Task {
-                    await player.markPlayed(entry.id).value
-                    afterMarking()
-                }
-            },
+            markPlayed,
         ]
     }
 }
@@ -446,7 +454,7 @@ struct EpisodeDetailView: View {
                             .font(.title3.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         if let date = episode.publishedDate {
-                            Text(date.formatted(.dateTime.day().month(.wide)))
+                            Text(Format.relativeDay(date))
                                 .font(.subheadline)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
@@ -457,13 +465,21 @@ struct EpisodeDetailView: View {
                             .foregroundStyle(Theme.secondary)
                     }
                 }
-                if let status {
-                    Label(status.text, systemImage: status.symbol)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Theme.accent.opacity(0.15), in: .capsule)
+                if !statuses.isEmpty {
+                    // Sideways when they don't all fit, rather than cut short.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(statuses, id: \.text) { status in
+                                Label(status.text, systemImage: status.symbol)
+                                    .font(.subheadline.weight(.medium))
+                                    .fixedSize()
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.accent.opacity(0.15), in: .capsule)
+                            }
+                        }
+                    }
                 }
                 NavigationLink(value: podcast) {
                     HStack(spacing: 14) {
@@ -478,9 +494,10 @@ struct EpisodeDetailView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                DescriptionText(plain: nil, html: episode.description)
+                DescriptionText(plain: nil, html: episode.description, links: true)
                     .font(.body)
                     .lineSpacing(4)
+                    .tint(Theme.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
@@ -499,16 +516,29 @@ struct EpisodeDetailView: View {
     /// "18m • 36.2 MB"
     private var facts: String {
         [
-            episode.duration.map(Format.duration),
-            episode.audioTrack?.metadata?.size.map { $0.formatted(.byteCount(style: .file)) },
+            episode.length.map(Format.duration),
+            episode.fileSize.map { $0.formatted(.byteCount(style: .file)) },
         ].compactMap(\.self).joined(separator: " • ")
     }
 
-    private var status: (text: String, symbol: String)? {
-        if player.currentKey == entry.id { return (player.isPlaying ? "Playing" : "Paused", "waveform") }
-        if progress?.isFinished == true { return ("Played", "checkmark.circle.fill") }
-        if let progress, progress.currentTime > 0 { return (Format.duration(progress.remaining) + " remaining", "clock") }
-        return player.queue.contains(entry.id) ? ("In the Queue", "list.bullet") : nil
+    /// Where the episode stands, as Castro's chips: how far along, in the Queue, on the device.
+    private var statuses: [(text: String, symbol: String)] {
+        var statuses: [(text: String, symbol: String)] = []
+        if player.currentKey == entry.id {
+            statuses.append((player.isPlaying ? "Playing" : "Paused", "waveform"))
+        } else if progress?.isFinished == true {
+            statuses.append(("Played", "checkmark.circle.fill"))
+        } else if let progress, progress.currentTime > 0 {
+            statuses.append((Format.duration(progress.remaining) + " left", "clock"))
+        }
+        if player.queue.contains(entry.id) { statuses.append(("In Queue", "list.bullet")) }
+        switch player.downloads.state(of: entry.id) {
+        case .done: statuses.append(("Downloaded", "arrow.down.circle"))
+        case .downloading(let fraction): statuses.append(("Downloading " + Format.percent(fraction), "arrow.down.circle"))
+        case .failed: statuses.append(("Download failed", "exclamationmark.circle"))
+        case .none: break
+        }
+        return statuses
     }
 
     private func load() async {

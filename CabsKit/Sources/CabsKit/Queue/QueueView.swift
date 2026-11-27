@@ -210,7 +210,7 @@ private struct QueueRow: View {
     /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
     private var detail: String {
         let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
-        return [time, entry.origin].compactMap(\.self).joined(separator: " • ")
+        return [time, isLoaded && isPlaying ? "Playing" : entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 }
 

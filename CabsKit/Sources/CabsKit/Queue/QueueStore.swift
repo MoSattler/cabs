@@ -10,7 +10,7 @@ public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
     var title: String { episode?.title ?? item.title }
     /// The show for an episode, the author for a book.
     var subtitle: String? { episode == nil ? item.author : item.title }
-    var duration: Double? { episode?.duration ?? item.media.duration }
+    var duration: Double? { episode?.length ?? item.media.duration }
     /// Where it comes from, next to its length: an episode's date ("Yesterday"), a book's author.
     var origin: String? { episode.map { $0.publishedDate.map { Format.relativeDay($0) } } ?? subtitle }
 

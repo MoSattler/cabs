@@ -87,8 +87,9 @@ struct QueueView: View {
         }
     }
 
-    /// Castro's row of buttons under a tapped entry: Play, Remove and More. Castro also has a
-    /// star and a folder there; Audiobookshelf has nothing to back them.
+    /// The buttons under a tapped entry: Play and Remove. Castro also has a star, a folder and
+    /// a More menu there; Audiobookshelf has nothing to back the first two, and the order is
+    /// changed by dragging.
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
@@ -102,16 +103,6 @@ struct QueueView: View {
                 }
             },
             .init("Remove from Queue", "xmark") { remove(entry) },
-            .init("More", "ellipsis", menu: [
-                .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
-                    collapse()
-                    withAnimation { queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey) }
-                },
-                .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
-                    collapse()
-                    withAnimation { queue.add(entry.item, episode: entry.episode, at: .last) }
-                },
-            ]),
         ]
     }
 

@@ -4,18 +4,15 @@ import SwiftUI
 /// Castro's: evenly spread, popping in one after another.
 struct RowActionBar: View {
     struct Action: Identifiable {
-        /// What the button does, for VoiceOver and menus: "Play", "Remove from Queue".
+        /// What the button does, for VoiceOver: "Play", "Remove from Queue".
         let id: String
         let symbol: String
         let run: () -> Void
-        /// Not empty: the button opens a menu of these instead of running anything itself.
-        let menu: [Action]
 
-        init(_ title: String, _ symbol: String, menu: [Action] = [], run: @escaping () -> Void = {}) {
+        init(_ title: String, _ symbol: String, run: @escaping () -> Void) {
             id = title
             self.symbol = symbol
             self.run = run
-            self.menu = menu
         }
     }
 
@@ -26,43 +23,24 @@ struct RowActionBar: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-                button(for: action)
-                    .scaleEffect(appeared ? 1 : 0.2)
-                    .opacity(appeared ? 1 : 0)
-                    .animation(.spring(duration: 0.25, bounce: 0.25).delay(0.1 + Double(index) * 0.045), value: appeared)
-                    // Equal columns: evenly spread however many buttons there are.
-                    .frame(maxWidth: .infinity)
+                Button(action: action.run) {
+                    Image(systemName: action.symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 52, height: 52)
+                        .background(Theme.raised, in: .circle)
+                        .overlay(Circle().strokeBorder(Theme.hairline))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(action.id)
+                .scaleEffect(appeared ? 1 : 0.2)
+                .opacity(appeared ? 1 : 0)
+                .animation(.spring(duration: 0.25, bounce: 0.25).delay(0.1 + Double(index) * 0.045), value: appeared)
+                // Equal columns: evenly spread however many buttons there are.
+                .frame(maxWidth: .infinity)
             }
         }
         .onAppear { appeared = true }
-    }
-
-    @ViewBuilder
-    private func button(for action: Action) -> some View {
-        if action.menu.isEmpty {
-            Button(action: action.run) { face(action.symbol) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(action.id)
-        } else {
-            Menu {
-                ForEach(action.menu) { item in
-                    Button(item.id, systemImage: item.symbol, action: item.run)
-                }
-            } label: {
-                face(action.symbol)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(action.id)
-        }
-    }
-
-    private func face(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 20, weight: .semibold))
-            .foregroundStyle(Theme.text)
-            .frame(width: 52, height: 52)
-            .background(Theme.raised, in: .circle)
-            .overlay(Circle().strokeBorder(Theme.hairline))
     }
 }
 

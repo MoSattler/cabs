@@ -20,7 +20,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 
 ## Screens (in the design)
 
-1. **Queue** — cards after Castro's (cover with download state, title, time remaining and date, progress as the card's fill). Tap a card for its round action buttons (Play, Play Next, Play Last, Remove); the chevron opens the book or podcast. Drag to reorder, mini player, tab bar.
+1. **Queue** — cards after Castro's (cover with download state, title, time remaining and date, progress as the card's fill). Tap a card for its round action buttons (Play, Remove); the chevron opens the book or podcast. Drag to reorder, mini player, tab bar.
 2. **Inbox** — rows after Castro's (cover, title, length and date, two lines of description). Tap a row for the same round action buttons (Play, Play Next, Play Last, Archive); Undo toast; Archive all; empty state.
 3. **Library** — every book and podcast of every ABS library in one A–Z list (cover and title), with a search field and the system's letter index. Modelled on Castro's Library, without its History, Listening Stats and Sideloads rows.
 4. **Player** — chapter-relative scrubber with whole-book progress, ±15/30 s, chapter skip, speed, sleep timer (incl. end of chapter), chapters sheet, bookmark.

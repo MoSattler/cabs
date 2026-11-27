@@ -20,8 +20,8 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 
 ## Screens (in the design)
 
-1. **Queue** — up next list, drag to reorder, mini player, tab bar.
-2. **Inbox** — tap a row to expand triage actions; Undo toast; Archive all; empty state. (Clickable in the canvas.)
+1. **Queue** — cards after Castro's (cover with download state, title, time remaining and date, progress as the card's fill). Tap a card for its round action buttons (Play, Play Next, Play Last, Remove); the chevron opens the book or podcast. Drag to reorder, mini player, tab bar.
+2. **Inbox** — rows after Castro's (cover, title, length and date, two lines of description). Tap a row for the same round action buttons (Play, Play Next, Play Last, Archive); Undo toast; Archive all; empty state.
 3. **Library** — every book and podcast of every ABS library in one A–Z list (cover and title), with a search field and the system's letter index. Modelled on Castro's Library, without its History, Listening Stats and Sideloads rows.
 4. **Player** — chapter-relative scrubber with whole-book progress, ±15/30 s, chapter skip, speed, sleep timer (incl. end of chapter), chapters sheet, bookmark.
 5. **Book detail** — resume / up next / download, chapter list with played state.
@@ -81,6 +81,7 @@ Rules that keep it simple:
 
 - **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
+- **The Queue is on the device.** Every entry is downloaded without asking (not over cellular, a hotspot or in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
 - **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
 

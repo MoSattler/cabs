@@ -51,6 +51,9 @@ public final class Session: Identifiable {
             )
         }
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
+        // Everything in the Queue is on the device, as in Castro.
+        queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
+        keepQueueDownloaded()
     }
 
     /// On launch and whenever the app comes to the front: sends what was listened to offline,
@@ -76,6 +79,10 @@ public final class Session: Identifiable {
             queue.add(inProgress: arrivals, playing: player.currentKey)
         }
         return progress
+    }
+
+    private func keepQueueDownloaded() {
+        downloads.keepDownloaded(queue.entries, playing: player.currentKey)
     }
 
     /// Saves the position and stops playback and transfers (sign-out, or the session expired).

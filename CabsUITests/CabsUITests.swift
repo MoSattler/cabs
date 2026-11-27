@@ -55,8 +55,8 @@ final class CabsUITests: XCTestCase {
         pride.tap()
         XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 10))
 
-        // Download it (a background transfer), then play: the mini player appears.
-        app.buttons["Download"].tap()
+        // It is in the Queue, so it was downloaded without asking (a background transfer).
+        // Play: the mini player appears.
         XCTAssertTrue(app.buttons["Downloaded. Download options"].waitForExistence(timeout: 30))
         let play = app.buttons.matching(NSPredicate(format: "label IN %@", ["Play", "Resume"])).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 5))
@@ -99,8 +99,14 @@ final class CabsUITests: XCTestCase {
 
         // Queue: what's playing is on top.
         app.tabBars.buttons["Queue"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch.waitForExistence(timeout: 10))
+        let queued = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 10))
+        // Tapping an entry opens its actions; it doesn't start playing.
+        queued.tap()
+        XCTAssertTrue(app.buttons["Remove from Queue"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play Last"].exists)
         attachScreenshot("queue")
+        queued.tap()
 
         // Inbox: loads (empty right after the first sign-in).
         app.tabBars.buttons["Inbox"].tap()

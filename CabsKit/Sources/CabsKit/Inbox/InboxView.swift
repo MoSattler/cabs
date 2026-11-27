@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Inbox tab: new books and episodes. Tap one to open its actions: Play, Play Next,
-/// Play Last, Archive. Every triage can be undone for a few seconds.
+/// Inbox tab: new books and episodes, laid out after Castro's. Tap one to open its actions:
+/// Play, Play Next, Play Last, Archive. Every triage can be undone for a few seconds.
 struct InboxView: View {
     let client: APIClient
     let refresh: () async -> Void
@@ -9,6 +9,8 @@ struct InboxView: View {
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
     @State private var expanded: ProgressKey?
+    /// The book or podcast whose screen the row's chevron opened.
+    @State private var opened: LibraryItem?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -24,12 +26,14 @@ struct InboxView: View {
                         .listRowSeparator(.hidden)
                 }
                 ForEach(entries) { entry in
-                    InboxRow(entry: entry, client: client, isExpanded: expanded == entry.id, toggle: {
-                        withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id }
-                    }, act: { act($0, on: entry) })
+                    InboxRow(
+                        entry: entry, client: client, isExpanded: expanded == entry.id, actions: actions(for: entry),
+                        toggle: { withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id } },
+                        open: { opened = entry.item }
+                    )
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button { act(.playNext, on: entry) } label: {
                             Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -61,6 +65,8 @@ struct InboxView: View {
             }
             .refreshable { await refresh() }
             .navigationTitle("Inbox")
+            .navigationDestination(item: $opened) { LibraryItemScreen(item: $0, client: client) }
+            .libraryDestinations(client: client)
             .toolbar {
                 if !entries.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
@@ -77,6 +83,15 @@ struct InboxView: View {
     }
 
     enum Action { case play, playNext, playLast, archive }
+
+    private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
+        [
+            .init("Play", "play.fill") { act(.play, on: entry) },
+            .init("Play Next", "text.line.first.and.arrowtriangle.forward") { act(.playNext, on: entry) },
+            .init("Play Last", "text.line.last.and.arrowtriangle.forward") { act(.playLast, on: entry) },
+            .init("Archive", "xmark") { act(.archive, on: entry) },
+        ]
+    }
 
     private func act(_ action: Action, on entry: MediaEntry) {
         expanded = nil
@@ -137,85 +152,62 @@ struct InboxView: View {
     }
 }
 
+/// One entry of the Inbox, after Castro's: cover, title, length and date, and the start of
+/// its description. Tapping it shows its actions; the chevron opens the book or podcast.
 private struct InboxRow: View {
     let entry: MediaEntry
     let client: APIClient
     let isExpanded: Bool
+    let actions: [RowActionBar.Action]
     let toggle: () -> Void
-    let act: (InboxView.Action) -> Void
+    let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: toggle) {
-                HStack(spacing: 12) {
-                    CoverView(item: entry.item, client: client, pixelWidth: 200, cornerRadius: 8)
-                        .frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            if entry.episode == nil {
-                                Text("BOOK")
-                                    .font(.caption2.weight(.semibold))
-                                    .tracking(0.4)
-                                    .foregroundStyle(Color(hex: 0x6CB4FF))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color(hex: 0x2B4A6B)))
-                            }
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: toggle) {
+                    HStack(alignment: .top, spacing: 14) {
+                        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
+                            .frame(width: 72, height: 72)
+                        VStack(alignment: .leading, spacing: 5) {
                             Text(entry.title)
-                                .font(.callout.weight(.semibold))
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(2)
+                            Text(meta)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.tertiary)
                                 .lineLimit(1)
+                            DescriptionText(plain: entry.item.media.metadata.descriptionPlain.flatMap { entry.episode == nil ? $0 : nil }, html: entry.episode?.description ?? entry.item.media.metadata.description)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(2)
                         }
-                        Text(meta)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        // Opening the actions must not squeeze the title back to one line.
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
+
+                DetailsButton(title: entry.title, action: open)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
+            .padding(12)
+            .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    DescriptionText(plain: entry.item.media.metadata.descriptionPlain.flatMap { entry.episode == nil ? $0 : nil }, html: entry.episode?.description ?? entry.item.media.metadata.description)
-                        .font(.footnote)
-                        .lineSpacing(2)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(3)
-                    HStack(spacing: 8) {
-                        actionButton("Play", "play.fill", .play, primary: true)
-                        actionButton("Play Next", "text.line.first.and.arrowtriangle.forward", .playNext)
-                        actionButton("Play Last", "text.line.last.and.arrowtriangle.forward", .playLast)
-                        actionButton("Archive", "archivebox", .archive)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                RowActionBar(actions: actions)
+                    .padding(.bottom, 6)
             }
         }
-        .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 14))
     }
 
+    /// "47m • Today" for an episode, "7h 02m • Jane Austen" for a book.
     private var meta: String {
-        let added = (entry.episode?.addedAt ?? entry.item.addedAt).map { Format.day(Date(timeIntervalSince1970: $0 / 1000)) }
-        return [entry.subtitle, added, entry.duration.map(Format.duration)].compactMap(\.self).joined(separator: " · ")
-    }
-
-    private func actionButton(_ title: String, _ symbol: String, _ action: InboxView.Action, primary: Bool = false) -> some View {
-        Button { act(action) } label: {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(primary ? Theme.onAccent : Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(primary ? Theme.accent : Theme.hairline, in: .rect(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
+        [entry.duration.map(Format.duration), entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 }
 

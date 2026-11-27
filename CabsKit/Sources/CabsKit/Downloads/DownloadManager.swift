@@ -14,6 +14,9 @@ public final class DownloadManager {
         let folder: String
         var tracks: [Track]
         var failed = false
+        /// Fetched because it is in the Queue, not because someone asked: it waits for Wi-Fi and
+        /// goes again when it leaves the Queue.
+        var isAutomatic: Bool?
 
         public var id: ProgressKey { entry.id }
         public var isComplete: Bool { tracks.allSatisfy(\.isDone) }
@@ -45,6 +48,10 @@ public final class DownloadManager {
 
     private(set) var downloads: [ProgressKey: Download] = [:]
     private var received: [ProgressKey: [Int: Int64]] = [:]
+    /// Queue entries being looked at for an automatic download, and those that can't have one
+    /// (no permission, or a format that only streams); not asked about again this launch.
+    private var considering: Set<ProgressKey> = []
+    private var unavailable: Set<ProgressKey> = []
 
     private let client: APIClient
     private let root: URL
@@ -108,7 +115,31 @@ public final class DownloadManager {
 
     // MARK: Changing
 
-    public func download(_ item: LibraryItem, episode: Episode? = nil) async throws {
+    /// Keeps the Queue on the device: fetches what is missing, and removes what this fetched
+    /// by itself once it has left the Queue (`playing` stays until it is unloaded).
+    func keepDownloaded(_ entries: [MediaEntry], playing: ProgressKey?) {
+        let wanted = Set(entries.map(\.id))
+        for download in downloads.values where download.isAutomatic == true && !wanted.contains(download.id) && download.id != playing {
+            delete(download.id)
+        }
+        let missing = entries.filter { downloads[$0.id] == nil && !considering.contains($0.id) && !unavailable.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        considering.formUnion(missing.map(\.id))
+        Task {
+            for entry in missing {
+                do {
+                    try await download(entry.item, episode: entry.episode, automatic: true)
+                } catch CabsError.downloadNotAllowed, CabsError.formatNotDownloadable {
+                    unavailable.insert(entry.id)
+                } catch {
+                    // No connection, say: the next change to the Queue tries again.
+                }
+                considering.remove(entry.id)
+            }
+        }
+    }
+
+    public func download(_ item: LibraryItem, episode: Episode? = nil, automatic: Bool = false) async throws {
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         guard downloads[key] == nil else { return }
         guard try await client.canDownload() else { throw CabsError.downloadNotAllowed }
@@ -138,7 +169,7 @@ public final class DownloadManager {
         }
         guard !tracks.isEmpty else { throw CabsError.unexpectedResponse }
         let folder = [item.id, episode?.id].compactMap(\.self).joined(separator: "_")
-        downloads[key] = Download(entry: MediaEntry(item: item, episode: episode), chapters: chapters, duration: duration, folder: folder, tracks: tracks)
+        downloads[key] = Download(entry: MediaEntry(item: item, episode: episode), chapters: chapters, duration: duration, folder: folder, tracks: tracks, isAutomatic: automatic ? true : nil)
         save()
         await start(key)
     }
@@ -178,7 +209,12 @@ public final class DownloadManager {
     /// Asks for one file. False (and the download marked failed) when no request could be made.
     private func start(_ track: Download.Track, of download: Download) async -> Bool {
         do {
-            let request = try await client.authorizedRequest(track.path)
+            var request = try await client.authorizedRequest(track.path)
+            if download.isAutomatic == true {
+                // Nobody asked for this one: not over cellular or a hotspot, nor in Low Data Mode.
+                request.allowsExpensiveNetworkAccess = false
+                request.allowsConstrainedNetworkAccess = false
+            }
             guard downloads[download.id] != nil else { return false } // removed meanwhile
             let task = session.downloadTask(with: request)
             task.taskDescription = Target(key: download.id, index: track.index, folder: download.folder, fileName: track.fileName).encoded

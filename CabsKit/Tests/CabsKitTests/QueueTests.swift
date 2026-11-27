@@ -74,6 +74,17 @@ import Testing
         #expect(titles(idle) == ["Moby-Dick", "Pride and Prejudice"], "nothing loaded: the top")
     }
 
+    @Test func tellsWhenItChanges() {
+        let queue = QueueStore(fileURL: nil)
+        var changes = 0
+        queue.onChange = { changes += 1 }
+        queue.add(books[0], at: .last)
+        queue.add(books[1], at: .last)
+        queue.move(fromOffsets: [1], toOffset: 0)
+        queue.remove(queue.entries[0].id)
+        #expect(changes == 4)
+    }
+
     @Test func persistsAcrossLaunches() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "cabs-queue-\(UUID().uuidString)/queue.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -195,6 +206,42 @@ extension LiveServerTests {
         await session.syncQueue()
         #expect(session.queue.contains(key), "listened to again: back")
         await session.player.removeFromQueue(key).value
+    }
+
+    /// Everything in the Queue is kept on the device: entering the Queue downloads, and leaving
+    /// it removes that download. A download someone asked for stays; a format that can only be
+    /// streamed is left alone.
+    @MainActor
+    @Test func theQueueIsKeptDownloaded() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let books = try #require(try await client.libraries().first { $0.mediaType == .book })
+        let items = try await client.allItems(in: books.id)
+        let frankenstein = try #require(items.first { $0.title == "Frankenstein" })
+        let moby = try #require(items.first { $0.title == "Moby-Dick" })
+        let opus = try #require(items.first { $0.title == "The Time Machine" })
+        let queued = ProgressKey(itemID: frankenstein.id), asked = ProgressKey(itemID: moby.id)
+
+        let session = Session(client: client, storage: .temporary)
+        try await session.downloads.download(moby)
+        session.queue.add(frankenstein, at: .last)
+        session.queue.add(moby, at: .last)
+        session.queue.add(opus, at: .last)
+
+        for _ in 0..<120 where session.downloads.state(of: queued) != .done || session.downloads.state(of: asked) != .done {
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        #expect(session.downloads.state(of: queued) == .done, "queued: downloaded without asking")
+        #expect(session.downloads.state(of: asked) == .done)
+        #expect(session.downloads.state(of: ProgressKey(itemID: opus.id)) == .none, "only streams: left alone")
+
+        session.queue.remove(queued)
+        session.queue.remove(asked)
+        #expect(session.downloads.state(of: queued) == .none, "left the Queue: its download goes with it")
+        #expect(session.downloads.state(of: asked) == .done, "a download someone asked for stays")
+
+        session.downloads.delete(asked)
+        await session.end()
     }
 
     /// The end of one book starts the next one in the Queue, and the finished one leaves it.

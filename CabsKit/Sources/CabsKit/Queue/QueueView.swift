@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Queue tab: what's playing, then what plays next, in order. Whatever is in progress on the
-/// server is here too. Tap to play, drag to reorder, swipe to remove.
+/// server is here too, and all of it is kept downloaded. Tap an entry for its actions, drag to
+/// reorder, swipe to remove.
 struct QueueView: View {
     let client: APIClient
     /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
@@ -11,6 +12,8 @@ struct QueueView: View {
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     /// The book or podcast whose screen the row's chevron opened.
     @State private var opened: LibraryItem?
+    /// The entry whose actions are showing.
+    @State private var expanded: ProgressKey?
 
     private var queue: QueueStore { player.queue }
 
@@ -26,14 +29,9 @@ struct QueueView: View {
                     ForEach(queue.entries) { entry in
                         QueueRow(
                             entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
-                            isDownloaded: player.downloads.state(of: entry.id) == .done, remaining: remaining(entry), fraction: fraction(entry),
-                            play: {
-                                if player.currentKey == entry.id {
-                                    player.togglePlayPause()
-                                } else {
-                                    Task { await player.play(entry.item, episode: entry.episode) }
-                                }
-                            },
+                            download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
+                            isExpanded: expanded == entry.id, actions: actions(for: entry),
+                            toggle: { withAnimation(.snappy(duration: 0.2)) { expanded = expanded == entry.id ? nil : entry.id } },
                             open: { opened = entry.item }
                         )
                         .listRowBackground(Theme.background)
@@ -73,6 +71,35 @@ struct QueueView: View {
         }
     }
 
+    /// Castro's row of buttons under a tapped entry. Its star and folder have no counterpart on
+    /// Audiobookshelf; moving to the top or the end takes their place.
+    private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
+        let isLoaded = player.currentKey == entry.id
+        let pauses = isLoaded && player.isPlaying
+        return [
+            .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+                expanded = nil
+                if isLoaded {
+                    player.togglePlayPause()
+                } else {
+                    Task { await player.play(entry.item, episode: entry.episode) }
+                }
+            },
+            .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
+                expanded = nil
+                queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey)
+            },
+            .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
+                expanded = nil
+                queue.add(entry.item, episode: entry.episode, at: .last)
+            },
+            .init("Remove from Queue", "xmark") {
+                expanded = nil
+                player.removeFromQueue(entry.id)
+            },
+        ]
+    }
+
     private var summary: String {
         let count = queue.entries.count
         let total = queue.entries.compactMap(remaining).reduce(0, +)
@@ -98,76 +125,84 @@ struct QueueView: View {
 }
 
 /// One card of the Queue, after Castro's: cover, title, time left and date, and how far along
-/// it is as the card's own fill. Tapping it plays; the chevron opens the book or podcast.
+/// it is as the card's own fill. Tapping it shows its actions; the chevron opens the book or
+/// podcast. The cover tells whether it is on the device yet.
 private struct QueueRow: View {
     let entry: MediaEntry
     let client: APIClient
     let isLoaded: Bool
     let isPlaying: Bool
-    let isDownloaded: Bool
+    let download: DownloadManager.State
     let remaining: Double?
     let fraction: Double?
-    let play: () -> Void
+    let isExpanded: Bool
+    let actions: [RowActionBar.Action]
+    let toggle: () -> Void
     let open: () -> Void
 
     private static let coverSide: CGFloat = 72
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: play) {
-                HStack(spacing: 14) {
-                    cover
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(entry.title)
-                            .font(.headline)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: toggle) {
+                    HStack(spacing: 14) {
+                        cover
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(entry.title)
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
-            .accessibilityHint(isLoaded ? (isPlaying ? "Pauses" : "Resumes") : "Plays now")
+                .buttonStyle(.plain)
+                .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
+                .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
 
-            Button(action: open) {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.hairline, in: .circle)
+                DetailsButton(title: entry.title, action: open)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Details for \(entry.title)")
-        }
-        .padding(12)
-        .background {
-            GeometryReader { geometry in
-                Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
+            .padding(12)
+            .background {
+                GeometryReader { geometry in
+                    Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
+                }
+            }
+            .background(Theme.surface)
+            .clipShape(.rect(cornerRadius: 18))
+
+            if isExpanded {
+                RowActionBar(actions: actions)
             }
         }
-        .background(Theme.surface)
-        .clipShape(.rect(cornerRadius: 18))
     }
 
     private var cover: some View {
         CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
             .frame(width: Self.coverSide, height: Self.coverSide)
-            .overlay(alignment: .bottomTrailing) {
-                if isDownloaded {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 9, weight: .heavy))
+            .overlay {
+                if case .downloading(let fraction) = download {
+                    Text(Format.percent(fraction))
+                        .font(.footnote.weight(.bold))
                         .foregroundStyle(.white)
-                        .padding(3)
-                        .frame(width: 26, height: 26, alignment: .bottomTrailing)
-                        .background(.black, in: CornerTriangle())
-                        .accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black.opacity(0.55))
+                        .accessibilityLabel("Downloading, \(Format.percent(fraction))")
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                switch download {
+                case .done: corner("arrow.down")
+                case .failed: corner("exclamationmark")
+                case .none, .downloading: EmptyView()
                 }
             }
             .clipShape(.rect(cornerRadius: 8))
@@ -184,11 +219,21 @@ private struct QueueRow: View {
             }
     }
 
+    /// Castro's mark in the cover's corner: downloaded, or a download that failed.
+    private func corner(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .heavy))
+            .foregroundStyle(.white)
+            .padding(3)
+            .frame(width: 26, height: 26, alignment: .bottomTrailing)
+            .background(.black, in: CornerTriangle())
+            .accessibilityHidden(true)
+    }
+
     /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
     private var detail: String {
         let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
-        let origin = entry.episode.map { $0.publishedDate.map { Format.relativeDay($0) } } ?? entry.subtitle
-        return [time, origin].compactMap(\.self).joined(separator: " • ")
+        return [time, entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 }
 

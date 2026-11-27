@@ -7,6 +7,8 @@ struct QueueView: View {
     let client: APIClient
     /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
     let sync: () async -> [ProgressKey: MediaProgress]?
+    /// Goes to the Library (the empty Queue's way out).
+    let browse: () -> Void
 
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
@@ -66,10 +68,18 @@ struct QueueView: View {
             .background(Theme.background)
             .overlay {
                 if queue.entries.isEmpty {
-                    ContentUnavailableView(
-                        "Nothing up next", systemImage: "list.bullet",
-                        description: Text("Books and episodes you've started show up here. Choose Play Next or Play Last to add more.")
-                    )
+                    ContentUnavailableView {
+                        Label("Line up what you want to hear", systemImage: "list.bullet")
+                    } description: {
+                        Text("Books and episodes you've started show up here, along with anything you add with Play Next or Play Last. They're downloaded automatically, so they're ready when you are.")
+                    } actions: {
+                        Button("Browse Library", action: browse)
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(Theme.text)
+                            .foregroundStyle(Theme.background)
+                            .fontWeight(.semibold)
+                    }
                 }
             }
             .navigationTitle("Queue")

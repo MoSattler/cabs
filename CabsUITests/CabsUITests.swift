@@ -58,7 +58,8 @@ final class CabsUITests: XCTestCase {
         // It is in the Queue, so it was downloaded without asking (a background transfer).
         // Play: the mini player appears.
         XCTAssertTrue(app.buttons["Downloaded. Download options"].waitForExistence(timeout: 30))
-        let play = app.buttons.matching(NSPredicate(format: "label IN %@", ["Play", "Resume"])).firstMatch
+        // The book has progress, so its button says Resume; "Play" is also on the bar above the tabs.
+        let play = app.buttons["Resume"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
         let miniPlayer = app.buttons["Open player, Pride and Prejudice"].firstMatch

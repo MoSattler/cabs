@@ -32,29 +32,37 @@ struct MainTabView: View {
     let session: Session
 
     @State private var showsPlayer = false
+    @State private var tab = Tab.queue
+
+    enum Tab { case queue, inbox, library, search }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let client = session.client
         let player = session.player
-        TabView {
-            QueueView(client: client, sync: session.syncQueue)
+        TabView(selection: $tab) {
+            QueueView(client: client, sync: session.syncQueue) { tab = .library }
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Queue", systemImage: "list.bullet") }
+                .tag(Tab.queue)
 
             InboxView(client: client, refresh: session.refresh)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Inbox", systemImage: "tray") }
+                .tag(Tab.inbox)
                 .badge(session.inbox.visibleEntries(hiding: session.queue).count)
 
             LibraryView(app: app, client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
+                .tag(Tab.library)
 
             SearchView(client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(Tab.search)
         }
+        .miniPlayerAccessory(client: client, player: player) { showsPlayer = true }
         .environment(player)
         .environment(session.inbox)
         .environment(session.shows)

@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// The bar above the tab bar while something is loaded: cover, title, play/pause, +30 s.
+/// The bar above the tab bar: what is loaded, with play/pause and +30 s, or else the Queue's
+/// first entry, ready to play. With an empty Queue there is no bar.
 struct MiniPlayer: View {
     let client: APIClient
     let open: () -> Void
+    /// Inside the tab bar's own accessory (iOS 26.1 and later), which brings its background and
+    /// keeps lists clear of it; otherwise a bar of its own above the tab bar.
+    var isAccessory = false
 
     @Environment(Player.self) private var player
+
+    private var coverSide: CGFloat { isAccessory ? 30 : 44 }
 
     var body: some View {
         if let loaded = player.loaded {
@@ -15,7 +21,7 @@ struct MiniPlayer: View {
                     Button(action: open) {
                         HStack(spacing: 12) {
                             CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6)
-                                .frame(width: 44, height: 44)
+                                .frame(width: coverSide, height: coverSide)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(loaded.title)
                                     .font(.subheadline.weight(.semibold))
@@ -50,14 +56,52 @@ struct MiniPlayer: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Forward \(Int(player.skipForwardSeconds)) seconds")
                 }
-                ProgressBar(fraction: player.duration > 0 ? player.currentTime / player.duration : 0, height: 2)
+                if !isAccessory {
+                    ProgressBar(fraction: player.duration > 0 ? player.currentTime / player.duration : 0, height: 2)
+                }
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
-            .background(Theme.raised, in: .rect(cornerRadius: 14))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .modifier(MiniPlayerChrome(isAccessory: isAccessory, bottom: 10))
+        } else if let first = player.queue.entries.first {
+            HStack(spacing: 12) {
+                Button {
+                    // Opening the player needs it loaded; it stays paused.
+                    Task {
+                        await player.play(first.item, episode: first.episode, paused: true)
+                        open()
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        CoverView(item: first.item, client: client, pixelWidth: 200, cornerRadius: 6)
+                            .frame(width: coverSide, height: coverSide)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(first.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            if let subtitle = first.subtitle {
+                                Text(subtitle)
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open player, \(first.title)")
+
+                Button {
+                    Task { await player.play(first.item, episode: first.episode) }
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Play")
+            }
+            .modifier(MiniPlayerChrome(isAccessory: isAccessory, bottom: 8))
         }
     }
 
@@ -69,11 +113,54 @@ struct MiniPlayer: View {
     }
 }
 
+/// The mini player's own bar where the tab bar has no accessory; inside the accessory, only
+/// some room at the sides.
+private struct MiniPlayerChrome: ViewModifier {
+    let isAccessory: Bool
+    let bottom: CGFloat
+
+    func body(content: Content) -> some View {
+        if isAccessory {
+            content.padding(.horizontal, 12)
+        } else {
+            content
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .padding(.bottom, bottom)
+                .background(Theme.raised, in: .rect(cornerRadius: 14))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
 extension View {
-    /// Keeps the mini player above the tab bar on every tab, and scroll content clear of it.
+    /// The mini player as the tab bar's accessory, the system's place for it since iOS 26.1:
+    /// it sits above the tab bar and lists end above it. Apply to the `TabView`.
+    @ViewBuilder
+    func miniPlayerAccessory(client: APIClient, player: Player, open: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.1, *) {
+            tabViewBottomAccessory(isEnabled: player.loaded != nil || !player.queue.entries.isEmpty) {
+                MiniPlayer(client: client, open: open, isAccessory: true).environment(player)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Before iOS 26.1: the mini player as a bar above the tab bar, on each tab.
+    @ViewBuilder
     func miniPlayerInset(client: APIClient, open: @escaping () -> Void) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            MiniPlayer(client: client, open: open)
+        if #available(iOS 26.1, macOS 99, *) {
+            self
+        } else {
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                MiniPlayer(client: client, open: open)
+            }
         }
     }
 

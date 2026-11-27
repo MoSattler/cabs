@@ -9,6 +9,8 @@ struct QueueView: View {
 
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
+    /// The book or podcast whose screen the row's chevron opened.
+    @State private var opened: LibraryItem?
 
     private var queue: QueueStore { player.queue }
 
@@ -22,16 +24,21 @@ struct QueueView: View {
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
                     ForEach(queue.entries) { entry in
-                        QueueRow(entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying, remaining: remaining(entry), fraction: fraction(entry)) {
-                            if player.currentKey == entry.id {
-                                player.togglePlayPause()
-                            } else {
-                                Task { await player.play(entry.item, episode: entry.episode) }
-                            }
-                        }
+                        QueueRow(
+                            entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
+                            isDownloaded: player.downloads.state(of: entry.id) == .done, remaining: remaining(entry), fraction: fraction(entry),
+                            play: {
+                                if player.currentKey == entry.id {
+                                    player.togglePlayPause()
+                                } else {
+                                    Task { await player.play(entry.item, episode: entry.episode) }
+                                }
+                            },
+                            open: { opened = entry.item }
+                        )
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                        .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
                         .swipeActions {
                             Button("Remove", role: .destructive) { player.removeFromQueue(entry.id) }
                         }
@@ -52,6 +59,8 @@ struct QueueView: View {
                 }
             }
             .navigationTitle("Queue")
+            .navigationDestination(item: $opened) { LibraryItemScreen(item: $0, client: client) }
+            .libraryDestinations(client: client)
             .toolbar {
                 #if os(iOS)
                 if !queue.entries.isEmpty {
@@ -88,49 +97,110 @@ struct QueueView: View {
     }
 }
 
+/// One card of the Queue, after Castro's: cover, title, time left and date, and how far along
+/// it is as the card's own fill. Tapping it plays; the chevron opens the book or podcast.
 private struct QueueRow: View {
     let entry: MediaEntry
     let client: APIClient
     let isLoaded: Bool
     let isPlaying: Bool
+    let isDownloaded: Bool
     let remaining: Double?
     let fraction: Double?
     let play: () -> Void
+    let open: () -> Void
+
+    private static let coverSide: CGFloat = 72
 
     var body: some View {
-        Button(action: play) {
-            HStack(spacing: 12) {
-                CoverView(item: entry.item, client: client, pixelWidth: 200, cornerRadius: 8)
-                    .frame(width: 56, height: 56)
-                    .overlay {
-                        if isLoaded {
-                            Image(systemName: isPlaying ? "waveform" : "pause.fill")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 56, height: 56)
-                                .background(.black.opacity(0.45), in: .rect(cornerRadius: 8))
-                        }
+        HStack(spacing: 12) {
+            Button(action: play) {
+                HStack(spacing: 14) {
+                    cover
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.title)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
                     }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(isLoaded ? Theme.accent : Theme.text)
-                        .lineLimit(1)
-                    Text([entry.subtitle, remaining.map { Format.duration($0) + (fraction != nil ? " left" : "") }].compactMap(\.self).joined(separator: " · "))
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                    if let fraction {
-                        ProgressBar(fraction: fraction).frame(width: 120)
-                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityHint(isLoaded ? (isPlaying ? "Pauses" : "Resumes") : "Plays now")
+
+            Button(action: open) {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.hairline, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Details for \(entry.title)")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint(isLoaded ? (isPlaying ? "Pauses" : "Resumes") : "Plays now")
+        .padding(12)
+        .background {
+            GeometryReader { geometry in
+                Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
+            }
+        }
+        .background(Theme.surface)
+        .clipShape(.rect(cornerRadius: 18))
+    }
+
+    private var cover: some View {
+        CoverView(item: entry.item, client: client, pixelWidth: 300, cornerRadius: 8)
+            .frame(width: Self.coverSide, height: Self.coverSide)
+            .overlay(alignment: .bottomTrailing) {
+                if isDownloaded {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .frame(width: 26, height: 26, alignment: .bottomTrailing)
+                        .background(.black, in: CornerTriangle())
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipShape(.rect(cornerRadius: 8))
+            .overlay(alignment: .topLeading) {
+                if isLoaded {
+                    Image(systemName: isPlaying ? "waveform" : "pause.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.accent, in: .circle)
+                        .offset(x: -5, y: -5)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
+    /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
+    private var detail: String {
+        let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
+        let origin = entry.episode.map { $0.publishedDate.map { Format.relativeDay($0) } } ?? entry.subtitle
+        return [time, origin].compactMap(\.self).joined(separator: " • ")
+    }
+}
+
+/// The bottom trailing half of a square.
+private struct CornerTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 

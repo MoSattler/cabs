@@ -108,4 +108,16 @@ enum Format {
     static func day(_ date: Date) -> String {
         date.formatted(.dateTime.month(.abbreviated).day())
     }
+
+    /// "Today", "Yesterday", "3 days ago"; from a week back, the date: "18 November".
+    static func relativeDay(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        guard (0..<7).contains(days) else { return date.formatted(.dateTime.day().month(.wide).locale(locale)) }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.dateTimeStyle = .named
+        formatter.formattingContext = .beginningOfSentence
+        return formatter.localizedString(from: DateComponents(day: -days))
+    }
 }

@@ -140,11 +140,19 @@ private extension View {
 extension View {
     /// Book and podcast screens for `NavigationLink(value: LibraryItem)`.
     func libraryDestinations(client: APIClient) -> some View {
-        navigationDestination(for: LibraryItem.self) { item in
-            switch item.mediaType {
-            case .book: BookDetailView(client: client, item: item)
-            case .podcast: PodcastDetailView(client: client, item: item)
-            }
+        navigationDestination(for: LibraryItem.self) { LibraryItemScreen(item: $0, client: client) }
+    }
+}
+
+/// The screen of a book or of a podcast.
+struct LibraryItemScreen: View {
+    let item: LibraryItem
+    let client: APIClient
+
+    var body: some View {
+        switch item.mediaType {
+        case .book: BookDetailView(client: client, item: item)
+        case .podcast: PodcastDetailView(client: client, item: item)
         }
     }
 }

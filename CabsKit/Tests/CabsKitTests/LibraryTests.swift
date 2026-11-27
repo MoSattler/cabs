@@ -75,6 +75,15 @@ enum Fixture {
         #expect(first.remaining == 75)
     }
 
+    @Test(arguments: [(0, "Today"), (1, "Yesterday"), (3, "3 days ago"), (6, "6 days ago"), (9, "18 November")])
+    func relativeDays(daysAgo: Int, text: String) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 14)))
+        let date = try #require(calendar.date(byAdding: .day, value: -daysAgo, to: now)).addingTimeInterval(-6 * 3600)
+        #expect(Format.relativeDay(date, now: now, calendar: calendar, locale: Locale(identifier: "en_GB")) == text)
+    }
+
     @Test(arguments: [(45.0, "45s"), (59.6, "1m"), (2880, "48m"), (25_320, "7h 02m"), (36_000, "10h 00m")])
     func durations(seconds: Double, text: String) {
         #expect(Format.duration(seconds) == text)

@@ -262,24 +262,17 @@ struct PodcastDetailView: View {
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 
-            ForEach(EntryListRow.rows(for: entries, expanded: expanded)) { row in
-                let entry = row.entry
-                Group {
-                    if row.isActions {
-                        RowActionBar(actions: actions(for: entry))
-                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
-                    } else {
-                        EntryRow(
-                            entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
-                            isExpanded: expanded == entry.id,
-                            toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                            open: { opened = entry }
-                        )
-                        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
-                        .contextMenu {
-                            QueueActions(item: item, episode: entry.episode)
-                        }
-                    }
+            ForEach(entries, id: \.id) { entry in
+                EntryRow(
+                    entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
+                    isExpanded: expanded == entry.id,
+                    actions: expanded == entry.id ? actions(for: entry) : [],
+                    toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
+                    open: { opened = entry }
+                )
+                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                .contextMenu {
+                    QueueActions(item: item, episode: entry.episode)
                 }
                 .listRowBackground(Theme.background)
                 .listRowSeparator(.hidden)

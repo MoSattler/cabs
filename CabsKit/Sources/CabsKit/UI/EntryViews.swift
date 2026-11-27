@@ -89,18 +89,34 @@ private struct CornerTriangle: Shape {
 }
 
 /// One entry of the Inbox or of a podcast's episode list, after Castro's: cover, title, length
-/// and date, and the start of its description. Tapping it shows its actions; the chevron opens
-/// its own screen.
+/// and date, and the start of its description. Tapping it shows its actions below it; the
+/// chevron opens its own screen.
+///
+/// The actions are part of this row, which grows to show them. These lists can be hundreds of
+/// rows long, and a List that gets a row inserted far down loses its place.
 struct EntryRow: View {
     let entry: MediaEntry
     let client: APIClient
     var download: DownloadManager.State = .none
     var mark: EntryCover.Mark?
     let isExpanded: Bool
+    /// What the row offers once tapped.
+    var actions: [RowActionBar.Action] = []
     let toggle: () -> Void
     let open: () -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            summary
+            if isExpanded, !actions.isEmpty {
+                RowActionBar(actions: actions)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private var summary: some View {
         HStack(spacing: 12) {
             Button(action: toggle) {
                 HStack(alignment: .top, spacing: 14) {

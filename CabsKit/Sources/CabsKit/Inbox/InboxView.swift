@@ -25,38 +25,31 @@ struct InboxView: View {
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
                 }
-                ForEach(EntryListRow.rows(for: entries, expanded: expanded)) { row in
-                    let entry = row.entry
-                    if row.isActions {
-                        RowActionBar(actions: actions(for: entry))
-                            .listRowBackground(Theme.background)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
-                    } else {
-                        EntryRow(
-                            entry: entry, client: client, isExpanded: expanded == entry.id,
-                            toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
-                            open: { opened = entry }
-                        )
-                        .listRowBackground(Theme.background)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button { act(.playNext, on: entry) } label: {
-                                Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                            }
-                            .tint(Color(hex: 0xB26A00))
-                            Button { act(.playLast, on: entry) } label: {
-                                Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
-                            }
-                            .tint(Color(hex: 0x2F5F8F))
+                ForEach(entries, id: \.id) { entry in
+                    EntryRow(
+                        entry: entry, client: client, isExpanded: expanded == entry.id,
+                        actions: expanded == entry.id ? actions(for: entry) : [],
+                        toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } },
+                        open: { opened = entry }
+                    )
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button { act(.playNext, on: entry) } label: {
+                            Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button { act(.archive, on: entry) } label: {
-                                Label("Archive", systemImage: "archivebox")
-                            }
-                            .tint(Color(hex: 0x4A4E57))
+                        .tint(Color(hex: 0xB26A00))
+                        Button { act(.playLast, on: entry) } label: {
+                            Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
                         }
+                        .tint(Color(hex: 0x2F5F8F))
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button { act(.archive, on: entry) } label: {
+                            Label("Archive", systemImage: "archivebox")
+                        }
+                        .tint(Color(hex: 0x4A4E57))
                     }
                 }
             }

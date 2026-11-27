@@ -24,14 +24,12 @@ final class NowPlaying {
             MainActor.assumeIsolated { self?.player?.togglePlayPause() }
             return .success
         }
-        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: Player.skipBackSeconds)]
         commands.skipBackwardCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.perform { await $0.skip(by: -Player.skipBackSeconds) } }
+            MainActor.assumeIsolated { self?.perform { await $0.skip(by: -$0.skipBackSeconds) } }
             return .success
         }
-        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: Player.skipForwardSeconds)]
         commands.skipForwardCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.perform { await $0.skip(by: Player.skipForwardSeconds) } }
+            MainActor.assumeIsolated { self?.perform { await $0.skip(by: $0.skipForwardSeconds) } }
             return .success
         }
         commands.changePlaybackPositionCommand.addTarget { [weak self] event in
@@ -46,6 +44,9 @@ final class NowPlaying {
             clear()
             return
         }
+        let commands = MPRemoteCommandCenter.shared()
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: player.skipBackSeconds)]
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: player.skipForwardSeconds)]
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: player.currentChapter?.title ?? loaded.title,
             MPMediaItemPropertyAlbumTitle: loaded.isEpisode ? loaded.item.title : loaded.title,

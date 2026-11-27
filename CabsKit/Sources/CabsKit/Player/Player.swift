@@ -18,8 +18,8 @@ public final class Player {
         case endOfChapter
     }
 
-    static let skipBackSeconds: Double = 15
-    static let skipForwardSeconds: Double = 30
+    var skipBackSeconds: Double { Preferences.skipBack }
+    var skipForwardSeconds: Double { Preferences.skipForward }
     static let speeds: [Float] = [1.0, 1.2, 1.5, 1.8, 2.0, 0.8]
     static let syncInterval: Double = 15
 
@@ -42,7 +42,7 @@ public final class Player {
     private(set) var isPlaying = false
     private(set) var isLoading = false
     private(set) var currentTime: Double = 0
-    private(set) var rate: Float = 1
+    private(set) var rate: Float = Preferences.defaultRate
     private(set) var sleepTimer: SleepTimer = .off
     var errorMessage: String?
 
@@ -290,8 +290,11 @@ public final class Player {
         lastTick = nil
         sync()
         updateNowPlaying()
-        // Finished: off the Queue, and on to what's next.
-        if let finished = currentKey { queue.remove(finished) }
+        // Finished: off the Queue (and the device, if so set), and on to what's next.
+        if let finished = currentKey {
+            queue.remove(finished)
+            if Preferences.removeFinishedDownloads { downloads.delete(finished) }
+        }
         if let next = queue.entries.first {
             Task { await play(next.item, episode: next.episode) }
         }

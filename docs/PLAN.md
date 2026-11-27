@@ -100,7 +100,8 @@ Rules that keep it simple:
 | M3 ✅ | Queue: add, reorder, auto-advance, remove when finished | Finishing an item plays the next one; a book finished on another device drops out |
 | M4 ✅ | Inbox: detection, triage, per-show routing, Undo | New episode lands in Inbox; routing rules respected |
 | M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
-| M6 | Search, Settings, CarPlay, widgets, accessibility pass | — |
+| M6 ✅ | Search, Settings (skip lengths, default speed, remove finished downloads), Dynamic Type | Search finds books, series, authors, podcasts and episodes on a real server |
+| M7 | CarPlay (needs Apple's CarPlay audio entitlement), widgets, background inbox refresh | Needs Xcode: new targets |
 
 ## Risks to spike early (in M0/M2)
 

@@ -25,7 +25,7 @@ struct QueueView: View {
                     )
                 } else {
                     Text(summary)
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 6)
@@ -63,7 +63,7 @@ struct QueueView: View {
     private var editButton: some View {
         #if os(iOS)
         EditButton()
-            .font(.system(size: 16, weight: .semibold))
+            .font(.callout.weight(.semibold))
             .frame(minHeight: 44)
         #endif
     }
@@ -119,11 +119,11 @@ private struct QueueRow: View {
                     }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(isLoaded ? Theme.accent : Theme.text)
                         .lineLimit(1)
                     Text([entry.subtitle, remaining.map { Format.duration($0) + (fraction != nil ? " left" : "") }].compactMap(\.self).joined(separator: " · "))
-                        .font(.system(size: 13))
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
                     if let fraction {

@@ -26,7 +26,7 @@ extension Color {
 }
 
 enum FieldKind {
-    case url, username, password
+    case url, username, password, search
 }
 
 extension View {
@@ -41,6 +41,8 @@ extension View {
             textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
         case .password:
             textContentType(.password)
+        case .search:
+            textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         #else
         self
@@ -80,7 +82,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .bold))
+            .font(.headline.weight(.bold))
             .frame(maxWidth: .infinity, minHeight: 54)
             .foregroundStyle(Theme.onAccent)
             .background(Theme.accent.opacity(isEnabled ? 1 : 0.4), in: .rect(cornerRadius: 14))

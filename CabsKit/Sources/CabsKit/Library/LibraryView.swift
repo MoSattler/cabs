@@ -34,16 +34,11 @@ struct LibraryView: View {
             .onChange(of: model.selectedID) { _, id in
                 if let id { storedLibraryID = id }
             }
-            .navigationDestination(for: LibraryItem.self) { item in
-                switch item.mediaType {
-                case .book: BookDetailView(client: client, item: item)
-                case .podcast: PodcastDetailView(client: client, item: item)
-                }
-            }
+            .libraryDestinations(client: client)
             .hidesNavigationBar()
         }
         .sheet(isPresented: $showsAccount) {
-            AccountSheet(app: app, client: client)
+            SettingsSheet(app: app, client: client)
         }
     }
 
@@ -56,13 +51,13 @@ struct LibraryView: View {
                 Text(client.serverURL.host() ?? "Server").lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
             .background(Theme.raised, in: .capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Server and account")
+        .accessibilityLabel("Settings")
     }
 
     @ViewBuilder
@@ -75,7 +70,7 @@ struct LibraryView: View {
                     RetryMessage(message: message) { await model.load(preferring: storedLibraryID) }
                 } else {
                     Text("This server has no libraries you can see.")
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                 }
             }
@@ -86,7 +81,7 @@ struct LibraryView: View {
             }
             if let message = model.errorMessage {
                 Text(message)
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 20)
             }
@@ -106,7 +101,7 @@ struct LibraryView: View {
                         Task { await model.select(library.id) }
                     } label: {
                         Text(library.name)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 36)
                             .foregroundStyle(selected ? Theme.background : Theme.text)
@@ -145,13 +140,13 @@ struct LibraryView: View {
                 SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "Shows" : "All books")
                 Spacer()
                 Text("Newest first")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .padding(.trailing, 20)
             }
             if model.items.isEmpty && !model.isLoading {
                 Text("Nothing in this library yet.")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 20)
             }
@@ -173,6 +168,18 @@ struct LibraryView: View {
     }
 }
 
+extension View {
+    /// Book and podcast screens for `NavigationLink(value: LibraryItem)`.
+    func libraryDestinations(client: APIClient) -> some View {
+        navigationDestination(for: LibraryItem.self) { item in
+            switch item.mediaType {
+            case .book: BookDetailView(client: client, item: item)
+            case .podcast: PodcastDetailView(client: client, item: item)
+            }
+        }
+    }
+}
+
 /// A Continue Listening tile: cover, progress and time left.
 private struct ShelfTile: View {
     let item: LibraryItem
@@ -185,12 +192,12 @@ private struct ShelfTile: View {
             if let progress {
                 ProgressBar(fraction: progress.progress)
                 Text(Format.duration(progress.remaining) + " left")
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(Theme.secondary)
             }
             if let episode = item.recentEpisode {
                 Text(episode.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .lineLimit(2)
             }
         }
@@ -213,7 +220,7 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 20, weight: .bold))
+            .font(.title3.weight(.bold))
             .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, 20)
     }
@@ -243,78 +250,13 @@ struct RetryMessage: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(message)
-                .font(.system(size: 14))
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
             Button("Try again") { Task { await retry() } }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
         }
         .padding(.horizontal, 40)
-    }
-}
-
-/// Server and account details, with Sign out.
-struct AccountSheet: View {
-    let app: AppModel
-    let client: APIClient
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(Player.self) private var player
-    @State private var isSigningOut = false
-
-    var body: some View {
-        ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text("Account")
-                    .font(.system(size: 20, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(minHeight: 44)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                row("Server", client.serverURL.absoluteString)
-                Divider().overlay(Theme.hairline)
-                row("Signed in as", client.username)
-            }
-            .padding(.horizontal, 14)
-            .background(Theme.surface, in: .rect(cornerRadius: 14))
-            DownloadsSection()
-            Button(role: .destructive) {
-                isSigningOut = true
-                Task {
-                    await player.stop() // saves the position while the session is still valid
-                    await app.signOut()
-                }
-            } label: {
-                Text("Sign out")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Theme.raised, in: .rect(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accent)
-            .disabled(isSigningOut)
-        }
-        .padding(20)
-        }
-        .background(Theme.background)
-        .foregroundStyle(Theme.text)
-        .presentationDetents([.medium, .large])
-        .preferredColorScheme(.dark)
-    }
-
-    private func row(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundStyle(Theme.secondary)
-            Spacer()
-            Text(value).lineLimit(1).truncationMode(.middle)
-        }
-        .font(.system(size: 15))
-        .frame(minHeight: 48)
-        .accessibilityElement(children: .combine)
     }
 }

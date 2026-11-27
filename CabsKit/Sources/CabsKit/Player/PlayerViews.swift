@@ -18,10 +18,10 @@ struct MiniPlayer: View {
                                 .frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(loaded.title)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.subheadline.weight(.semibold))
                                     .lineLimit(1)
                                 Text(subtitle(loaded))
-                                    .font(.system(size: 13))
+                                    .font(.footnote)
                                     .foregroundStyle(Theme.secondary)
                                     .lineLimit(1)
                             }
@@ -41,14 +41,14 @@ struct MiniPlayer: View {
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
                     Button {
-                        Task { await player.skip(by: Player.skipForwardSeconds) }
+                        Task { await player.skip(by: player.skipForwardSeconds) }
                     } label: {
-                        Image(systemName: "goforward.30")
+                        Image(systemName: "goforward.\(Int(player.skipForwardSeconds))")
                             .font(.system(size: 22))
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Forward 30 seconds")
+                    .accessibilityLabel("Forward \(Int(player.skipForwardSeconds)) seconds")
                 }
                 ProgressBar(fraction: player.duration > 0 ? player.currentTime / player.duration : 0, height: 2)
             }
@@ -124,7 +124,7 @@ struct PlayerView: View {
                 .accessibilityLabel("Close player")
                 Spacer()
                 Text(loaded.isEpisode ? item.title.uppercased() : (loaded.isLocal ? "AUDIOBOOK · DOWNLOADED" : "AUDIOBOOK"))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .tracking(0.5)
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
@@ -139,16 +139,16 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let chapter = timeline.chapter(at: time), let number = timeline.chapterNumber(at: time) {
                     Text("\(chapter.title) · \(number) of \(timeline.chapters.count)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.accent)
                         .lineLimit(1)
                 }
                 Text(loaded.title)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.title2.weight(.bold))
                     .lineLimit(2)
                 if let author = loaded.author {
                     Text(author)
-                        .font(.system(size: 15))
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                 }
             }
@@ -200,7 +200,7 @@ struct PlayerView: View {
                 Spacer()
                 Text("−" + Format.clock(range.upperBound - time))
             }
-            .font(.system(size: 12, weight: .medium).monospacedDigit())
+            .font(.caption.weight(.medium).monospacedDigit())
             .foregroundStyle(Theme.secondary)
             .accessibilityHidden(true)
         }
@@ -212,8 +212,8 @@ struct PlayerView: View {
                 await player.previousChapter()
             }
             Spacer()
-            transportButton("gobackward.15", "Back 15 seconds", size: 30) {
-                await player.skip(by: -Player.skipBackSeconds)
+            transportButton("gobackward.\(Int(player.skipBackSeconds))", "Back \(Int(player.skipBackSeconds)) seconds", size: 30) {
+                await player.skip(by: -player.skipBackSeconds)
             }
             Spacer()
             Button(action: player.togglePlayPause) {
@@ -226,8 +226,8 @@ struct PlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
             Spacer()
-            transportButton("goforward.30", "Forward 30 seconds", size: 30) {
-                await player.skip(by: Player.skipForwardSeconds)
+            transportButton("goforward.\(Int(player.skipForwardSeconds))", "Forward \(Int(player.skipForwardSeconds)) seconds", size: 30) {
+                await player.skip(by: player.skipForwardSeconds)
             }
             Spacer()
             transportButton("forward.end.fill", "Next chapter", size: 22, disabled: timeline.nextChapterStart(after: player.currentTime) == nil) {
@@ -293,12 +293,12 @@ struct PlayerView: View {
     private func controlLabel(title: String? = nil, symbol: String? = nil, caption: String, highlighted: Bool = false) -> some View {
         VStack(spacing: 4) {
             if let title {
-                Text(title).font(.system(size: 16, weight: .bold).monospacedDigit())
+                Text(title).font(.callout.weight(.bold).monospacedDigit())
             }
             if let symbol {
                 Image(systemName: symbol).font(.system(size: 17))
             }
-            Text(caption).font(.system(size: 11)).lineLimit(1)
+            Text(caption).font(.caption2).lineLimit(1)
         }
         .foregroundStyle(highlighted ? Theme.accent : Theme.text)
         .frame(maxWidth: .infinity, minHeight: 56)
@@ -316,10 +316,10 @@ private struct ChapterList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Chapters").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Chapters").font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Done") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .frame(minHeight: 44)
             }
             .padding(.horizontal, 8)
@@ -334,11 +334,11 @@ private struct ChapterList: View {
                             } label: {
                                 HStack {
                                     Text(chapter.title)
-                                        .font(.system(size: 15, weight: isCurrent ? .bold : .medium))
+                                        .font(.subheadline.weight(isCurrent ? .bold : .medium))
                                         .foregroundStyle(isCurrent ? Theme.accent : Theme.text)
                                     Spacer()
                                     Text(Format.duration(chapter.end - chapter.start))
-                                        .font(.system(size: 13).monospacedDigit())
+                                        .font(.footnote.monospacedDigit())
                                         .foregroundStyle(Theme.secondary)
                                 }
                                 .padding(.horizontal, 8)

@@ -107,31 +107,31 @@ struct DownloadsSection: View {
         let downloads = player.downloads.completed
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Downloads").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Downloads").font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !downloads.isEmpty {
                     Text(ByteCountFormatter.string(fromByteCount: player.downloads.totalBytes, countStyle: .file))
-                        .font(.system(size: 13))
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                 }
             }
             if downloads.isEmpty {
                 Text("Download books and episodes to listen without a connection.")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(downloads) { download in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(download.entry.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                Text(download.entry.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 if let subtitle = download.entry.subtitle {
-                                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
+                                    Text(subtitle).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
                                 }
                             }
                             Spacer()
                             Text(ByteCountFormatter.string(fromByteCount: download.bytes, countStyle: .file))
-                                .font(.system(size: 13).monospacedDigit())
+                                .font(.footnote.monospacedDigit())
                                 .foregroundStyle(Theme.secondary)
                             Button { player.downloads.delete(download.id) } label: {
                                 Image(systemName: "trash").frame(width: 44, height: 44)

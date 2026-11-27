@@ -25,7 +25,7 @@ struct ConnectView: View {
                     }
                     if let message = model.errorMessage {
                         Text(message)
-                            .font(.system(size: 14))
+                            .font(.subheadline)
                             .foregroundStyle(Theme.accent)
                     }
                     actionButton
@@ -41,7 +41,7 @@ struct ConnectView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             Text("Cabs talks only to your own server. Your sign-in stays in the Keychain.")
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(Theme.tertiary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -61,10 +61,10 @@ struct ConnectView: View {
                 .background(Theme.accent, in: .rect(cornerRadius: 16))
                 .accessibilityHidden(true)
             Text("Cabs")
-                .font(.system(size: 40, weight: .semibold, design: .serif))
+                .font(.system(.largeTitle, design: .serif, weight: .semibold))
                 .padding(.top, 8)
             Text("Your Audiobookshelf books and podcasts, in one queue.")
-                .font(.system(size: 16))
+                .font(.callout)
                 .foregroundStyle(Theme.secondary)
         }
     }
@@ -81,14 +81,14 @@ struct ConnectView: View {
                     .accessibilityLabel("Server address")
                 if model.server != nil {
                     Label("Found", systemImage: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.positive)
                 }
             }
             .modifier(FieldBox())
             if model.isInsecure {
                 Text("This address uses http, so your password is sent unencrypted.")
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(Theme.accent)
             }
         }
@@ -147,7 +147,7 @@ struct ConnectView: View {
             if status.allowsPasswordLogin {
                 HStack(spacing: 12) {
                     Rectangle().fill(Theme.hairline).frame(height: 1)
-                    Text("or").font(.system(size: 13)).foregroundStyle(Theme.tertiary)
+                    Text("or").font(.footnote).foregroundStyle(Theme.tertiary)
                     Rectangle().fill(Theme.hairline).frame(height: 1)
                 }
                 .accessibilityHidden(true)
@@ -159,7 +159,7 @@ struct ConnectView: View {
                     Image(systemName: "lock")
                     Text(status.ssoButtonTitle)
                 }
-                .font(.system(size: 16, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .foregroundStyle(status.allowsPasswordLogin ? Theme.text : Theme.onAccent)
                 .background(status.allowsPasswordLogin ? Theme.raised : Theme.accent, in: .rect(cornerRadius: 14))
@@ -189,7 +189,7 @@ struct ConnectView: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Theme.secondary)
             .accessibilityHidden(true)
     }
@@ -199,7 +199,7 @@ private struct FieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
-            .font(.system(size: 16))
+            .font(.callout)
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)
             .frame(minHeight: 52)

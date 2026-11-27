@@ -21,18 +21,18 @@ struct BookDetailView: View {
                         .frame(width: 148)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(book.title)
-                            .font(.system(size: 24, weight: .bold))
+                            .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         if let author = book.author {
-                            Text(author).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent)
+                            Text(author).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
                         }
                         if let narrator = book.narrator {
-                            Text("Read by \(narrator)").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                            Text("Read by \(narrator)").font(.footnote).foregroundStyle(Theme.secondary)
                         }
                         if let series = book.series {
-                            Text(series).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                            Text(series).font(.footnote).foregroundStyle(Theme.secondary)
                         }
-                        Text(summary).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                        Text(summary).font(.footnote).foregroundStyle(Theme.secondary)
                     }
                 }
 
@@ -40,7 +40,7 @@ struct BookDetailView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressBar(fraction: position.finished ? 1 : position.time / max(book.media.duration ?? 1, 1), height: 4)
                         Text(progressText(position))
-                            .font(.system(size: 13))
+                            .font(.footnote)
                             .foregroundStyle(Theme.secondary)
                     }
                 }
@@ -63,7 +63,7 @@ struct BookDetailView: View {
 
                 if let description = book.media.metadata.description.map(Format.plainText), !description.isEmpty {
                     Text(description)
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .lineSpacing(3)
                         .foregroundStyle(Theme.text.opacity(0.85))
                 }
@@ -138,9 +138,9 @@ struct BookDetailView: View {
     private func chapterList(_ chapters: [Chapter]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Chapters").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Chapters").font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("\(chapters.count)").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                Text("\(chapters.count)").font(.footnote).foregroundStyle(Theme.secondary)
             }
             ForEach(chapters) { chapter in
                 let state = chapterState(chapter)
@@ -152,16 +152,16 @@ struct BookDetailView: View {
                         case .upcoming: Color.clear
                         }
                     }
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                     .foregroundStyle(state == .current ? Theme.accent : Theme.tertiary)
                     .frame(width: 22)
                     .accessibilityHidden(true)
                     Text(chapter.title)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(state == .done ? Theme.secondary : state == .current ? Theme.accent : Theme.text)
                     Spacer()
                     Text(Format.duration(chapter.end - chapter.start))
-                        .font(.system(size: 13).monospacedDigit())
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(Theme.secondary)
                 }
                 .frame(minHeight: 48)
@@ -232,11 +232,11 @@ struct PodcastDetailView: View {
                         .frame(width: 96)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(podcast.title)
-                            .font(.system(size: 24, weight: .bold))
+                            .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         if let count = detail?.media.episodes?.count ?? podcast.media.numEpisodes {
                             Text(count == 1 ? "1 episode" : "\(count) episodes")
-                                .font(.system(size: 14))
+                                .font(.subheadline)
                                 .foregroundStyle(Theme.secondary)
                         }
                     }
@@ -246,7 +246,7 @@ struct PodcastDetailView: View {
 
                 if let description = podcast.media.metadata.description.map(Format.plainText), !description.isEmpty {
                     Text(description)
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .lineLimit(4)
                         .foregroundStyle(Theme.text.opacity(0.85))
                 }
@@ -258,7 +258,7 @@ struct PodcastDetailView: View {
                 if !episodes.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Episodes")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.title3.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                             .padding(.bottom, 4)
                         ForEach(episodes) { episode in
@@ -317,7 +317,7 @@ private struct EpisodeRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(episode.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(progress?.isFinished == true ? Theme.tertiary : Theme.text)
                     .lineLimit(2)
                 HStack(spacing: 4) {
@@ -328,13 +328,13 @@ private struct EpisodeRow: View {
                     }
                     Text(meta)
                 }
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
             }
             Spacer()
             if let tag {
                 Text(tag)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .foregroundStyle(progress?.isFinished == true ? Theme.tertiary : Theme.text)

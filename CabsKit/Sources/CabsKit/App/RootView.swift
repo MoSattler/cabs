@@ -64,6 +64,10 @@ struct MainTabView: View {
             LibraryView(app: app, client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
+
+            SearchView(client: client)
+                .miniPlayerInset(client: client) { showsPlayer = true }
+                .tabItem { Label("Search", systemImage: "magnifyingglass") }
         }
         .environment(player)
         .environment(inbox)
@@ -110,9 +114,9 @@ struct EmptyStateView: View {
                     .foregroundStyle(Theme.tertiary)
                     .accessibilityHidden(true)
                 Text(heading)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.weight(.semibold))
                 Text(message)
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
             }
@@ -136,7 +140,7 @@ struct ScreenTitle<Trailing: View>: View {
     var body: some View {
         HStack {
             Text(title)
-                .font(.system(size: 34, weight: .bold))
+                .font(.largeTitle.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             trailing

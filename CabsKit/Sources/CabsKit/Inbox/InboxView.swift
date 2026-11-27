@@ -22,7 +22,7 @@ struct InboxView: View {
                         inbox.archiveAll()
                         showToast(count == 1 ? "Archived 1 item" : "Archived \(count) items")
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .frame(minHeight: 36)
                     .background(Theme.raised, in: .capsule)
@@ -42,7 +42,7 @@ struct InboxView: View {
                 .refreshable { await refresh() }
             } else {
                 Text(entries.count == 1 ? "1 new · tap to triage" : "\(entries.count) new · tap to triage")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)
@@ -97,7 +97,7 @@ struct InboxView: View {
         if let toast {
             HStack(spacing: 12) {
                 Text(toast)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button("Undo") {
@@ -105,7 +105,7 @@ struct InboxView: View {
                     toastTask?.cancel()
                     self.toast = nil
                 }
-                .font(.system(size: 14, weight: .bold))
+                .font(.subheadline.weight(.bold))
                 .foregroundStyle(Color(hex: 0x8A4B00))
                 .frame(minWidth: 44, minHeight: 40)
                 .buttonStyle(.plain)
@@ -141,7 +141,7 @@ private struct InboxRow: View {
                         HStack(spacing: 6) {
                             if entry.episode == nil {
                                 Text("BOOK")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.caption2.weight(.semibold))
                                     .tracking(0.4)
                                     .foregroundStyle(Color(hex: 0x6CB4FF))
                                     .padding(.horizontal, 5)
@@ -149,11 +149,11 @@ private struct InboxRow: View {
                                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color(hex: 0x2B4A6B)))
                             }
                             Text(entry.title)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.callout.weight(.semibold))
                                 .lineLimit(1)
                         }
                         Text(meta)
-                            .font(.system(size: 13))
+                            .font(.footnote)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
                     }
@@ -170,7 +170,7 @@ private struct InboxRow: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let blurb {
                         Text(blurb)
-                            .font(.system(size: 13))
+                            .font(.footnote)
                             .lineSpacing(2)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(3)
@@ -202,7 +202,7 @@ private struct InboxRow: View {
         Button { act(action) } label: {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(primary ? Theme.onAccent : Theme.text)
             .frame(maxWidth: .infinity, minHeight: 56)
@@ -229,7 +229,7 @@ struct EpisodeRoutePicker: View {
         let route = inbox.route(for: podcastID)
         VStack(alignment: .leading, spacing: 10) {
             Text("New episodes go to")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.secondary)
             Picker("New episodes go to", selection: Binding(get: { route }, set: { inbox.setRoute($0, for: podcastID) })) {
                 Text("Inbox").tag(InboxStore.Route.inbox)
@@ -239,7 +239,7 @@ struct EpisodeRoutePicker: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             Text(help(route))
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
         }
         .padding(14)

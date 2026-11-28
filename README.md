@@ -10,6 +10,7 @@ An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around 
 | `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
 | `Config/Info.plist` | Keys Xcode can't generate (App Transport Security). |
 | `design/` | Claude Design canvas source. |
+| `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
 | `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
 | `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
 

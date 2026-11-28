@@ -226,6 +226,19 @@
 				border-color: var(--accent-hi);
 				background: var(--accent-hi);
 			}
+			/* Not a link yet: Cabs has no App Store page. */
+			.button.soon,
+			.button.soon:hover {
+				border-style: dashed;
+				background: transparent;
+				color: var(--secondary);
+				cursor: default;
+			}
+			.button.soon small {
+				color: var(--tertiary);
+				font-size: 0.8125rem;
+				font-weight: 500;
+			}
 			.tags {
 				margin-top: 20px;
 				color: var(--tertiary);
@@ -480,6 +493,8 @@
 					<div class="actions">
 						<a class="button primary" href="#get">Get Cabs</a>
 						<a class="button" href="https://github.com/MoSattler/cabs">View on GitHub</a>
+						<!-- Once Cabs is on the App Store: an <a> with its link, without "soon". -->
+						<span class="button soon">App Store <small>coming soon</small></span>
 					</div>
 					<p class="tags">Free and open source · MIT · iPhone · Early days</p>
 				</div>

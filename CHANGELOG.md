@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/MoSattler/cabs/compare/v0.2.0...v0.3.0) (2026-11-28)
+
+
+### Features
+
+* Settings shows which version and build you have, with links to the website, support, privacy policy and source code ([5ee90ec](https://github.com/MoSattler/cabs/commit/5ee90ecd8979f8383e50229dd9d9e05ef3af9a63))
+
 ## [0.2.0](https://github.com/MoSattler/cabs/compare/v0.1.1...v0.2.0) (2026-11-28)
 
 

@@ -105,8 +105,6 @@ struct InboxView: View {
                 inbox.archive(entry)
             }
         }
-        // Archiving takes it out of sight, so it can be undone; what is queued is in the Queue.
-        if action == .archive { showToast("Archived \(entry.title)") }
     }
 
     private func showToast(_ message: String) {

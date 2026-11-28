@@ -22,9 +22,9 @@ final class PodcastSearchModel {
     /// The podcasts whose feed is being read, and what went wrong for those it failed for.
     private(set) var loadingFeeds: Set<Int> = []
     private(set) var feedErrors: [Int: String] = [:]
-    /// Feeds and directory ids of the podcasts the server has.
-    private var subscribedFeeds: Set<String> = []
-    private var subscribedIDs: Set<String> = []
+    /// The podcasts the server has, by feed and by directory id.
+    private var byFeed: [String: LibraryItem] = [:]
+    private var byDirectoryID: [String: LibraryItem] = [:]
 
     private let client: APIClient
     private let country: String
@@ -35,7 +35,12 @@ final class PodcastSearchModel {
     }
 
     func isInLibrary(_ podcast: FoundPodcast) -> Bool {
-        subscribedIDs.contains(String(podcast.id)) || podcast.feedUrl.map(subscribedFeeds.contains) == true
+        libraryItem(for: podcast) != nil
+    }
+
+    /// The server's own podcast for one the directory found, if it has it.
+    func libraryItem(for podcast: FoundPodcast) -> LibraryItem? {
+        byDirectoryID[String(podcast.id)] ?? podcast.feedUrl.flatMap { byFeed[$0] }
     }
 
     /// What the server already has, and whether this account may add to it.
@@ -44,8 +49,10 @@ final class PodcastSearchModel {
         guard let libraries = try? await client.libraries() else { return }
         for library in libraries where library.mediaType == .podcast {
             guard let items = try? await client.allItems(in: library.id) else { continue }
-            subscribedFeeds.formUnion(items.compactMap(\.media.metadata.feedUrl))
-            subscribedIDs.formUnion(items.compactMap(\.media.metadata.itunesId))
+            for item in items {
+                if let feed = item.media.metadata.feedUrl { byFeed[feed] = item }
+                if let id = item.media.metadata.itunesId { byDirectoryID[id] = item }
+            }
         }
     }
 
@@ -121,13 +128,14 @@ final class PodcastSearchModel {
                 adding[podcast.id] = .failed("Your server couldn't create the folder “\(path)”. Audiobookshelf must be able to create folders in its podcast library's folder; check how that folder is set up on the server.")
                 return
             }
-            subscribedFeeds.insert(feedURL)
-            subscribedIDs.insert(String(podcast.id))
-            adding[podcast.id] = nil
             if let latest = feed.latestEpisode {
                 // The podcast is added either way; the episode can be fetched on the server later.
                 try? await client.downloadEpisodes([latest], of: item.id)
             }
+            // Only now: the podcast's page opens on this, and finds the episode on its way.
+            byFeed[feedURL] = item
+            byDirectoryID[String(podcast.id)] = item
+            adding[podcast.id] = nil
         } catch {
             adding[podcast.id] = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }

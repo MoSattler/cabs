@@ -230,6 +230,19 @@ extension APIClient {
     }
 
     /// `POST /api/podcasts/:id/download-episodes`, with episodes as the feed gave them.
+    /// How many episodes of the podcast the server is fetching or about to. From the library's
+    /// download queue ("Get a Library's Podcast Episode Downloads"), which, unlike the
+    /// podcast's own, includes the episode being fetched right now.
+    func episodeDownloads(of podcast: LibraryItem) async throws -> Int {
+        struct Payload: Decodable {
+            struct Download: Decodable { let libraryItemId: String? }
+            let currentDownload: Download?
+            let queue: [Download]
+        }
+        let payload = try await send("api/libraries/\(podcast.libraryId)/episode-downloads").decode(Payload.self)
+        return ([payload.currentDownload].compactMap(\.self) + payload.queue).count { $0.libraryItemId == podcast.id }
+    }
+
     func downloadEpisodes(_ episodes: [JSONValue], of podcastID: String) async throws {
         _ = try await send("api/podcasts/\(podcastID)/download-episodes", method: "POST", json: episodes)
     }

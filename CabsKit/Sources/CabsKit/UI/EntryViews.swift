@@ -6,6 +6,8 @@ struct EntryCover: View {
     /// The badge at the cover's top leading corner.
     enum Mark {
         case playing, paused, queued, played
+        /// Waiting in the Inbox: Castro's blue dot.
+        case inbox
 
         var symbol: String {
             switch self {
@@ -13,6 +15,7 @@ struct EntryCover: View {
             case .paused: "pause.fill"
             case .queued: "arrow.turn.down.right"
             case .played: "checkmark"
+            case .inbox: "circle.fill"
             }
         }
 
@@ -22,7 +25,12 @@ struct EntryCover: View {
             case .paused: "Paused"
             case .queued: "In the Queue"
             case .played: "Played"
+            case .inbox: "In the Inbox"
             }
+        }
+
+        var colors: (symbol: Color, badge: Color) {
+            self == .inbox ? (.white, Theme.inbox) : (Theme.onAccent, Theme.accent)
         }
     }
 
@@ -57,9 +65,9 @@ struct EntryCover: View {
                 if let mark {
                     Image(systemName: mark.symbol)
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.onAccent)
+                        .foregroundStyle(mark.colors.symbol)
                         .frame(width: 22, height: 22)
-                        .background(Theme.accent, in: .circle)
+                        .background(mark.colors.badge, in: .circle)
                         .offset(x: -5, y: -5)
                         .accessibilityLabel(mark.label)
                 }

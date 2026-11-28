@@ -17,7 +17,9 @@ struct SearchView: View {
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
+        // The same stack as the other tabs: a podcast the server has opens as its own page,
+        // and its episodes lead on from there.
+        TabStack(client: client) {
             List(model.results) { podcast in
                 NavigationLink(value: podcast) {
                     HStack(spacing: 12) {
@@ -47,7 +49,7 @@ struct SearchView: View {
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Find podcasts")
             .fieldTraits(.search)
-            .navigationDestination(for: FoundPodcast.self) { FoundPodcastPage(podcast: $0, model: model) }
+            .navigationDestination(for: FoundPodcast.self) { FoundPodcastPage(podcast: $0, model: model, client: client) }
             .task { await model.load() }
             .task(id: query) {
                 // Wait for a pause in typing before asking the server.
@@ -95,6 +97,7 @@ struct PodcastArtwork: View {
 private struct FoundPodcastPage: View {
     let podcast: FoundPodcast
     let model: PodcastSearchModel
+    let client: APIClient
 
     enum Order: String, CaseIterable { case newest = "Newest", oldest = "Oldest" }
 
@@ -119,6 +122,16 @@ private struct FoundPodcastPage: View {
     }
 
     var body: some View {
+        if let item = model.libraryItem(for: podcast) {
+            // The server has it (or just got it): its own page, as in Castro, where a podcast
+            // you subscribe to turns into the one in your library.
+            PodcastDetailView(client: client, item: item)
+        } else {
+            found
+        }
+    }
+
+    private var found: some View {
         SearchAware { isSearching in
             // As in Castro, a search has the screen to itself.
             let searching = isSearching || !trimmedQuery.isEmpty
@@ -228,11 +241,7 @@ private struct FoundPodcastPage: View {
     /// Castro's Subscribe: here it adds the podcast to the server, which follows it from then on.
     @ViewBuilder
     private var subscribe: some View {
-        if model.isInLibrary(podcast) {
-            Label("On your server", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.positive)
-        } else if model.adding[podcast.id] == .working {
+        if model.adding[podcast.id] == .working {
             ProgressView().accessibilityLabel("Subscribing")
         } else if model.canAdd == true {
             VStack(alignment: .leading, spacing: 8) {

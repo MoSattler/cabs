@@ -76,6 +76,8 @@ enum PodcastStub {
         await model.add(podcast)
         #expect(model.adding[podcast.id] == nil)
         #expect(model.isInLibrary(podcast))
+        // From then on it is the server's podcast: its page is the library's.
+        #expect(model.libraryItem(for: podcast)?.id == "e96e0db1-9833-4341-82ae-44240c43c30f")
 
         #expect(server.requests(to: "/api/podcasts/feed").first?.jsonBody?["rssFeed"] as? String == "https://example.com/revolutions.xml")
         let created = try #require(server.requests(to: "/api/podcasts").first?.jsonBody)

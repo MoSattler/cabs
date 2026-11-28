@@ -217,9 +217,12 @@ struct PodcastDetailView: View {
     }
 
     @Environment(Player.self) private var player
+    @Environment(InboxStore.self) private var inbox
     @State private var detail: LibraryItem?
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var errorMessage: String?
+    /// How many episodes the server is fetching for this podcast right now.
+    @State private var incoming = 0
     @State private var filter = Filter.newest
     @State private var query = ""
     @State private var expanded: ProgressKey?
@@ -277,7 +280,28 @@ struct PodcastDetailView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .task { await load() }
+        .task {
+            // Asked before loading, so an episode that arrives meanwhile isn't missed.
+            let pending = (try? await client.episodeDownloads(of: item)) ?? 0
+            await load()
+            await follow(pending)
+        }
+    }
+
+    /// While the server is fetching episodes of this podcast (it was just subscribed to, or
+    /// its schedule found new ones), says so; once they are there, shows them and has the
+    /// Inbox take them in.
+    private func follow(_ pending: Int) async {
+        var count = pending
+        while count > 0, !Task.isCancelled {
+            incoming = count
+            try? await Task.sleep(for: .seconds(2))
+            count = (try? await client.episodeDownloads(of: item)) ?? 0
+        }
+        incoming = 0
+        guard pending > 0, !Task.isCancelled else { return }
+        await load()
+        try? await inbox.refresh(client: client, queue: player.queue, progress: progress)
     }
 
     private func episodeList(_ entries: [MediaEntry], searching: Bool) -> some View {
@@ -292,6 +316,16 @@ struct PodcastDetailView: View {
                 }
                 if let message = errorMessage {
                     LoadFailedView(message: message) { await load() }
+                }
+                if incoming > 0, !searching {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(incoming == 1 ? "Your server is fetching an episode…" : "Your server is fetching \(incoming) episodes…")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
                 if detail != nil, entries.isEmpty, !trimmedQuery.isEmpty {
                     ContentUnavailableView.search(text: trimmedQuery)
@@ -362,6 +396,7 @@ struct PodcastDetailView: View {
         if player.currentKey == entry.id { return player.isPlaying ? .playing : .paused }
         // What is in the Queue is to be heard, also when it was heard before.
         if player.queue.contains(entry.id) { return .queued }
+        if inbox.entries.contains(where: { $0.id == entry.id }) { return .inbox }
         return progress[entry.id]?.isFinished == true ? .played : nil
     }
 

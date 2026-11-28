@@ -12,6 +12,8 @@ public enum Theme {
     public static let accent = Color(hex: 0xF4A72A)
     static let onAccent = Color(hex: 0x1A1203)
     static let positive = Color(hex: 0x7BD389)
+    /// The Inbox's blue, after Castro's.
+    static let inbox = Color(hex: 0x3D7BD9)
 
     /// The Queue's symbol, after Castro's: what plays, on top of what comes after it.
     static let queueSymbol = "play.square.stack"

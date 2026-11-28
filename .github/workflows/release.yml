@@ -1,0 +1,67 @@
+# Releases Cabs (README.md › Release). release-please keeps a release PR open from the Conventional Commits
+# on main. Merging it tags the version and publishes a GitHub release, and the app-store job then builds
+# that version, uploads it to App Store Connect and submits it for review.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
+      notes: ${{ steps.release.outputs.body }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+  app-store:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: xcode-27
+    # The App Store Connect key lives in this environment, which only main can use, after an approval.
+    environment: app-store
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Built unsigned, so this step needs no credentials. Exporting signs it.
+      - name: Archive
+        run: >-
+          xcodebuild archive -project Cabs.xcodeproj -scheme Cabs -configuration Release
+          -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Cabs.xcarchive"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Sign and upload to App Store Connect
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          (umask 077 && printf '%s\n' "$ASC_KEY" > "$RUNNER_TEMP/AuthKey.p8")
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Cabs.xcarchive" \
+            -exportOptionsPlist Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Submit for review
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+          RELEASE_NOTES: ${{ needs.release-please.outputs.notes }}
+        run: swift scripts/submit-for-review.swift

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/MoSattler/cabs/compare/v0.3.0...v1.0.0) (2026-11-28)
+
+
+### Miscellaneous Chores
+
+* release 1.0.0 ([5f451fd](https://github.com/MoSattler/cabs/commit/5f451fdc8fef2992dff1493642326e444fb5b56b))
+
 ## [0.3.0](https://github.com/MoSattler/cabs/compare/v0.2.0...v0.3.0) (2026-11-28)
 
 

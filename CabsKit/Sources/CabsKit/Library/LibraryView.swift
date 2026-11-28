@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Library tab: an A–Z list with a search field and a letter index, of the podcasts, the
-/// books, or both together.
+/// Library tab: an A–Z list with a search field and a letter index, of the podcasts or of
+/// the books.
 struct LibraryView: View {
     let app: AppModel
     let client: APIClient
@@ -50,7 +50,7 @@ struct LibraryView: View {
     private var content: some View {
         // With only books or only podcasts there is nothing to choose, and no stored choice
         // may hide them.
-        let kind = model.hasBothKinds ? kind : .all
+        let kind = model.hasBothKinds ? kind : nil
         let sections = model.sections(matching: query, kind: kind)
         return List {
             if model.hasBothKinds {

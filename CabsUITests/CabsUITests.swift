@@ -43,18 +43,19 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch.waitForExistence(timeout: 15))
         attachScreenshot("queue-after-sign-in")
 
-        // Library: the podcasts, the books, or both in one A–Z list.
+        // Library: the podcasts or the books, A–Z. Podcasts come first.
         app.tabBars.buttons["Library"].tap()
         let pride = app.buttons["Pride and Prejudice, Jane Austen"].firstMatch
         let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
+        // (The choice is remembered, so an earlier run may have left it on Books.)
         XCTAssertTrue(app.buttons["Podcasts"].waitForExistence(timeout: 15))
         app.buttons["Podcasts"].tap()
         XCTAssertTrue(show.waitForExistence(timeout: 15))
         XCTAssertFalse(pride.exists, "only podcasts")
-        app.buttons["All"].tap()
-        XCTAssertTrue(pride.waitForExistence(timeout: 5))
-        XCTAssertTrue(show.exists, "podcasts are in the same list as books")
         attachScreenshot("library")
+        app.buttons["Books"].tap()
+        XCTAssertTrue(pride.waitForExistence(timeout: 5))
+        XCTAssertFalse(show.exists, "only books")
 
         // Book detail, then play: the mini player appears.
         pride.tap()
@@ -100,6 +101,7 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
 
         // A podcast: its own settings, and its episodes.
+        app.buttons["Podcasts"].tap()
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         show.tap()
         XCTAssertTrue(app.buttons["Newest"].waitForExistence(timeout: 10))

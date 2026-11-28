@@ -13,7 +13,7 @@ An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around 
 | `design/` | Claude Design canvas source. |
 | `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
 | `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
-| `scripts/` | A throwaway Audiobookshelf server for tests, the app icon generator (`make-icon.swift`) and the App Review submission (`submit-for-review.swift`). |
+| `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
 
 ## Run
 
@@ -55,12 +55,43 @@ TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=ro
 
 ## Release
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release, and their subjects become the changelog and the App Store's What's New, so write them for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.
 
-[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it with Apple's cloud-managed distribution certificate, uploads it to App Store Connect and runs `scripts/submit-for-review.swift`. That sets What's New and submits the version for review, and Apple releases it once it's approved. If a step fails, fix the cause and re-run the failed job.
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. If a step fails, fix the cause and re-run the failed job.
 
-Setup, once:
+Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, only on `main` and only after your approval. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
 
-1. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Admin role (cloud signing needs it) and download it.
-2. In the repository's Settings › Environments, create an environment named `app-store`. Limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets: `ASC_KEY_ID` (the key's ID), `ASC_ISSUER_ID` (the issuer ID above the list of keys) and `ASC_KEY` (the contents of the downloaded `.p8` file). As environment secrets, only that job can read them, and only after your approval.
-3. In Settings › Actions › General, allow GitHub Actions to create pull requests, so release-please can open its PR.
+Setup, once. The certificate and profile expire after a year, so each year redo steps 1 and 2 and their three secrets.
+
+1. In Xcode › Settings › Accounts › Manage Certificates, add an Apple Distribution certificate for GitHub, then Control-click it and export it as `Cabs.p12` with a password.
+2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/profiles/list), add an App Store Connect profile for `com.mosattler.cabs` with that certificate, name it `Cabs App Store` and download it.
+3. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Developer role and download it. This one doesn't expire.
+4. In TestFlight, make Me an internal group with automatic distribution on.
+5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets:
+
+   ```bash
+   base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store
+   ```
+
+   ```bash
+   gh secret set DIST_CERT_PASSWORD --env app-store
+   ```
+
+   ```bash
+   base64 -i Cabs_App_Store.mobileprovision | gh secret set APP_STORE_PROFILE --env app-store
+   ```
+
+   ```bash
+   gh secret set ASC_KEY --env app-store < AuthKey_KEYID.p8
+   ```
+
+   ```bash
+   gh secret set ASC_KEY_ID --env app-store
+   ```
+
+   ```bash
+   gh secret set ASC_ISSUER_ID --env app-store
+   ```
+
+   The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.
+6. In Settings › Actions › General, allow GitHub Actions to create pull requests, so release-please can open its PR.

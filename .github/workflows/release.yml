@@ -1,6 +1,6 @@
 # Releases Cabs (README.md › Release). release-please keeps a release PR open from the Conventional Commits
-# on main. Merging it tags the version and publishes a GitHub release, and the app-store job then builds
-# that version, uploads it to App Store Connect and submits it for review.
+# on main. Merging it tags the version and publishes a GitHub release, and the testflight job then builds
+# that version and uploads it to App Store Connect, where TestFlight gives it to the Me group.
 name: Release
 
 on:
@@ -18,21 +18,20 @@ jobs:
       pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
-      version: ${{ steps.release.outputs.version }}
-      notes: ${{ steps.release.outputs.body }}
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
 
-  app-store:
+  testflight:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: xcode-27
-    # The App Store Connect key lives in this environment, which only main can use, after an approval.
+    # The signing certificate and the App Store Connect key live in this environment, which only main can use,
+    # after an approval.
     environment: app-store
     permissions:
       contents: read
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +44,27 @@ jobs:
           -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Cabs.xcarchive"
           CODE_SIGNING_ALLOWED=NO
 
-      - name: Sign and upload to App Store Connect
+      # From GitHub's "Sign Xcode applications" guide, with the profile where Xcode 16 and later keep profiles.
+      - name: Install the signing certificate and profile
+        env:
+          DIST_CERT_P12: ${{ secrets.DIST_CERT_P12 }}
+          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+          APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          echo -n "$DIST_CERT_P12" | base64 --decode -o "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain"
+          security list-keychain -d user -s "$keychain"
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          echo -n "$APP_STORE_PROFILE" | base64 --decode -o "$profiles/cabs-app-store.mobileprovision"
+
+      - name: Sign and upload to TestFlight
         env:
           ASC_KEY: ${{ secrets.ASC_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -54,14 +73,5 @@ jobs:
           (umask 077 && printf '%s\n' "$ASC_KEY" > "$RUNNER_TEMP/AuthKey.p8")
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Cabs.xcarchive" \
             -exportOptionsPlist Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-
-      - name: Submit for review
-        env:
-          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          VERSION: ${{ needs.release-please.outputs.version }}
-          RELEASE_NOTES: ${{ needs.release-please.outputs.notes }}
-        run: swift scripts/submit-for-review.swift

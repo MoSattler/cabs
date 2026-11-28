@@ -67,30 +67,30 @@ Setup, once. The certificate and profile expire after a year, so each year redo 
 2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/profiles/list), add an App Store Connect profile for `com.mosattler.cabs` with that certificate, name it `Cabs App Store` and download it.
 3. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Developer role and download it. This one doesn't expire.
 4. In TestFlight, make Me an internal group with automatic distribution on.
-5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets:
+5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets from the folder with the downloaded files:
 
    ```bash
-   base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store
+   base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store --repo MoSattler/cabs
    ```
 
    ```bash
-   gh secret set DIST_CERT_PASSWORD --env app-store
+   gh secret set DIST_CERT_PASSWORD --env app-store --repo MoSattler/cabs
    ```
 
    ```bash
-   base64 -i Cabs_App_Store.mobileprovision | gh secret set APP_STORE_PROFILE --env app-store
+   base64 -i Cabs_App_Store.mobileprovision | gh secret set APP_STORE_PROFILE --env app-store --repo MoSattler/cabs
    ```
 
    ```bash
-   gh secret set ASC_KEY --env app-store < AuthKey_KEYID.p8
+   gh secret set ASC_KEY --env app-store --repo MoSattler/cabs < AuthKey_KEYID.p8
    ```
 
    ```bash
-   gh secret set ASC_KEY_ID --env app-store
+   gh secret set ASC_KEY_ID --env app-store --repo MoSattler/cabs
    ```
 
    ```bash
-   gh secret set ASC_ISSUER_ID --env app-store
+   gh secret set ASC_ISSUER_ID --env app-store --repo MoSattler/cabs
    ```
 
    The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.

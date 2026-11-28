@@ -56,14 +56,32 @@ final class LibraryModel {
     }
 
     /// The list by letter, narrowed to titles and authors that contain `query`.
-    func sections(matching query: String) -> [Section] {
-        Self.sections(of: items, matching: query)
+    /// What the list is narrowed to, in the order the choice offers them.
+    enum Kind: String, CaseIterable, Sendable {
+        case podcasts = "Podcasts", books = "Books", all = "All"
+
+        func has(_ item: LibraryItem) -> Bool {
+            switch self {
+            case .all: true
+            case .books: item.mediaType == .book
+            case .podcasts: item.mediaType == .podcast
+            }
+        }
     }
 
-    nonisolated static func sections(of items: [LibraryItem], matching query: String) -> [Section] {
+    /// Whether there is anything to choose between: both books and podcasts.
+    var hasBothKinds: Bool {
+        items.contains { $0.mediaType == .book } && items.contains { $0.mediaType == .podcast }
+    }
+
+    func sections(matching query: String, kind: Kind = .all) -> [Section] {
+        Self.sections(of: items, matching: query, kind: kind)
+    }
+
+    nonisolated static func sections(of items: [LibraryItem], matching query: String, kind: Kind = .all) -> [Section] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var byLetter: [String: [LibraryItem]] = [:]
-        for item in items where query.isEmpty || item.title.localizedStandardContains(query) || item.author?.localizedStandardContains(query) == true {
+        for item in items where kind.has(item) && (query.isEmpty || item.title.localizedStandardContains(query) || item.author?.localizedStandardContains(query) == true) {
             byLetter[indexLetter(for: item.sortTitle), default: []].append(item)
         }
         // "#" first, as in the index.

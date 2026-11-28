@@ -43,11 +43,16 @@ final class CabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pride and Prejudice")).firstMatch.waitForExistence(timeout: 15))
         attachScreenshot("queue-after-sign-in")
 
-        // Library: books and podcasts in one A–Z list.
+        // Library: the podcasts, the books, or both in one A–Z list.
         app.tabBars.buttons["Library"].tap()
         let pride = app.buttons["Pride and Prejudice, Jane Austen"].firstMatch
-        XCTAssertTrue(pride.waitForExistence(timeout: 15))
         let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Field Notes Radio")).firstMatch
+        XCTAssertTrue(app.buttons["Podcasts"].waitForExistence(timeout: 15))
+        app.buttons["Podcasts"].tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 15))
+        XCTAssertFalse(pride.exists, "only podcasts")
+        app.buttons["All"].tap()
+        XCTAssertTrue(pride.waitForExistence(timeout: 5))
         XCTAssertTrue(show.exists, "podcasts are in the same list as books")
         attachScreenshot("library")
 

@@ -11,7 +11,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Castro idea | Cabs | Backed by in ABS |
 |---|---|---|
 | Inbox | New podcast episodes + books newly added to a library | `recent-episodes`, library items sorted by `addedAt` |
-| Queue | One ordered list of books and episodes. Whatever is in progress on the server is in it | The order is local (ABS playlists belong to one library, so one playlist can't hold books and episodes together). Membership follows the server: `GET /api/me/items-in-progress` adds, finishing removes, and removing an entry calls `remove-from-continue-listening` |
+| Queue | One ordered list of books and episodes. Whatever is in progress on the server is in it | The order is local (ABS playlists belong to one library, so one playlist can't hold books and episodes together). Membership follows the server: `GET /api/me/items-in-progress` adds, finishing removes, and removing an entry calls `remove-from-continue-listening`. Queuing something already finished marks it unfinished on the server (`PATCH /api/me/progress/…` with `isFinished: false`), which puts it back at its start |
 | Bookmarks | Add, jump to and remove bookmarks in a book | `POST`/`DELETE /api/me/item/:id/bookmark`, `GET /api/me` |
 | Archive | Hidden from Inbox; still in Library | Local only (v1) |
 | Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1), `shows-<user>.json` |

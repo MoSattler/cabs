@@ -109,6 +109,9 @@ public final class Player {
     #if os(iOS)
     private let announcer = Announcer()
     #endif
+    /// Entries put in the Queue that the server may still call finished. Until it has been
+    /// told otherwise, a sync must not take them off the Queue for that.
+    private(set) var reopening: Set<ProgressKey> = []
     private var nowPlayingChapterID: Int?
     private var nowPlayingSleepNote: String?
     private let nowPlaying = NowPlaying()
@@ -391,6 +394,24 @@ public final class Player {
             if currentKey == key { await stop() }
             downloads.delete(key) // what is finished leaves the device
             try? await client.markFinished(key)
+        }
+    }
+
+    /// Puts an entry in the Queue. One that was heard to the end is to be heard again, so the
+    /// server is told it is unfinished; it then starts over.
+    @discardableResult
+    func enqueue(_ entry: MediaEntry, at position: QueueStore.Position) -> Task<Void, Never> {
+        queue.add(entry.item, episode: entry.episode, at: position, playing: currentKey)
+        reopening.insert(entry.id)
+        return Task { await reopenQueued() }
+    }
+
+    /// Tells the server about entries queued again. If it can't be reached they wait for the
+    /// next sync.
+    func reopenQueued() async {
+        for key in reopening {
+            guard (try? await client.startOverIfFinished(key)) != nil else { continue }
+            reopening.remove(key)
         }
     }
 

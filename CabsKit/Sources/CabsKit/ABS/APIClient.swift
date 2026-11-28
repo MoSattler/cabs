@@ -97,6 +97,20 @@ public actor APIClient {
         _ = try await send(path, method: "PATCH", json: Body())
     }
 
+    /// Marks a book or an episode that was heard to the end as not finished; the server then
+    /// puts it back at its start. Anything else is left as it is ("Get a Media Progress",
+    /// "Create/Update Media Progress").
+    public func startOverIfFinished(_ key: ProgressKey) async throws {
+        struct Body: Encodable { let isFinished = false }
+        let path = ["api/me/progress", key.itemID, key.episodeID].compactMap(\.self).joined(separator: "/")
+        do {
+            guard try await send(path).decode(MediaProgress.self).isFinished else { return }
+        } catch CabsError.server(status: 404, _) {
+            return // never listened to
+        }
+        _ = try await send(path, method: "PATCH", json: Body())
+    }
+
     /// "Remove an Item From Continue Listening": the server stops counting it as in progress
     /// until it is listened to again. The position is kept.
     public func removeFromContinueListening(progressID: String) async throws {

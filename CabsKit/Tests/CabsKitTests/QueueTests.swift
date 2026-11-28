@@ -182,6 +182,56 @@ extension Fixture {
         #expect(request.jsonBody?["isFinished"] as? Bool == true)
     }
 
+    /// Something heard to the end can be queued again. The server is told it is unfinished,
+    /// and until it knows, a sync leaves it in the Queue although the server calls it finished.
+    @Test func queuingSomethingPlayedAgainTellsTheServer() async throws {
+        let pride = try Fixture.decode(ItemsPage.self, "items-page").results[0]
+        let key = ProgressKey(itemID: pride.id)
+        let reopened = Flag(), down = Flag()
+        let server = StubServer { request in
+            var record = (try JSONSerialization.jsonObject(with: Fixture.data("me")) as! [String: Any])["mediaProgress"] as! [[String: Any]]
+            record[0]["isFinished"] = !reopened.isSet
+            switch (request.httpMethod ?? "GET", request.url!.path()) {
+            case ("GET", "/api/me"): return (200, StubServer.json(["mediaProgress": record]))
+            case (_, "/api/me/progress/\(pride.id)") where down.isSet: return (503, Data())
+            case ("GET", "/api/me/progress/\(pride.id)"): return (200, StubServer.json(record[0]))
+            case ("PATCH", "/api/me/progress/\(pride.id)"):
+                reopened.set()
+                return (200, Data())
+            default: return (404, Data())
+            }
+        }
+        let session = session(server)
+
+        // The server can't be reached: the entry waits in the Queue.
+        down.set()
+        await session.player.enqueue(MediaEntry(item: pride, episode: nil), at: .last).value
+        await session.syncQueue()
+        #expect(session.queue.contains(key))
+        #expect(session.player.reopening == [key])
+
+        // The next sync tells it, and from then on the server's word counts again.
+        down.clear()
+        await session.syncQueue()
+        let update = try #require(server.requests(to: "/api/me/progress/\(pride.id)").last)
+        #expect(update.httpMethod == "PATCH")
+        #expect(update.jsonBody?["isFinished"] as? Bool == false)
+        #expect(session.queue.contains(key))
+        #expect(session.player.reopening.isEmpty)
+    }
+
+    /// Queuing what was never finished changes nothing on the server.
+    @Test func queuingSomethingUnfinishedLeavesTheServerAlone() async throws {
+        let server = server()
+        let session = session(server)
+        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+
+        await session.player.enqueue(MediaEntry(item: moby, episode: nil), at: .last).value
+        #expect(session.queue.contains(ProgressKey(itemID: moby.id)))
+        #expect(session.player.reopening.isEmpty)
+        #expect(server.requests.allSatisfy { $0.httpMethod != "PATCH" })
+    }
+
     @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
         let server = server()
         let session = session(server)
@@ -219,6 +269,30 @@ extension LiveServerTests {
         await session.syncQueue()
         #expect(session.queue.contains(key), "listened to again: back")
         await session.player.removeFromQueue(key).value
+    }
+
+    /// An episode heard to the end goes back in the Queue: the server then has it unfinished
+    /// and at its start, so the next sync keeps it there.
+    @MainActor
+    @Test func aPlayedEpisodeCanBeQueuedAgain() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.allItems(in: podcasts.id).first { $0.title == "Field Notes Radio" })
+        let oldest = try #require(try await client.item(show.id).media.episodes?.min { ($0.publishedAt ?? 0) < ($1.publishedAt ?? 0) })
+        let entry = MediaEntry(item: show, episode: oldest)
+        try await client.markFinished(entry.id)
+
+        let session = Session(client: client, storage: .temporary)
+        await session.player.enqueue(entry, at: .last).value
+        let progress = try #require(try await client.mediaProgress()[entry.id])
+        #expect(!progress.isFinished)
+        #expect(progress.currentTime == 0)
+        await session.syncQueue()
+        #expect(session.queue.contains(entry.id))
+
+        // As it was: played.
+        await session.player.markPlayed(entry.id).value
     }
 
     /// The Queue and nothing else is kept on the device: entering the Queue downloads, leaving it

@@ -343,8 +343,9 @@ struct PodcastDetailView: View {
 
     private func mark(for entry: MediaEntry) -> EntryCover.Mark? {
         if player.currentKey == entry.id { return player.isPlaying ? .playing : .paused }
-        if progress[entry.id]?.isFinished == true { return .played }
-        return player.queue.contains(entry.id) ? .queued : nil
+        // What is in the Queue is to be heard, also when it was heard before.
+        if player.queue.contains(entry.id) { return .queued }
+        return progress[entry.id]?.isFinished == true ? .played : nil
     }
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
@@ -410,11 +411,11 @@ struct EntryActions {
             play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
                 before()
-                player.queue.add(entry.item, episode: entry.episode, at: .next, playing: player.currentKey)
+                player.enqueue(entry, at: .next)
             },
             .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
                 before()
-                player.queue.add(entry.item, episode: entry.episode, at: .last, playing: player.currentKey)
+                player.enqueue(entry, at: .last)
             },
             markPlayed,
         ]

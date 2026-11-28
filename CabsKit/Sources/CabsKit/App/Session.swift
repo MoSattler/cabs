@@ -70,8 +70,9 @@ public final class Session: Identifiable {
     /// server's progress, or nil when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
+        await player.reopenQueued()
         guard let progress = try? await client.mediaProgress() else { return nil }
-        queue.removeFinished(progress.filter { $0.key != player.currentKey })
+        queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
         let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
         // The server's list is cut at `limit`, newest first; every unfinished record covers it.
         if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {

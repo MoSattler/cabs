@@ -215,12 +215,12 @@ struct QueueActions: View {
 
     var body: some View {
         Button {
-            player.queue.add(item, episode: episode, at: .next, playing: player.currentKey)
+            player.enqueue(MediaEntry(item: item, episode: episode), at: .next)
         } label: {
             Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
         }
         Button {
-            player.queue.add(item, episode: episode, at: .last, playing: player.currentKey)
+            player.enqueue(MediaEntry(item: item, episode: episode), at: .last)
         } label: {
             Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
         }

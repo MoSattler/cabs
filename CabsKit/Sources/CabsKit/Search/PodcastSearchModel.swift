@@ -19,6 +19,9 @@ final class PodcastSearchModel {
     private(set) var adding: [Int: Adding] = [:]
     /// Feeds read so far, by the podcast's directory id. The server reads feeds for admins only.
     private(set) var feeds: [Int: PodcastFeed] = [:]
+    /// The podcasts whose feed is being read, and what went wrong for those it failed for.
+    private(set) var loadingFeeds: Set<Int> = []
+    private(set) var feedErrors: [Int: String] = [:]
     /// Feeds and directory ids of the podcasts the server has.
     private var subscribedFeeds: Set<String> = []
     private var subscribedIDs: Set<String> = []
@@ -71,8 +74,18 @@ final class PodcastSearchModel {
     /// The podcast's feed, for its page: its episodes and its own description. Nothing for
     /// accounts the server doesn't read feeds for.
     func loadFeed(of podcast: FoundPodcast) async {
-        guard feeds[podcast.id] == nil, let url = podcast.feedUrl else { return }
-        feeds[podcast.id] = try? await client.podcastFeed(url)
+        // Only admins get feeds read; for others the page simply has no episodes.
+        guard feeds[podcast.id] == nil, !loadingFeeds.contains(podcast.id), canAdd != false, let url = podcast.feedUrl else { return }
+        loadingFeeds.insert(podcast.id)
+        feedErrors[podcast.id] = nil
+        defer { loadingFeeds.remove(podcast.id) }
+        do {
+            feeds[podcast.id] = try await client.podcastFeed(url)
+        } catch {
+            // Leaving the page stops the request: nothing to report.
+            guard !Task.isCancelled else { return }
+            feedErrors[podcast.id] = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
     }
 
     /// Adds the podcast to the server's first podcast library, has the server follow its feed,

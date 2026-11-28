@@ -140,6 +140,24 @@ private struct FoundPodcastPage: View {
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
             }
+            if feed == nil, !searching {
+                // A big feed takes a while to come through the server: say so, and say when
+                // it failed, instead of showing a page with nothing on it.
+                Group {
+                    if model.loadingFeeds.contains(podcast.id) {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading description and episodes…").font(.subheadline).foregroundStyle(Theme.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    } else if let message = model.feedErrors[podcast.id] {
+                        LoadFailedView(message: message) { await model.loadFeed(of: podcast) }
+                    }
+                }
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            }
             if feed != nil {
                 if !searching {
                     Picker("Order", selection: $order) {

@@ -27,14 +27,14 @@ enum PodcastStub {
         ],
     ]])
 
-    static func server(type: String = "admin", create: Int = 200) -> StubServer {
+    static func server(type: String = "admin", create: Int = 200, feedDown: Flag = Flag()) -> StubServer {
         StubServer { request in
             switch (request.httpMethod ?? "GET", request.url?.path() ?? "") {
             case ("POST", "/api/authorize"): (200, StubServer.json(["user": ["id": "u1", "username": "reader", "type": type]]))
             case ("GET", "/api/libraries"): (200, libraries)
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)
-            case ("POST", "/api/podcasts/feed"): (200, feed)
+            case ("POST", "/api/podcasts/feed"): feedDown.isSet ? (502, Data()) : (200, feed)
             case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data((create == 400 ? "Invalid podcast path" : "Podcast already exists").utf8))
             case ("POST", _): (200, Data())
             default: (404, Data())
@@ -121,6 +121,25 @@ enum PodcastStub {
         await model.add(podcast)
         #expect(server.requests(to: "/api/podcasts/feed").count == 1)
         #expect(model.isInLibrary(podcast))
+    }
+
+    /// A feed that can't be read is said, and reading it again works once the server can.
+    @Test func aFeedThatFailsToLoadIsSaidAndCanBeTriedAgain() async throws {
+        let down = Flag()
+        down.set()
+        let model = Self.model(PodcastStub.server(feedDown: down))
+        await model.search("revolutions")
+        let podcast = try #require(model.results.first)
+
+        await model.loadFeed(of: podcast)
+        #expect(model.feeds[podcast.id] == nil)
+        #expect(model.feedErrors[podcast.id] == "The server returned an error (502).")
+        #expect(model.loadingFeeds.isEmpty)
+
+        down.clear()
+        await model.loadFeed(of: podcast)
+        #expect(model.feeds[podcast.id] != nil)
+        #expect(model.feedErrors[podcast.id] == nil)
     }
 
     @Test(arguments: [("754", 754.0), ("12:34", 754.0), ("1:02:03", 3723.0)])

@@ -90,8 +90,16 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public let audioFile: AudioFile?
 
     public struct AudioFile: Codable, Sendable, Hashable {
+        /// The file's id on the server.
+        public var ino: String? = nil
         public let duration: Double?
         public let metadata: AudioTrack.FileMetadata?
+    }
+
+    /// The episode's file on the server: its id there and its extension (".mp3").
+    public var file: (ino: String, ext: String)? {
+        guard let ino = audioTrack?.ino ?? audioFile?.ino else { return nil }
+        return (ino, audioTrack?.metadata?.ext ?? audioFile?.metadata?.ext ?? "")
     }
 
     /// Seconds, from wherever the server put it.

@@ -71,7 +71,7 @@ struct MiniPlayer: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        CoverView(item: first.item, client: client, pixelWidth: 200, cornerRadius: 6, episodeID: first.episode?.id)
+                        CoverView(item: first.item, client: client, pixelWidth: 200, cornerRadius: 6, episodeID: first.episode?.id, episode: first.episode)
                             .frame(width: coverSide, height: coverSide)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(first.title)

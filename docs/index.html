@@ -34,7 +34,6 @@
 				--inbox: #3d7bd9;
 				--sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 				--serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
-				--mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 			}
 
 			* {
@@ -92,11 +91,6 @@
 			}
 			a:hover {
 				text-decoration-color: var(--accent);
-			}
-			code {
-				color: var(--soft);
-				font-family: var(--mono);
-				font-size: 0.85em;
 			}
 			:focus-visible {
 				outline: 2px solid var(--accent);
@@ -226,16 +220,16 @@
 				border-color: var(--accent-hi);
 				background: var(--accent-hi);
 			}
-			/* Not a link yet: Cabs has no App Store page. */
+			/* The App Store button before Cabs has an App Store page: the accent, but not a link yet. */
 			.button.soon,
 			.button.soon:hover {
-				border-style: dashed;
-				background: transparent;
-				color: var(--secondary);
+				border: 1px dashed var(--accent);
+				background: rgb(244 167 42 / 0.08);
+				color: var(--accent);
 				cursor: default;
 			}
 			.button.soon small {
-				color: var(--tertiary);
+				color: var(--secondary);
 				font-size: 0.8125rem;
 				font-weight: 500;
 			}
@@ -365,83 +359,6 @@
 				}
 			}
 
-			@media (min-width: 900px) {
-				.install {
-					grid-template-columns: repeat(3, 1fr);
-				}
-			}
-			.install .card {
-				gap: 14px;
-			}
-			.install h3 {
-				font-family: var(--serif);
-				font-size: 1.5rem;
-				font-weight: 600;
-			}
-			.needs {
-				display: grid;
-				gap: 10px;
-				padding: 0;
-				list-style: none;
-			}
-			.needs li {
-				position: relative;
-				padding-left: 18px;
-			}
-			.needs li::before {
-				content: "";
-				position: absolute;
-				left: 2px;
-				top: 0.65em;
-				width: 6px;
-				height: 6px;
-				border-radius: 50%;
-				background: var(--accent);
-			}
-			.cmd {
-				padding: 14px 16px;
-				border: 1px solid var(--hairline);
-				border-radius: 10px;
-				background: var(--background);
-			}
-			.cmd code {
-				display: block;
-				color: var(--text);
-				font-size: 0.8125rem;
-				line-height: 1.6;
-				white-space: pre-wrap;
-				overflow-wrap: anywhere;
-			}
-			/* Floats in the corner, so only the command's first line wraps around it. */
-			.copy {
-				float: right;
-				margin: -6px -8px 4px 12px;
-				padding: 4px 8px;
-				border: 1px solid var(--edge);
-				border-radius: 6px;
-				background: var(--raised);
-				color: var(--secondary);
-				font: 500 0.6875rem/1.4 var(--sans);
-				letter-spacing: 0.04em;
-				text-transform: uppercase;
-				cursor: pointer;
-			}
-			.copy:hover {
-				background: var(--hairline);
-				color: var(--text);
-			}
-			.early {
-				margin-top: 24px;
-				padding: 20px 24px;
-				border: 1px solid rgb(244 167 42 / 0.32);
-				border-radius: 16px;
-				background: rgb(244 167 42 / 0.06);
-				color: var(--soft);
-			}
-			.early strong {
-				color: var(--accent);
-			}
-
 			footer {
 				margin-top: clamp(96px, 12vw, 160px);
 				border-top: 1px solid var(--hairline);
@@ -479,7 +396,6 @@
 				<nav aria-label="Sections">
 					<a href="#how">How it works</a>
 					<a href="#features">Features</a>
-					<a href="#get">Get Cabs</a>
 					<a href="https://github.com/MoSattler/cabs">GitHub</a>
 				</nav>
 			</div>
@@ -491,10 +407,9 @@
 					<h1>Your books and podcasts, in one queue.</h1>
 					<p class="lede">An iPhone app for your Audiobookshelf server. New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.</p>
 					<div class="actions">
-						<a class="button primary" href="#get">Get Cabs</a>
-						<a class="button" href="https://github.com/MoSattler/cabs">View on GitHub</a>
-						<!-- Once Cabs is on the App Store: an <a> with its link, without "soon". -->
+						<!-- Once Cabs is on the App Store: <a class="button primary" href="its App Store link">. -->
 						<span class="button soon">App Store <small>coming soon</small></span>
+						<a class="button" href="https://github.com/MoSattler/cabs">View on GitHub</a>
 					</div>
 					<p class="tags">Free and open source · MIT · iPhone · Early days</p>
 				</div>
@@ -578,35 +493,6 @@
 					</div>
 				</div>
 			</section>
-
-			<section id="get" class="section">
-				<div class="wrap">
-					<h2>Get Cabs</h2>
-					<p class="lede">Cabs isn't on the App Store yet. You can build it with Xcode and install it on your own iPhone.</p>
-					<div class="grid install">
-						<article class="card">
-							<h3>You need</h3>
-							<ul class="needs">
-								<li>An iPhone with iOS 17 or newer</li>
-								<li>A Mac with Xcode 16 or newer</li>
-								<li>An <a href="https://www.audiobookshelf.org">Audiobookshelf</a> server, version 2.26 or newer</li>
-							</ul>
-						</article>
-						<article class="card">
-							<h3>Build it</h3>
-							<div class="cmd"><code>git clone https://github.com/MoSattler/cabs.git</code></div>
-							<p>Open <code>Cabs.xcodeproj</code>. Under Signing &amp; Capabilities, pick your team and a bundle identifier of your own. Then run the Cabs scheme on your iPhone.</p>
-						</article>
-						<article class="card">
-							<h3>Single sign-on</h3>
-							<p>To sign in with your server's single sign-on, a server admin adds <code>cabs://oauth</code> under Settings › Authentication › Allowed Mobile Redirect URIs.</p>
-						</article>
-					</div>
-					<aside class="early">
-						<p><strong>Cabs is early software.</strong> Expect rough edges. If something breaks or you miss something, please <a href="https://github.com/MoSattler/cabs/issues/new">open an issue</a>.</p>
-					</aside>
-				</div>
-			</section>
 		</main>
 
 		<footer>
@@ -623,30 +509,5 @@
 				</nav>
 			</div>
 		</footer>
-
-		<script>
-			// A copy button on each command. The clipboard needs a secure page (https or localhost);
-			// where the browser refuses it anyway, the command is selected for copying by hand.
-			if (navigator.clipboard) {
-				for (const cmd of document.querySelectorAll(".cmd")) {
-					const code = cmd.querySelector("code");
-					const button = document.createElement("button");
-					button.type = "button";
-					button.className = "copy";
-					button.textContent = "Copy";
-					button.setAttribute("aria-live", "polite");
-					button.addEventListener("click", () =>
-						navigator.clipboard.writeText(code.textContent).then(
-							() => {
-								button.textContent = "Copied";
-								setTimeout(() => (button.textContent = "Copy"), 1600);
-							},
-							() => getSelection().selectAllChildren(code),
-						),
-					);
-					cmd.prepend(button);
-				}
-			}
-		</script>
 	</body>
 </html>

@@ -1,1 +1,1 @@
-audiobook,audiobooks,podcast,inbox,self-hosted,offline,chapters,sleep timer,listen,library,series
+audiobookshelf,audiobook,inbox,self-hosted,offline,chapters,sleep timer,listen,library,series

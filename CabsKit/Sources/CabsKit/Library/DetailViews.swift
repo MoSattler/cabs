@@ -256,6 +256,11 @@ struct PodcastDetailView: View {
                 if let message = errorMessage {
                     LoadFailedView(message: message) { await load() }
                 }
+                // A row of the list, below the podcast and the filter: laid over the list it
+                // would cover them.
+                if detail != nil, entries.isEmpty, !query.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
             }
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
@@ -279,9 +284,6 @@ struct PodcastDetailView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .overlay {
-            if detail != nil, entries.isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
-        }
         #if os(iOS)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
         #else

@@ -225,8 +225,8 @@ struct PodcastDetailView: View {
     @State private var errorMessage: String?
     /// The feed episode whose buttons are open (one the server doesn't have yet).
     @State private var expandedInFeed: String?
-    /// How many episodes the server is fetching for this podcast right now.
-    @State private var incoming = 0
+    /// The episodes the server is fetching for this podcast right now, by `FeedEpisode.key`.
+    @State private var incoming: Set<String> = []
     @State private var filter = Filter.newest
     @State private var query = ""
     @State private var expanded: ProgressKey?
@@ -309,8 +309,8 @@ struct PodcastDetailView: View {
                     VStack(spacing: 16) {
                         // How Cabs treats the podcast, then what the server does for it.
                         ShowSettingsCard(podcastID: item.id)
-                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { count in
-                            Task { await follow(count) }
+                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
+                            Task { await follow((try? await client.episodeDownloads(of: item)) ?? []) }
                         }
                     }
                     .padding(20)
@@ -325,7 +325,7 @@ struct PodcastDetailView: View {
         }
         .task {
             // Asked before loading, so an episode that arrives meanwhile isn't missed.
-            let pending = (try? await client.episodeDownloads(of: item)) ?? 0
+            let pending = (try? await client.episodeDownloads(of: item)) ?? []
             await load()
             // The rest of the feed comes in behind what the server has.
             async let feed: Void = feeds.load(for: podcast)
@@ -337,17 +337,17 @@ struct PodcastDetailView: View {
     }
 
     /// While the server is fetching episodes of this podcast (it was just subscribed to, or
-    /// its schedule found new ones), says so; once they are there, shows them and has the
-    /// Inbox take them in.
-    private func follow(_ pending: Int) async {
-        var count = pending
-        while count > 0, !Task.isCancelled {
-            incoming = count
+    /// its schedule found new ones), says so on those episodes; once they are there, shows
+    /// them and has the Inbox take them in.
+    private func follow(_ pending: [String]) async {
+        var keys = pending
+        while !keys.isEmpty, !Task.isCancelled {
+            incoming = Set(keys)
             try? await Task.sleep(for: .seconds(2))
-            count = (try? await client.episodeDownloads(of: item)) ?? 0
+            keys = (try? await client.episodeDownloads(of: item)) ?? []
         }
-        incoming = 0
-        guard pending > 0, !Task.isCancelled else { return }
+        incoming = []
+        guard !pending.isEmpty, !Task.isCancelled else { return }
         await load()
         try? await inbox.refresh(client: client, queue: player.queue, progress: progress)
     }
@@ -365,10 +365,13 @@ struct PodcastDetailView: View {
                 if let message = errorMessage {
                     LoadFailedView(message: message) { await load() }
                 }
-                if incoming > 0, !searching {
+                // An episode being fetched says so on its own line of the list. This is for
+                // those that have none: the feed isn't read yet, or doesn't list them.
+                let unlisted = incoming.subtracting(rows.compactMap { if case .inFeed(let episode) = $0 { episode.key } else { nil } }).count
+                if unlisted > 0, !searching {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text(incoming == 1 ? "Your server is fetching an episode…" : "Your server is fetching \(incoming) episodes…")
+                        Text(unlisted == 1 ? "Your server is fetching an episode…" : "Your server is fetching \(unlisted) episodes…")
                             .font(.subheadline)
                             .foregroundStyle(Theme.secondary)
                     }
@@ -402,7 +405,7 @@ struct PodcastDetailView: View {
                     case .inFeed(let episode):
                         FeedEpisodeRow(
                             episode: episode, podcast: podcast, client: client,
-                            state: fetcher.state(of: episode, in: item.id),
+                            state: state(of: episode),
                             isExpanded: expandedInFeed == episode.key,
                             actions: expandedInFeed == episode.key ? actions(for: episode) : [],
                             toggle: {
@@ -482,10 +485,16 @@ struct PodcastDetailView: View {
         return progress[entry.id]?.isFinished == true ? .played : nil
     }
 
+    /// Whether the server is fetching a feed episode: because it was asked for here, or by
+    /// itself (just subscribed, or its schedule found it).
+    private func state(of episode: FeedEpisode) -> EpisodeFetcher.State? {
+        fetcher.state(of: episode, in: item.id) ?? (incoming.contains(episode.key) ? .fetching : nil)
+    }
+
     /// An episode the server doesn't have yet: it fetches it first, then it is played or
     /// queued like any other.
     private func actions(for episode: FeedEpisode) -> [RowActionBar.Action] {
-        guard fetcher.state(of: episode, in: item.id) != .fetching else { return [] }
+        guard state(of: episode) != .fetching else { return [] }
         func fetch(_ then: EpisodeFetcher.Then) -> () -> Void {
             { Task { await fetcher.fetch(episode, of: podcast, then: then) } }
         }

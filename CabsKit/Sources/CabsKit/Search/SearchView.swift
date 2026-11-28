@@ -99,6 +99,8 @@ private struct FoundPodcastPage: View {
     let model: PodcastSearchModel
     let client: APIClient
 
+    @Environment(PodcastFeeds.self) private var podcastFeeds
+
     enum Order: String, CaseIterable { case newest = "Newest", oldest = "Oldest" }
 
     @State private var order = Order.newest
@@ -126,6 +128,10 @@ private struct FoundPodcastPage: View {
             // The server has it (or just got it): its own page, as in Castro, where a podcast
             // you subscribe to turns into the one in your library.
             PodcastDetailView(client: client, item: item)
+                // The feed was read for this page already: the podcast's own page lists it.
+                .onChange(of: item.id, initial: true) {
+                    if let feed { podcastFeeds.adopt(feed, for: item.id) }
+                }
         } else {
             found
         }

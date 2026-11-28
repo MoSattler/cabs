@@ -19,7 +19,7 @@ SETTINGS FOR EACH SHOW
 Send a show's new episodes to the Inbox, straight to the Queue, or skip them. Give each show its own speed and skip its intro.
 
 YOUR WHOLE LIBRARY
-Every book and podcast on your server in one A–Z list, with search.
+Your podcasts and your books, each in an A–Z list with search and a letter index.
 
 PROGRESS THAT FOLLOWS YOU
 Where you are is saved to your server, so you can carry on in the Audiobookshelf web app or on another device.

@@ -1,9 +1,8 @@
 Cabs is a client for Audiobookshelf, an open-source, self-hosted audiobook and podcast server. It has no content or accounts of its own: users sign in to their own server.
 
-Demo server: [SERVER ADDRESS]
-Username: [USERNAME]
-Password: [PASSWORD]
+Demo server: https://audiobooks.dev (the public Audiobookshelf demo, with public-domain books only)
+Account: the user name and password in Sign-In Information
 
-On the first screen, enter the server address, then the username and password. New items appear in the Inbox; tap one to play it or add it to the Queue.
+On the first screen, enter the server address, then the user name and password. New items appear in the Inbox; tap one to play it or add it to the Queue.
 
 App Transport Security: NSAllowsArbitraryLoads is set because many self-hosted servers run on a home network or a custom domain without https. The sign-in screen warns before a password is sent over http.

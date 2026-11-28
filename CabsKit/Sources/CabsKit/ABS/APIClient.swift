@@ -127,6 +127,16 @@ public actor APIClient {
         }
     }
 
+    /// A stretch of one of an item's files ("Download a Library Item's File", with an HTTP
+    /// `Range`): enough to read what the file says about itself without fetching all of it.
+    /// A server that ignores the range answers with the whole file.
+    func fileBytes(_ bytes: Range<Int>, ofFile ino: String, in itemID: String, onWiFiOnly: Bool = false) async throws -> Data {
+        try await send(
+            "api/items/\(itemID)/file/\(ino)/download",
+            headers: ["Range": "bytes=\(bytes.lowerBound)-\(bytes.upperBound - 1)"], onWiFiOnly: onWiFiOnly
+        ).data
+    }
+
     /// Whether the server lets this account download files (`permissions.download`).
     public func canDownload() async throws -> Bool {
         struct Payload: Decodable {
@@ -155,13 +165,19 @@ public actor APIClient {
 
     // MARK: Plumbing
 
-    func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json body: (any Encodable)? = nil) async throws -> HTTPResponse {
+    /// `onWiFiOnly` keeps a request off mobile data, personal hotspots and Low Data Mode: it
+    /// then fails at once, with nothing sent.
+    func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], headers: [String: String] = [:], onWiFiOnly: Bool = false, json body: (any Encodable)? = nil) async throws -> HTTPResponse {
         func perform(token: String) async throws -> HTTPResponse {
-            let request = try URLRequest(
+            var request = try URLRequest(
                 url: serverURL, path: path, method: method, query: query,
-                headers: ["Authorization": "Bearer \(token)"],
+                headers: headers.merging(["Authorization": "Bearer \(token)"]) { _, own in own },
                 json: body
             )
+            if onWiFiOnly {
+                request.allowsExpensiveNetworkAccess = false
+                request.allowsConstrainedNetworkAccess = false
+            }
             return try await CabsKit.send(request, using: transport)
         }
 

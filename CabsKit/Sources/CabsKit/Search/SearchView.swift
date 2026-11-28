@@ -60,7 +60,8 @@ struct SearchView: View {
         }
     }
 
-    /// What to show instead of results: a prompt, an error, or the system's "no results".
+    /// What to show instead of results: a prompt, an error, the system's "no results", or that
+    /// the search is under way.
     @ViewBuilder
     private var unavailable: some View {
         if trimmed.count < 2 {
@@ -69,6 +70,9 @@ struct SearchView: View {
             ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(error))
         } else if model.results.isEmpty && model.searchedFor == trimmed {
             ContentUnavailableView.search(text: trimmed)
+        } else if model.results.isEmpty {
+            // Asked, and no answer yet.
+            ProgressView().accessibilityLabel("Searching")
         }
     }
 }
@@ -108,6 +112,12 @@ private struct FoundPodcastPage: View {
     @State private var showsWholeDescription = false
 
     private var feed: PodcastFeed? { model.feeds[podcast.id] }
+
+    /// The feed is on its way. The page is laid out as it will be, with grey stand-ins for
+    /// what the feed brings, so nothing moves when it arrives.
+    private var isLoadingFeed: Bool {
+        feed == nil && model.feedErrors[podcast.id] == nil && model.canAdd != false && podcast.feedUrl != nil
+    }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -159,55 +169,62 @@ private struct FoundPodcastPage: View {
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
             }
-            if feed == nil, !searching {
-                // A big feed takes a while to come through the server: say so, and say when
-                // it failed, instead of showing a page with nothing on it.
-                Group {
-                    if model.loadingFeeds.contains(podcast.id) {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Loading description and episodes…").font(.subheadline).foregroundStyle(Theme.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                    } else if let message = model.feedErrors[podcast.id] {
-                        LoadFailedView(message: message) { await model.loadFeed(of: podcast) }
-                    }
-                }
-                .listRowBackground(Theme.background)
-                .listRowSeparator(.hidden)
+            if !searching, let message = model.feedErrors[podcast.id], feed == nil {
+                LoadFailedView(message: message) { await model.loadFeed(of: podcast) }
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden)
             }
-            if feed != nil {
+            if feed != nil || isLoadingFeed {
                 if !searching {
                     Picker("Order", selection: $order) {
                         ForEach(Order.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
+                    .disabled(feed == nil)
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
-                } else if episodes.isEmpty, !trimmedQuery.isEmpty {
+                } else if episodes.isEmpty, !trimmedQuery.isEmpty, feed != nil {
                     ContentUnavailableView.search(text: trimmedQuery)
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
                 }
                 ForEach(episodes) { episode in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(episode.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        if !episode.details.isEmpty {
-                            Text(episode.details).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
-                        }
-                        if let description = episode.descriptionPlain {
-                            Text(description).font(.footnote).foregroundStyle(Theme.text.opacity(0.85)).lineLimit(2)
-                        }
+                    row(title: episode.title, details: episode.details, description: episode.descriptionPlain)
+                }
+                if feed == nil, !searching {
+                    // A big feed takes a while to come through the server.
+                    ForEach(0..<6, id: \.self) { index in
+                        row(title: Self.standIn.title, details: Self.standIn.details, description: Self.standIn.description)
+                            .redacted(reason: .placeholder)
+                            .accessibilityElement()
+                            .accessibilityLabel("Loading episodes")
+                            .accessibilityHidden(index > 0)
                     }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Theme.background)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+    }
+
+    private static let standIn = (
+        title: "The title of an episode", details: "Nov 28 · 45 min",
+        description: "What the episode is about, as its feed says it, over the two lines there is room for here."
+    )
+
+    private func row(title: String, details: String, description: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+            if !details.isEmpty {
+                Text(details).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+            if let description {
+                Text(description).font(.footnote).foregroundStyle(Theme.text.opacity(0.85)).lineLimit(2)
+            }
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Theme.background)
     }
 
     private var header: some View {
@@ -221,7 +238,12 @@ private struct FoundPodcastPage: View {
                     if let artist = podcast.artistName?.nonEmpty {
                         Text(artist).font(.subheadline.weight(.semibold))
                     }
-                    if let site = (feed?.metadata.link ?? podcast.pageUrl).flatMap(ChapterExtra.webLink), let host = site.host() {
+                    if isLoadingFeed {
+                        // The podcast's own site is in its feed.
+                        Text("podcast.example.com").font(.subheadline.weight(.semibold))
+                            .redacted(reason: .placeholder)
+                            .accessibilityHidden(true)
+                    } else if let site = (feed?.metadata.link ?? podcast.pageUrl).flatMap(ChapterExtra.webLink), let host = site.host() {
                         Link(destination: site) {
                             Text(host).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
                         }
@@ -230,36 +252,51 @@ private struct FoundPodcastPage: View {
             }
             if let description = (podcast.descriptionPlain?.nonEmpty ?? feed?.metadata.descriptionPlain?.nonEmpty) {
                 Button { showsWholeDescription.toggle() } label: {
-                    Text(description)
-                        .font(.subheadline)
+                    descriptionText(description)
                         .lineLimit(showsWholeDescription ? nil : 3)
-                        .multilineTextAlignment(.leading)
-                        .foregroundStyle(Theme.text.opacity(0.85))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(showsWholeDescription ? "Shows less" : "Shows all of it")
+            } else if isLoadingFeed {
+                // The room a description takes, so Subscribe stays where it is.
+                descriptionText(String(repeating: "The podcast in its own words. ", count: 8))
+                    .lineLimit(3, reservesSpace: true)
+                    .redacted(reason: .placeholder)
+                    .accessibilityHidden(true)
             }
             subscribe
         }
         .padding(.vertical, 6)
     }
 
+    private func descriptionText(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(Theme.text.opacity(0.85))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// Castro's Subscribe: here it adds the podcast to the server, which follows it from then on.
     @ViewBuilder
     private var subscribe: some View {
-        if model.adding[podcast.id] == .working {
-            ProgressView().accessibilityLabel("Subscribing")
-        } else if model.canAdd == true {
+        if model.canAdd == true {
+            let working = model.adding[podcast.id] == .working
             VStack(alignment: .leading, spacing: 8) {
                 Button { Task { await model.add(podcast) } } label: {
+                    // The button keeps its size while it works, so nothing under it moves.
                     Text("Subscribe")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Theme.background)
+                        .opacity(working ? 0 : 1)
+                        .overlay { if working { ProgressView().tint(Theme.background) } }
                         .padding(.horizontal, 22)
                         .frame(minHeight: 40)
                         .background(Theme.text, in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .disabled(working)
+                .accessibilityLabel(working ? "Subscribing" : "Subscribe")
                 if case .failed(let message) = model.adding[podcast.id] {
                     Text(message).font(.footnote).foregroundStyle(Theme.accent)
                 }

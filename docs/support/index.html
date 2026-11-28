@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Support · Cabs</title>
+		<meta name="description" content="Help with Cabs, the iPhone app for your Audiobookshelf server: how to connect, sign in with single sign-on, and get in touch." />
+		<meta name="color-scheme" content="dark" />
+		<meta name="theme-color" content="#0d0e11" />
+		<link rel="icon" href="../icon.png" sizes="256x256" />
+		<link rel="icon" href="../icon.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="../page.css" />
+	</head>
+	<body>
+		<header class="top">
+			<div class="wrap">
+				<a class="brand" href="../">
+					<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h7" /><path d="M15 15.5l5 3-5 3z" fill="currentColor" stroke-width="1.2" /></svg>
+					Cabs
+				</a>
+				<nav aria-label="Pages">
+					<a href="./" aria-current="page">Support</a>
+					<a href="../privacy/">Privacy</a>
+				</nav>
+			</div>
+		</header>
+
+		<main class="wrap">
+			<h1>Support</h1>
+			<p class="lede">Something not working, or an idea for Cabs? Get in touch.</p>
+
+			<div class="card">
+				<p><strong>Email:</strong> <a href="mailto:hi@mosattler.com">hi@mosattler.com</a>. You'll get a reply within a few days.</p>
+				<p><strong>Bugs and ideas:</strong> <a href="https://github.com/MoSattler/cabs/issues">open an issue on GitHub</a>.</p>
+			</div>
+
+			<h2>Common questions</h2>
+
+			<h3>What do I need to use Cabs?</h3>
+			<p>Your own <a href="https://www.audiobookshelf.org">Audiobookshelf</a> server that your iPhone can reach, and an account on it. Cabs has no content of its own: it plays the books and podcasts on your server.</p>
+
+			<h3>Cabs can't find my server</h3>
+			<ul>
+				<li>Enter the address you use in a browser, such as <code>https://abs.example.com</code> or <code>http://192.168.1.20:13378</code>.</li>
+				<li>Open that address in Safari on the same iPhone. If Safari can't reach it, Cabs can't either.</li>
+				<li>For a server on your home network, allow Local Network access for Cabs in Settings › Privacy &amp; Security › Local Network.</li>
+			</ul>
+
+			<h3>How do I sign in with single sign-on?</h3>
+			<p>Your server's administrator adds <code>cabs://oauth</code> under Settings › Authentication › Allowed Mobile Redirect URIs in Audiobookshelf. The sign-in screen then offers your server's single sign-on button.</p>
+
+			<h3>Why does Cabs warn me about http?</h3>
+			<p>An address that starts with <code>http://</code> sends your password unencrypted. That can be fine on your own home network. Over the internet, use <code>https://</code>.</p>
+
+			<h3>Where is my listening progress kept?</h3>
+			<p>On your server, so you can carry on in the Audiobookshelf web app or on another device. See the <a href="../privacy/">privacy policy</a> for everything Cabs stores.</p>
+
+			<h3>How do I sign out?</h3>
+			<p>In the Library, tap the Settings button (the gear), then Sign out.</p>
+		</main>
+
+		<footer>
+			<div class="wrap">
+				<a class="brand" href="../">
+					<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h7" /><path d="M15 15.5l5 3-5 3z" fill="currentColor" stroke-width="1.2" /></svg>
+					Cabs
+				</a>
+				<nav aria-label="Links">
+					<a href="./" aria-current="page">Support</a>
+					<a href="../privacy/">Privacy</a>
+					<a href="https://github.com/MoSattler/cabs">GitHub</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

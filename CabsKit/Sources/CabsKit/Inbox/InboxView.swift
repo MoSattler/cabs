@@ -62,6 +62,8 @@ struct InboxView: View {
                 }
             }
             .refreshable { await refresh() }
+            // Each time the tab is opened: what is known shows at once, what is new follows.
+            .task { await refresh() }
             .navigationTitle("Inbox")
             .toolbar {
                 if !entries.isEmpty {

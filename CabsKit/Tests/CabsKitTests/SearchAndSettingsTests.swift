@@ -8,7 +8,7 @@ enum PodcastStub {
     static let search = StubServer.json([
         [
             "id": 703_889_772, "artistId": 712_379_884, "title": "Revolutions", "artistName": "Mike Duncan",
-            "description": "<p>History.</p>", "descriptionPlain": "History.", "releaseDate": "2025-06-30T01:34:00Z",
+            "releaseDate": "2025-06-30T01:34:00Z",
             "genres": ["Podcasts", "History"], "cover": "https://example.com/cover.jpg", "trackCount": 400,
             "feedUrl": "https://example.com/revolutions.xml", "pageUrl": "https://example.com/page", "explicit": false,
         ],
@@ -19,7 +19,7 @@ enum PodcastStub {
         ["id": "lib2", "name": "Podcasts", "mediaType": "podcast", "folders": [["id": "f2", "fullPath": "/podcasts"]]],
     ]])
     static let feed = StubServer.json(["podcast": [
-        "metadata": ["language": "en", "type": "serial", "link": "https://example.com", "descriptionPlain": "A history of revolutions."],
+        "metadata": ["language": "en", "type": "serial", "link": "https://example.com", "description": "<p>A history of revolutions.</p>", "descriptionPlain": "A history of revolutions."],
         "episodes": [
             ["title": "Older", "publishedAt": 1_000_000, "duration": "12:34", "season": "1", "episode": "1", "descriptionPlain": " The first one. ", "subtitle": "", "enclosure": ["url": "https://example.com/1.mp3"]],
             ["title": "Newest", "publishedAt": 2_000_000, "durationSeconds": 90, "duration": "", "season": "", "episode": "", "enclosure": ["url": "https://example.com/2.mp3"]],
@@ -91,6 +91,7 @@ enum PodcastStub {
         #expect(metadata["imageUrl"] as? String == "https://example.com/cover.jpg")
         #expect(metadata["itunesId"] as? String == "703889772" && metadata["itunesArtistId"] as? String == "712379884")
         #expect(metadata["language"] as? String == "en" && metadata["type"] as? String == "serial")
+        #expect(metadata["description"] as? String == "<p>A history of revolutions.</p>", "the directory has none: the feed's own")
 
         let download = try #require(server.requests.first { $0.url?.path().hasSuffix("/download-episodes") == true })
         let body = try #require(download.httpBody)

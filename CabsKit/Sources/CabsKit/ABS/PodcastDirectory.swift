@@ -300,17 +300,25 @@ extension APIClient {
             .decode(Payload.self).episodes.count
     }
 
-    /// How many episodes of the podcast the server is fetching or about to. From the library's
-    /// download queue ("Get a Library's Podcast Episode Downloads"), which, unlike the
-    /// podcast's own, includes the episode being fetched right now.
-    func episodeDownloads(of podcast: LibraryItem) async throws -> Int {
+    /// The episodes of the podcast the server is fetching or about to, each by what tells it
+    /// from the others of its feed (`FeedEpisode.key`). From the library's download queue
+    /// ("Get a Library's Podcast Episode Downloads"), which, unlike the podcast's own,
+    /// includes the episode being fetched right now.
+    func episodeDownloads(of podcast: LibraryItem) async throws -> [String] {
         struct Payload: Decodable {
-            struct Download: Decodable { let libraryItemId: String? }
+            struct Download: Decodable {
+                let libraryItemId: String?
+                let guid: String?
+                let url: String?
+                let episodeDisplayTitle: String?
+            }
             let currentDownload: Download?
             let queue: [Download]
         }
         let payload = try await send("api/libraries/\(podcast.libraryId)/episode-downloads").decode(Payload.self)
-        return ([payload.currentDownload].compactMap(\.self) + payload.queue).count { $0.libraryItemId == podcast.id }
+        return ([payload.currentDownload].compactMap(\.self) + payload.queue)
+            .filter { $0.libraryItemId == podcast.id }
+            .map { $0.guid?.nonEmpty ?? $0.url?.nonEmpty.map(FeedEpisode.clean) ?? $0.episodeDisplayTitle ?? "" }
     }
 
     func downloadEpisodes(_ episodes: [JSONValue], of podcastID: String) async throws {

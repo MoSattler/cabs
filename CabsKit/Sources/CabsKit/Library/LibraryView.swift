@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Library tab: every book and podcast in one A–Z list, with a search field and a letter index.
+/// Library tab: an A–Z list with a search field and a letter index, of the podcasts or of
+/// the books.
 struct LibraryView: View {
     let app: AppModel
     let client: APIClient
@@ -8,6 +9,8 @@ struct LibraryView: View {
     @State private var model: LibraryModel
     @State private var query = ""
     @State private var showsAccount = false
+    /// Podcasts until something else is chosen; kept between launches.
+    @AppStorage("libraryKind") private var kind = LibraryModel.Kind.podcasts
     @Environment(Player.self) private var player
 
     init(app: AppModel, client: APIClient) {
@@ -45,13 +48,30 @@ struct LibraryView: View {
     /// One list from the start, so the navigation bar opens with its large title; loading,
     /// failure and emptiness lie over it.
     private var content: some View {
-        let sections = model.sections(matching: query)
+        // With only books or only podcasts there is nothing to choose, and no stored choice
+        // may hide them.
+        let kind = model.hasBothKinds ? kind : nil
+        let sections = model.sections(matching: query, kind: kind)
         return List {
+            if model.hasBothKinds {
+                Picker("Show", selection: $kind) {
+                    ForEach(LibraryModel.Kind.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            }
             if let message = model.errorMessage, !model.items.isEmpty {
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(Theme.accent)
                     .listRowBackground(Theme.background)
+            }
+            if !model.items.isEmpty, sections.isEmpty {
+                // A row of the list, below the choice: laid over the list it would cover it.
+                ContentUnavailableView.search(text: query)
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden)
             }
             ForEach(sections) { section in
                 Section {
@@ -73,7 +93,7 @@ struct LibraryView: View {
         .letterIndexVisible()
         .overlay {
             if !model.items.isEmpty {
-                if sections.isEmpty { ContentUnavailableView.search(text: query) }
+                EmptyView()
             } else if let message = model.errorMessage {
                 ScrollView {
                     VStack(spacing: 28) {

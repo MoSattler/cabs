@@ -57,7 +57,7 @@ TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=ro
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.
 
-[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. If a step fails, fix the cause and re-run the failed job.
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog: a `feat:` raises the minor version, a `fix:` the patch. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. If a step fails, fix the cause and re-run the failed job.
 
 Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, only on `main` and only after your approval. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
 
@@ -94,4 +94,3 @@ Setup, once. The certificate and profile expire after a year, so each year redo 
    ```
 
    The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.
-6. In Settings › Actions › General, allow GitHub Actions to create pull requests, so release-please can open its PR.

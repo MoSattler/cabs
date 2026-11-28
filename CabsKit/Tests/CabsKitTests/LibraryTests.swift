@@ -221,6 +221,21 @@ enum Fixture {
         #expect(model.sections(matching: "zzz").isEmpty)
     }
 
+    @Test func theListCanBeNarrowedToBooksOrPodcasts() async {
+        let model = model(server())
+        await model.load()
+        #expect(model.hasBothKinds)
+
+        #expect(LibraryModel.Kind.allCases == [.podcasts, .books], "podcasts first")
+        #expect(model.sections(matching: "", kind: .podcasts).flatMap(\.items).map(\.title) == ["Field Notes Radio", "Signal and Noise"])
+        #expect(model.sections(matching: "", kind: .books).flatMap(\.items).map(\.title) == ["Frankenstein", "Moby-Dick", "Pride and Prejudice", "A Study in Scarlet"])
+        // No choice (a server with one kind only): everything.
+        #expect(model.sections(matching: "", kind: nil).flatMap(\.items).count == 6)
+        // With a search: within the choice.
+        #expect(model.sections(matching: "signal", kind: .podcasts).flatMap(\.items).map(\.title) == ["Signal and Noise"])
+        #expect(model.sections(matching: "moby", kind: .podcasts).isEmpty)
+    }
+
     @Test func aFailedRefreshKeepsTheList() async {
         let failing = Flag()
         let model = model(server(failing: failing))

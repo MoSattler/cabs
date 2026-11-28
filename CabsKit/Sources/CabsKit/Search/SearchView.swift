@@ -104,27 +104,55 @@ private struct FoundPodcastPage: View {
 
     private var feed: PodcastFeed? { model.feeds[podcast.id] }
 
-    private var episodes: [FeedEpisode] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let listed = (feed?.listed ?? []).filter { query.isEmpty || $0.title.localizedStandardContains(query) }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The feed's episodes in the chosen order, or, while searching, those whose title has
+    /// what was typed (nothing until something is), newest first.
+    private func episodes(searching: Bool) -> [FeedEpisode] {
+        let query = trimmedQuery
+        let listed = (feed?.listed ?? []).filter { !searching || (!query.isEmpty && $0.title.localizedStandardContains(query)) }
+        let newestFirst = searching || order == .newest
         return listed.sorted {
             let (a, b) = ($0.published ?? .distantPast, $1.published ?? .distantPast)
-            return order == .newest ? a > b : a < b
+            return newestFirst ? a > b : a < b
         }
     }
 
     var body: some View {
+        SearchAware { isSearching in
+            // As in Castro, a search has the screen to itself.
+            let searching = isSearching || !trimmedQuery.isEmpty
+            episodeList(episodes(searching: searching), searching: searching)
+        }
+        .inlineNavigationTitle("")
+        #if os(iOS)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
+        #else
+        .searchable(text: $query, prompt: "Search episodes")
+        #endif
+        .task { await model.loadFeed(of: podcast) }
+    }
+
+    private func episodeList(_ episodes: [FeedEpisode], searching: Bool) -> some View {
         List {
-            header
-                .listRowBackground(Theme.background)
-                .listRowSeparator(.hidden)
+            if !searching {
+                header
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden)
+            }
             if feed != nil {
-                Picker("Order", selection: $order) {
-                    ForEach(Order.allCases, id: \.self) { Text($0.rawValue) }
+                if !searching {
+                    Picker("Order", selection: $order) {
+                        ForEach(Order.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden)
+                } else if episodes.isEmpty, !trimmedQuery.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Theme.background)
-                .listRowSeparator(.hidden)
                 ForEach(episodes) { episode in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(episode.title).font(.subheadline.weight(.semibold)).lineLimit(2)
@@ -143,13 +171,6 @@ private struct FoundPodcastPage: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .inlineNavigationTitle("")
-        #if os(iOS)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
-        #else
-        .searchable(text: $query, prompt: "Search episodes")
-        #endif
-        .task { await model.loadFeed(of: podcast) }
     }
 
     private var header: some View {

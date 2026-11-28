@@ -228,11 +228,19 @@ struct PodcastDetailView: View {
 
     private var podcast: LibraryItem { detail ?? item }
 
-    private var entries: [MediaEntry] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (detail?.media.episodes ?? [])
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The episodes the filter picks, or, while searching, those of all episodes whose title
+    /// has what was typed (nothing until something is).
+    private func entries(searching: Bool) -> [MediaEntry] {
+        let all = (detail?.media.episodes ?? [])
             .sorted { ($0.publishedAt ?? 0) > ($1.publishedAt ?? 0) }
             .map { MediaEntry(item: podcast, episode: $0) }
+        if searching {
+            let query = trimmedQuery
+            return query.isEmpty ? [] : all.filter { $0.title.localizedStandardContains(query) }
+        }
+        return all
             .filter { entry in
                 switch filter {
                 case .newest, .oldest: true
@@ -240,26 +248,53 @@ struct PodcastDetailView: View {
                 case .played: progress[entry.id]?.isFinished == true
                 }
             }
-            .filter { query.isEmpty || $0.title.localizedStandardContains(query) }
             .reversed(filter == .oldest)
     }
 
     var body: some View {
-        let entries = entries
+        SearchAware { isSearching in
+            // As in Castro, a search has the screen to itself: the podcast and the filter
+            // make way for the results.
+            let searching = isSearching || !trimmedQuery.isEmpty
+            episodeList(entries(searching: searching), searching: searching)
+        }
+        #if os(iOS)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
+        #else
+        .searchable(text: $query, prompt: "Search episodes")
+        #endif
+        .inlineNavigationTitle(podcast.title)
+        .sheet(isPresented: $showsSettings) {
+            NavigationStack {
+                ScrollView {
+                    ShowSettingsCard(podcastID: item.id).padding(20)
+                }
+                .background(Theme.background)
+                .inlineNavigationTitle(podcast.title)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showsSettings = false } }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .task { await load() }
+    }
+
+    private func episodeList(_ entries: [MediaEntry], searching: Bool) -> some View {
         List {
             Group {
-                header
-                Picker("Episodes", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+                if !searching {
+                    header
+                    Picker("Episodes", selection: $filter) {
+                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 if let message = errorMessage {
                     LoadFailedView(message: message) { await load() }
                 }
-                // A row of the list, below the podcast and the filter: laid over the list it
-                // would cover them.
-                if detail != nil, entries.isEmpty, !query.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                if detail != nil, entries.isEmpty, !trimmedQuery.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
                 }
             }
             .listRowBackground(Theme.background)
@@ -284,26 +319,6 @@ struct PodcastDetailView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        #if os(iOS)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
-        #else
-        .searchable(text: $query, prompt: "Search episodes")
-        #endif
-        .inlineNavigationTitle(podcast.title)
-        .sheet(isPresented: $showsSettings) {
-            NavigationStack {
-                ScrollView {
-                    ShowSettingsCard(podcastID: item.id).padding(20)
-                }
-                .background(Theme.background)
-                .inlineNavigationTitle(podcast.title)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showsSettings = false } }
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .task { await load() }
     }
 
     private var header: some View {
@@ -351,7 +366,8 @@ struct PodcastDetailView: View {
     }
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
-        EntryActions(entry: entry, player: player) { expanded = nil }.all {
+        // The row of buttons stays open after a tap; it closes when the entry is tapped again.
+        EntryActions(entry: entry, player: player).all {
             progress[entry.id] = nil
             Task { await load() }
         }
@@ -381,15 +397,13 @@ private extension Array {
 struct EntryActions {
     let entry: MediaEntry
     let player: Player
-    /// Runs before each action (closing the row of buttons, say).
-    var before: () -> Void = {}
 
-    /// `afterMarking` runs once the server has heard that the entry was played.
-    func all(afterMarking: @escaping () -> Void = {}) -> [RowActionBar.Action] {
+    /// `afterChange` runs once the server has heard of a change to where the entry stands:
+    /// marked as played, or queued again after having been played.
+    func all(afterChange: @escaping () -> Void = {}) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
         let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
-            before()
             if isLoaded {
                 player.togglePlayPause()
             } else {
@@ -397,27 +411,29 @@ struct EntryActions {
             }
         }
         let markPlayed = RowActionBar.Action("Mark as Played", "checkmark") {
-            before()
             Task {
                 await player.markPlayed(entry.id).value
-                afterMarking()
+                afterChange()
             }
         }
         if player.queue.contains(entry.id) {
             return [play, markPlayed, .init("Remove from Queue", "xmark") {
-                before()
                 player.removeFromQueue(entry.id)
             }]
         }
         return [
             play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
-                before()
-                player.enqueue(entry, at: .next)
+                Task {
+                    await player.enqueue(entry, at: .next).value
+                    afterChange()
+                }
             },
             .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
-                before()
-                player.enqueue(entry, at: .last)
+                Task {
+                    await player.enqueue(entry, at: .last).value
+                    afterChange()
+                }
             },
             markPlayed,
         ]

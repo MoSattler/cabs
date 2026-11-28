@@ -161,6 +161,27 @@ enum PodcastDirectory {
     }
 }
 
+/// What Audiobookshelf itself does for a podcast, as its web app's Schedule tab has it.
+struct PodcastServerSettings: Encodable, Equatable {
+    /// Whether the server checks the feed by itself and downloads what is new.
+    var autoDownloadEpisodes: Bool
+    /// When it checks: a cron expression.
+    var autoDownloadSchedule: String
+    /// How many new episodes it downloads per check; 0 is no limit.
+    var maxNewEpisodesToDownload: Int
+    /// How many episodes it keeps; 0 keeps all. Above that it deletes the oldest one each
+    /// time a new one arrives.
+    var maxEpisodesToKeep: Int
+
+    /// The server's own defaults where a podcast has nothing set.
+    init(of podcast: LibraryItem) {
+        autoDownloadEpisodes = podcast.media.autoDownloadEpisodes ?? false
+        autoDownloadSchedule = podcast.media.autoDownloadSchedule?.nonEmpty ?? "0 * * * *"
+        maxNewEpisodesToDownload = podcast.media.maxNewEpisodesToDownload ?? 3
+        maxEpisodesToKeep = podcast.media.maxEpisodesToKeep ?? 0
+    }
+}
+
 extension APIClient {
     /// `GET /api/search/podcast`: podcasts in the directory matching `term`. Any account may ask.
     func findPodcasts(_ term: String, country: String) async throws -> [FoundPodcast] {
@@ -230,6 +251,22 @@ extension APIClient {
     }
 
     /// `POST /api/podcasts/:id/download-episodes`, with episodes as the feed gave them.
+    /// Changes what the server itself does for a podcast ("Update a Library Item's Media").
+    func updatePodcast(_ podcastID: String, to settings: PodcastServerSettings) async throws {
+        _ = try await send("api/items/\(podcastID)/media", method: "PATCH", json: settings)
+    }
+
+    /// Has the server check the feed now and download up to `limit` new episodes (0: all of
+    /// them). Returns how many it found ("Check for New Episodes"; admins only).
+    func checkNewEpisodes(of podcastID: String, limit: Int) async throws -> Int {
+        struct Payload: Decodable {
+            struct Found: Decodable {}
+            let episodes: [Found]
+        }
+        return try await send("api/podcasts/\(podcastID)/checknew", query: [URLQueryItem(name: "limit", value: String(limit))])
+            .decode(Payload.self).episodes.count
+    }
+
     /// How many episodes of the podcast the server is fetching or about to. From the library's
     /// download queue ("Get a Library's Podcast Episode Downloads"), which, unlike the
     /// podcast's own, includes the episode being fetched right now.

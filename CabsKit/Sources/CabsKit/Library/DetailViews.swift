@@ -270,7 +270,14 @@ struct PodcastDetailView: View {
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
                 ScrollView {
-                    ShowSettingsCard(podcastID: item.id).padding(20)
+                    VStack(spacing: 16) {
+                        // How Cabs treats the podcast, then what the server does for it.
+                        ShowSettingsCard(podcastID: item.id)
+                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { count in
+                            Task { await follow(count) }
+                        }
+                    }
+                    .padding(20)
                 }
                 .background(Theme.background)
                 .inlineNavigationTitle(podcast.title)

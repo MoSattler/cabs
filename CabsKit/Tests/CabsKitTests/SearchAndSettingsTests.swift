@@ -193,6 +193,71 @@ enum PodcastStub {
     }
 }
 
+/// What Audiobookshelf itself does for a podcast, changed from its Show Settings.
+@Suite struct PodcastServerSettingsTests {
+    @Test func readsTheServersSettingsAndItsDefaults() throws {
+        let podcast = try Fixture.decode(LibraryItem.self, "podcast-expanded")
+        let settings = PodcastServerSettings(of: podcast)
+        #expect(settings.autoDownloadEpisodes == (podcast.media.autoDownloadEpisodes ?? false))
+        #expect(settings.autoDownloadSchedule == (podcast.media.autoDownloadSchedule ?? "0 * * * *"))
+        #expect(settings.maxNewEpisodesToDownload == (podcast.media.maxNewEpisodesToDownload ?? 3))
+        #expect(settings.maxEpisodesToKeep == (podcast.media.maxEpisodesToKeep ?? 0))
+
+        // A value set in the web app that isn't on offer stays a choice.
+        #expect(PodcastServerCard.choices([1, 3, 5], with: 3) == [1, 3, 5])
+        #expect(PodcastServerCard.choices([1, 3, 5], with: 7) == [1, 3, 5, 7])
+    }
+
+    @Test func sendsAChangeAndAsksForALook() async throws {
+        let server = StubServer { request in
+            switch (request.httpMethod ?? "GET", request.url!.path()) {
+            case ("PATCH", "/api/items/pod1/media"): (200, StubServer.json(["updated": true]))
+            case ("GET", "/api/podcasts/pod1/checknew"): (200, StubServer.json(["episodes": [["title": "New one"], ["title": "Another"]]]))
+            default: (404, Data())
+            }
+        }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        var settings = PodcastServerSettings(of: try Fixture.decode(LibraryItem.self, "podcast-expanded"))
+        settings.autoDownloadEpisodes = true
+        settings.autoDownloadSchedule = "0 */6 * * *"
+        settings.maxNewEpisodesToDownload = 5
+        settings.maxEpisodesToKeep = 25
+
+        try await client.updatePodcast("pod1", to: settings)
+        let body = try #require(server.requests(to: "/api/items/pod1/media").first?.jsonBody)
+        #expect(body["autoDownloadEpisodes"] as? Bool == true && body["autoDownloadSchedule"] as? String == "0 */6 * * *")
+        #expect(body["maxNewEpisodesToDownload"] as? Int == 5 && body["maxEpisodesToKeep"] as? Int == 25)
+
+        #expect(try await client.checkNewEpisodes(of: "pod1", limit: 5) == 2)
+        #expect(server.requests(to: "/api/podcasts/pod1/checknew").first?.url?.query() == "limit=5")
+    }
+}
+
+extension LiveServerTests {
+    /// The server takes a podcast's settings as Cabs sends them and gives them back.
+    @Test func aPodcastsServerSettingsRoundTrip() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.allItems(in: podcasts.id).first { $0.title == "Signal and Noise" })
+        let before = PodcastServerSettings(of: try await client.item(show.id))
+
+        var changed = before
+        changed.maxNewEpisodesToDownload = before.maxNewEpisodesToDownload == 5 ? 3 : 5
+        changed.maxEpisodesToKeep = 50
+        try await client.updatePodcast(show.id, to: changed)
+        #expect(PodcastServerSettings(of: try await client.item(show.id)) == changed)
+
+        // No feed to look at: the server says so.
+        await #expect(throws: CabsError.server(status: 400, reason: "Podcast has no rss feed url")) {
+            _ = try await client.checkNewEpisodes(of: show.id, limit: 1)
+        }
+
+        try await client.updatePodcast(show.id, to: before)
+        #expect(PodcastServerSettings(of: try await client.item(show.id)) == before)
+    }
+}
+
 @MainActor
 @Suite(.serialized) struct PreferencesTests {
     @Test func defaultsAndChanges() {

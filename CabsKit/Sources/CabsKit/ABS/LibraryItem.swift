@@ -27,6 +27,14 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let episodes: [Episode]?
         /// Expanded books: the audio files in order.
         public let tracks: [AudioTrack]?
+        /// Podcasts: whether the server fetches new episodes by itself, when it looks (a cron
+        /// expression), how many it fetches per look and how many it keeps (0: no limit), and
+        /// when it last looked (milliseconds since 1970).
+        public var autoDownloadEpisodes: Bool? = nil
+        public var autoDownloadSchedule: String? = nil
+        public var maxNewEpisodesToDownload: Int? = nil
+        public var maxEpisodesToKeep: Int? = nil
+        public var lastEpisodeCheck: Double? = nil
     }
 
     public struct Metadata: Codable, Sendable, Hashable {

@@ -105,12 +105,8 @@ struct InboxView: View {
                 inbox.archive(entry)
             }
         }
-        switch action {
-        case .play: break
-        case .playNext: showToast("Playing next: \(entry.title)")
-        case .playLast: showToast("Added to the end of the Queue")
-        case .archive: showToast("Archived \(entry.title)")
-        }
+        // Archiving takes it out of sight, so it can be undone; what is queued is in the Queue.
+        if action == .archive { showToast("Archived \(entry.title)") }
     }
 
     private func showToast(_ message: String) {

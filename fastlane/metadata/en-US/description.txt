@@ -1,0 +1,30 @@
+Cabs brings the audiobooks and podcasts on your Audiobookshelf server together, built around one simple idea: nothing plays until you choose it.
+
+INBOX
+New podcast episodes and newly added books land in your Inbox. Tap one to play it now, play it next, add it to the end of your Queue, or archive it.
+
+ONE QUEUE
+What you want to hear, in the order you want. Books and episodes share one list, and you drag to reorder. When something finishes, it leaves the Queue and the next one starts.
+
+DOWNLOADS THAT LOOK AFTER THEMSELVES
+Everything in your Queue downloads on Wi-Fi, so it plays offline. Finish it, and the download is deleted.
+
+A PLAYER FOR LONG LISTENS
+Chapters, bookmarks, a sleep timer and speeds from 0.8× to 2.2×. Control it from the Lock Screen, and play to AirPlay speakers.
+
+FIND AND FOLLOW PODCASTS
+Search for a show and subscribe. Your server fetches new episodes, and they land in your Inbox.
+
+SETTINGS FOR EACH SHOW
+Send a show's new episodes to the Inbox, straight to the Queue, or skip them. Give each show its own speed and skip its intro.
+
+YOUR WHOLE LIBRARY
+Every book and podcast on your server in one A–Z list, with search.
+
+PROGRESS THAT FOLLOWS YOU
+Where you are is saved to your server, so you can carry on in the Audiobookshelf web app or on another device.
+
+PRIVATE BY DESIGN
+Cabs talks to your own server, with no extra account, no ads and no tracking. Sign in with a password or single sign-on.
+
+Requires your own Audiobookshelf server.

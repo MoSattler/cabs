@@ -281,3 +281,13 @@ extension LiveServerTests {
         #expect(player.rate == 1.5)
     }
 }
+
+/// Settings › About names the build that is installed, from the bundle's Info.plist.
+@Suite struct AboutTests {
+    @Test func versionAndBuildFromTheBundle() {
+        #expect(About.version(["CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "5"]) == "0.2.0 (5)")
+        #expect(About.version(["CFBundleShortVersionString": "0.2.0"]) == "0.2.0")
+        #expect(About.version(["CFBundleVersion": "5"]) == nil)
+        #expect(About.version(nil) == nil)
+    }
+}

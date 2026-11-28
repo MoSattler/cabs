@@ -18,7 +18,24 @@ enum Preferences {
     }
 }
 
-/// Settings, from the server button on the Library tab: account, playback, downloads.
+/// Which Cabs this is, and where to find out more about it.
+enum About {
+    static let website = URL(string: "https://mosattler.github.io/cabs/")!
+    static let support = URL(string: "https://mosattler.github.io/cabs/support/")!
+    static let privacy = URL(string: "https://mosattler.github.io/cabs/privacy/")!
+    static let source = URL(string: "https://github.com/MoSattler/cabs")!
+
+    /// "0.2.0 (5)": the version and build from the app's Info.plist, as TestFlight shows them.
+    /// Read from the bundle, not the project, since App Store Connect may raise the build
+    /// number when a release is uploaded.
+    static func version(_ info: [String: Any]? = Bundle.main.infoDictionary) -> String? {
+        guard let version = info?["CFBundleShortVersionString"] as? String else { return nil }
+        guard let build = info?["CFBundleVersion"] as? String else { return version }
+        return "\(version) (\(build))"
+    }
+}
+
+/// Settings, from the server button on the Library tab: account, playback, downloads, about.
 struct SettingsSheet: View {
     let app: AppModel
     let client: APIClient
@@ -64,6 +81,20 @@ struct SettingsSheet: View {
                 }
 
                 DownloadsSection()
+
+                group("About") {
+                    if let version = About.version() {
+                        row("Version") { Text(version).monospacedDigit() }
+                        Divider().overlay(Theme.hairline)
+                    }
+                    link("Website", About.website)
+                    Divider().overlay(Theme.hairline)
+                    link("Support", About.support)
+                    Divider().overlay(Theme.hairline)
+                    link("Privacy policy", About.privacy)
+                    Divider().overlay(Theme.hairline)
+                    link("Source code on GitHub", About.source)
+                }
 
                 Button(role: .destructive) {
                     isSigningOut = true
@@ -113,5 +144,22 @@ struct SettingsSheet: View {
         .font(.subheadline)
         .frame(minHeight: 48)
         .accessibilityElement(children: .combine)
+    }
+
+    private func link(_ label: String, _ destination: URL) -> some View {
+        Link(destination: destination) {
+            HStack {
+                Text(label)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .font(.subheadline)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(Theme.text)
     }
 }

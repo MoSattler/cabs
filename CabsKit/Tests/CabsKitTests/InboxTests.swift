@@ -72,6 +72,27 @@ import Testing
         #expect(titles(inbox.entries) == ["Ep. 87: Why Bridges Hum"])
     }
 
+    /// On a podcast's page, an episode waiting in the Inbox is offered what the Inbox offers:
+    /// archive it. Marking as played is for what isn't waiting there.
+    @Test func anEpisodeWaitingInTheInboxIsArchivedNotMarkedPlayed() throws {
+        let server = StubServer { _ in (404, Data()) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let player = Player.forTests(client)
+        let inbox = InboxStore(fileURL: nil, shows: ShowSettingsStore(fileURL: nil))
+        inbox.file([], progress: [:], queue: player.queue)
+        inbox.file([episode(0, at: 10)], progress: [:], queue: player.queue)
+        let waiting = try #require(inbox.entries.first)
+        let other = MediaEntry(item: show, episode: show.media.episodes![1])
+
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played"])
+        let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all()
+        #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Archive"])
+
+        actions.last?.run()
+        #expect(inbox.entries.isEmpty)
+        #expect(server.requests.isEmpty, "archiving stays on the device")
+    }
+
     @Test func triageAndUndo() throws {
         let shows = ShowSettingsStore(fileURL: nil)
         let inbox = InboxStore(fileURL: nil, shows: shows)

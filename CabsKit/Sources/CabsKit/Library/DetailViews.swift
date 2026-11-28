@@ -409,7 +409,7 @@ struct PodcastDetailView: View {
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         // The row of buttons stays open after a tap; it closes when the entry is tapped again.
-        EntryActions(entry: entry, player: player).all {
+        EntryActions(entry: entry, player: player, inbox: inbox).all {
             progress[entry.id] = nil
             Task { await load() }
         }
@@ -439,6 +439,7 @@ private extension Array {
 struct EntryActions {
     let entry: MediaEntry
     let player: Player
+    let inbox: InboxStore
 
     /// `afterChange` runs once the server has heard of a change to where the entry stands:
     /// marked as played, or queued again after having been played.
@@ -463,6 +464,8 @@ struct EntryActions {
                 player.removeFromQueue(entry.id)
             }]
         }
+        // The Inbox's own copy of the entry, if it is waiting there.
+        let waiting = inbox.entries.first { $0.id == entry.id }
         return [
             play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
@@ -477,7 +480,8 @@ struct EntryActions {
                     afterChange()
                 }
             },
-            markPlayed,
+            // Waiting in the Inbox, it gets the Inbox's own last choice: out of it, unheard.
+            waiting.map { waiting in .init("Archive", "xmark") { inbox.archive(waiting) } } ?? markPlayed,
         ]
     }
 }
@@ -490,6 +494,7 @@ struct EpisodeDetailView: View {
     let episode: Episode
 
     @Environment(Player.self) private var player
+    @Environment(InboxStore.self) private var inbox
     @State private var progress: MediaProgress?
 
     private var entry: MediaEntry { MediaEntry(item: podcast, episode: episode) }
@@ -554,7 +559,7 @@ struct EpisodeDetailView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
-            RowActionBar(actions: EntryActions(entry: entry, player: player).all { Task { await load() } })
+            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox).all { Task { await load() } })
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
         }

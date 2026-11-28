@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/MoSattler/cabs/compare/v0.1.1...v0.2.0) (2026-11-28)
+
+
+### Features
+
+* Episodes show their own picture before they are downloaded ([1868ce5](https://github.com/MoSattler/cabs/commit/1868ce581533370ef18bcba392a71826af73c6b2))
+
 ## [0.1.1](https://github.com/MoSattler/cabs/compare/v0.1.0...v0.1.1) (2026-11-28)
 
 

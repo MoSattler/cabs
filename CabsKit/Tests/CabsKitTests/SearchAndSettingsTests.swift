@@ -35,7 +35,7 @@ enum PodcastStub {
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)
             case ("POST", "/api/podcasts/feed"): (200, feed)
-            case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data("Podcast already exists".utf8))
+            case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data((create == 400 ? "Invalid podcast path" : "Podcast already exists").utf8))
             case ("POST", _): (200, Data())
             default: (404, Data())
             }
@@ -144,8 +144,15 @@ enum PodcastStub {
         await model.search("revolutions")
         let podcast = try #require(model.results.first)
         await model.add(podcast)
-        #expect(model.adding[podcast.id] == .failed("The server returned an error (400): Podcast already exists."))
+        // The server's "Invalid podcast path" means it couldn't create the folder: said plainly.
+        #expect(model.adding[podcast.id] == .failed("Your server couldn't create the folder “/podcasts/Revolutions”. Audiobookshelf must be able to create folders in its podcast library's folder; check how that folder is set up on the server."))
         #expect(!model.isInLibrary(podcast))
+
+        // Any other refusal is passed on in the server's own words.
+        let other = Self.model(PodcastStub.server(create: 409))
+        await other.search("revolutions")
+        await other.add(podcast)
+        #expect(other.adding[podcast.id] == .failed("The server returned an error (409): Podcast already exists."))
 
         let noFeed = try #require(model.results.last)
         await model.add(noFeed)

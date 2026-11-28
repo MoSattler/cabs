@@ -143,6 +143,11 @@ struct FeedEpisode: Identifiable, Equatable, Sendable {
 enum PodcastDirectory {
     /// The folder a podcast gets in its library: its title, made safe as a folder name the way
     /// Audiobookshelf's own web app does it (`$sanitizeFilename`).
+    /// Where the server keeps a podcast of this title: its own folder in the library's.
+    static func path(for title: String, in folder: Library.Folder) -> String {
+        folder.fullPath + "/" + folderName(for: title)
+    }
+
     static func folderName(for title: String) -> String {
         var name = title
         if let colon = name.firstIndex(of: ":") { name.replaceSubrange(colon...colon, with: " - ") }
@@ -211,7 +216,7 @@ extension APIClient {
             let media: Media
         }
         let body = Body(
-            path: folder.fullPath + "/" + PodcastDirectory.folderName(for: found.title),
+            path: PodcastDirectory.path(for: found.title, in: folder),
             folderId: folder.id, libraryId: library.id,
             media: .init(metadata: .init(
                 title: found.title, author: found.artistName ?? "", description: found.description ?? "",

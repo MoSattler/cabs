@@ -99,7 +99,15 @@ final class PodcastSearchModel {
                 feed = try await client.podcastFeed(feedURL)
                 feeds[podcast.id] = feed
             }
-            let item = try await client.addPodcast(podcast, feed: feed, to: library, folder: folder)
+            let item: LibraryItem
+            do {
+                item = try await client.addPodcast(podcast, feed: feed, to: library, folder: folder)
+            } catch let CabsError.server(status: 400, reason) where reason == "Invalid podcast path" {
+                // The server's words for not having been able to create the podcast's folder.
+                let path = PodcastDirectory.path(for: podcast.title, in: folder)
+                adding[podcast.id] = .failed("Your server couldn't create the folder “\(path)”. Audiobookshelf must be able to create folders in its podcast library's folder; check how that folder is set up on the server.")
+                return
+            }
             subscribedFeeds.insert(feedURL)
             subscribedIDs.insert(String(podcast.id))
             adding[podcast.id] = nil

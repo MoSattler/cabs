@@ -98,6 +98,14 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public var length: Double? { duration ?? audioTrack?.duration ?? audioFile?.duration }
     public var fileSize: Int64? { audioTrack?.metadata?.size ?? audioFile?.metadata?.size }
     public let chapters: [Chapter]?
+    /// Where the episode's audio came from in the feed, and the feed's id for it. Missing for
+    /// files that were put on the server by hand.
+    public var enclosure: Enclosure? = nil
+    public var guid: String? = nil
+
+    public struct Enclosure: Codable, Sendable, Hashable {
+        public let url: String?
+    }
 
     public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }

@@ -218,9 +218,13 @@ struct PodcastDetailView: View {
 
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
+    @Environment(PodcastFeeds.self) private var feeds
+    @Environment(EpisodeFetcher.self) private var fetcher
     @State private var detail: LibraryItem?
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var errorMessage: String?
+    /// The feed episode whose buttons are open (one the server doesn't have yet).
+    @State private var expandedInFeed: String?
     /// How many episodes the server is fetching for this podcast right now.
     @State private var incoming = 0
     @State private var filter = Filter.newest
@@ -233,22 +237,54 @@ struct PodcastDetailView: View {
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The episodes the filter picks, or, while searching, those of all episodes whose title
-    /// has what was typed (nothing until something is).
-    private func entries(searching: Bool) -> [MediaEntry] {
-        let all = (detail?.media.episodes ?? [])
-            .sorted { ($0.publishedAt ?? 0) > ($1.publishedAt ?? 0) }
-            .map { MediaEntry(item: podcast, episode: $0) }
+    /// One line of the episode list: an episode the server has, or one that so far is only
+    /// in the feed.
+    enum Row: Identifiable {
+        case held(MediaEntry)
+        case inFeed(FeedEpisode)
+
+        var id: String {
+            switch self {
+            case .held(let entry): "held/\(entry.id.episodeID ?? entry.id.itemID)"
+            case .inFeed(let episode): "feed/\(episode.key)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .held(let entry): entry.title
+            case .inFeed(let episode): episode.title
+            }
+        }
+
+        /// Seconds since 1970.
+        var published: Double {
+            switch self {
+            case .held(let entry): (entry.episode?.publishedAt ?? 0) / 1000
+            case .inFeed(let episode): episode.published?.timeIntervalSince1970 ?? 0
+            }
+        }
+    }
+
+    /// The episodes the filter picks, or, while searching, those whose title has what was
+    /// typed (nothing until something is). The whole feed, as in Castro: what the server
+    /// doesn't have yet is listed too, and fetched when it is asked for.
+    private func rows(searching: Bool) -> [Row] {
+        let held = detail?.media.episodes ?? []
+        let entries = held.map { Row.held(MediaEntry(item: podcast, episode: $0)) }
+        let all = (entries + FeedEpisode.missing(feeds.episodes[item.id] ?? [], from: held).map(Row.inFeed))
+            .sorted { $0.published > $1.published }
         if searching {
             let query = trimmedQuery
             return query.isEmpty ? [] : all.filter { $0.title.localizedStandardContains(query) }
         }
         return all
-            .filter { entry in
-                switch filter {
-                case .newest, .oldest: true
-                case .queued: player.queue.contains(entry.id)
-                case .played: progress[entry.id]?.isFinished == true
+            .filter { row in
+                switch (filter, row) {
+                case (.newest, _), (.oldest, _): true
+                case (.queued, .held(let entry)): player.queue.contains(entry.id)
+                case (.played, .held(let entry)): progress[entry.id]?.isFinished == true
+                case (.queued, .inFeed), (.played, .inFeed): false
                 }
             }
             .reversed(filter == .oldest)
@@ -259,7 +295,7 @@ struct PodcastDetailView: View {
             // As in Castro, a search has the screen to itself: the podcast and the filter
             // make way for the results.
             let searching = isSearching || !trimmedQuery.isEmpty
-            episodeList(entries(searching: searching), searching: searching)
+            episodeList(rows(searching: searching), searching: searching)
         }
         #if os(iOS)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
@@ -291,8 +327,13 @@ struct PodcastDetailView: View {
             // Asked before loading, so an episode that arrives meanwhile isn't missed.
             let pending = (try? await client.episodeDownloads(of: item)) ?? 0
             await load()
+            // The rest of the feed comes in behind what the server has.
+            async let feed: Void = feeds.load(for: podcast)
             await follow(pending)
+            await feed
         }
+        // An episode that was asked for from the feed has arrived on the server.
+        .onChange(of: fetcher.arrivals) { Task { await load() } }
     }
 
     /// While the server is fetching episodes of this podcast (it was just subscribed to, or
@@ -311,7 +352,7 @@ struct PodcastDetailView: View {
         try? await inbox.refresh(client: client, queue: player.queue, progress: progress)
     }
 
-    private func episodeList(_ entries: [MediaEntry], searching: Bool) -> some View {
+    private func episodeList(_ rows: [Row], searching: Bool) -> some View {
         List {
             Group {
                 if !searching {
@@ -334,7 +375,7 @@ struct PodcastDetailView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                 }
-                if detail != nil, entries.isEmpty, !trimmedQuery.isEmpty {
+                if detail != nil, rows.isEmpty, !trimmedQuery.isEmpty {
                     ContentUnavailableView.search(text: trimmedQuery)
                 }
             }
@@ -342,17 +383,47 @@ struct PodcastDetailView: View {
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 
-            ForEach(entries, id: \.id) { entry in
-                EntryRow(
-                    entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
-                    isExpanded: expanded == entry.id,
-                    actions: expanded == entry.id ? actions(for: entry) : [],
-                    toggle: { expanded = expanded == entry.id ? nil : entry.id }
-                )
-                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
-                .contextMenu {
-                    QueueActions(item: item, episode: entry.episode)
+            ForEach(rows) { row in
+                Group {
+                    switch row {
+                    case .held(let entry):
+                        EntryRow(
+                            entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
+                            isExpanded: expanded == entry.id,
+                            actions: expanded == entry.id ? actions(for: entry) : [],
+                            toggle: {
+                                expanded = expanded == entry.id ? nil : entry.id
+                                expandedInFeed = nil
+                            }
+                        )
+                        .contextMenu {
+                            QueueActions(item: item, episode: entry.episode)
+                        }
+                    case .inFeed(let episode):
+                        FeedEpisodeRow(
+                            episode: episode, podcast: podcast, client: client,
+                            state: fetcher.state(of: episode, in: item.id),
+                            isExpanded: expandedInFeed == episode.key,
+                            actions: expandedInFeed == episode.key ? actions(for: episode) : [],
+                            toggle: {
+                                expandedInFeed = expandedInFeed == episode.key ? nil : episode.key
+                                expanded = nil
+                            }
+                        )
+                    }
                 }
+                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            }
+
+            if feeds.loading.contains(item.id), !searching {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading the rest of the feed…").font(.subheadline).foregroundStyle(Theme.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
                 .listRowBackground(Theme.background)
                 .listRowSeparator(.hidden)
             }
@@ -375,7 +446,11 @@ struct PodcastDetailView: View {
                         Text(author).font(.subheadline.weight(.semibold))
                     }
                     if let count = detail?.media.episodes?.count ?? podcast.media.numEpisodes {
-                        Text(count == 1 ? "1 episode" : "\(count) episodes")
+                        // With the feed read: everything in it, and how much of it is here.
+                        let inFeed = FeedEpisode.missing(feeds.episodes[item.id] ?? [], from: detail?.media.episodes ?? []).count
+                        Text(inFeed > 0
+                            ? "\(count + inFeed) episodes · \(count) on your server"
+                            : count == 1 ? "1 episode" : "\(count) episodes")
                             .font(.subheadline)
                             .foregroundStyle(Theme.secondary)
                     }
@@ -405,6 +480,20 @@ struct PodcastDetailView: View {
         if player.queue.contains(entry.id) { return .queued }
         if inbox.entries.contains(where: { $0.id == entry.id }) { return .inbox }
         return progress[entry.id]?.isFinished == true ? .played : nil
+    }
+
+    /// An episode the server doesn't have yet: it fetches it first, then it is played or
+    /// queued like any other.
+    private func actions(for episode: FeedEpisode) -> [RowActionBar.Action] {
+        guard fetcher.state(of: episode, in: item.id) != .fetching else { return [] }
+        func fetch(_ then: EpisodeFetcher.Then) -> () -> Void {
+            { Task { await fetcher.fetch(episode, of: podcast, then: then) } }
+        }
+        return [
+            .init("Play", "play.fill", run: fetch(.play)),
+            .init("Play Next", "text.line.first.and.arrowtriangle.forward", run: fetch(.queue(.next))),
+            .init("Play Last", "text.line.last.and.arrowtriangle.forward", run: fetch(.queue(.last))),
+        ]
     }
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {

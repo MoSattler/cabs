@@ -21,6 +21,8 @@ public final class Session: Identifiable {
     let downloads: DownloadManager
     let outbox: ProgressOutbox
     let player: Player
+    let feeds: PodcastFeeds
+    let fetcher: EpisodeFetcher
     /// A stable id for this install, so the server sees one device across launches.
     let deviceID: String
 
@@ -51,6 +53,8 @@ public final class Session: Identifiable {
             )
         }
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
+        feeds = PodcastFeeds(client: client)
+        fetcher = EpisodeFetcher(client: client, player: player)
         // Everything in the Queue is on the device, as in Castro.
         queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
         keepQueueDownloaded()

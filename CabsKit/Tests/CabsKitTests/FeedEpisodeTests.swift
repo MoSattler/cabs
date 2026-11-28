@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+@testable import CabsKit
+
+/// A podcast's page lists its whole feed; what the server doesn't have is fetched on request.
+@MainActor
+@Suite struct FeedEpisodeTests {
+    /// Signal and Noise with two episodes on the server, put there as files (no feed ids).
+    let show = try! Fixture.decode(LibraryItem.self, "podcast-expanded")
+
+    private func feedEpisode(_ title: String, guid: String? = nil, url: String? = nil, at position: Int = 0) -> FeedEpisode {
+        var fields: [String: JSONValue] = ["title": .string(title)]
+        if let guid { fields["guid"] = .string(guid) }
+        if let url { fields["enclosure"] = .object(["url": .string(url)]) }
+        return FeedEpisode(.object(fields), position: position)!
+    }
+
+    private func held(_ title: String, guid: String? = nil, url: String? = nil) throws -> Episode {
+        var json: [String: Any] = ["id": UUID().uuidString, "libraryItemId": show.id, "title": title]
+        if let guid { json["guid"] = guid }
+        if let url { json["enclosure"] = ["url": url] }
+        return try JSONDecoder().decode(Episode.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    @Test func tellsWhatTheServerDoesNotHave() throws {
+        let onServer = [
+            try held("By its id", guid: "g1", url: "https://example.com/other.mp3"),
+            try held("By its address", url: "https://example.com/2.mp3?tracking=old"),
+            try held("Put there by hand"),
+            try held("Same title, another episode", guid: "g9"),
+        ]
+        let feed = [
+            feedEpisode("Renamed since", guid: "g1", url: "https://example.com/1.mp3"),
+            feedEpisode("By its address, renamed", url: "https://example.com/2.mp3?tracking=new"),
+            feedEpisode("put there by HAND", guid: "g3", url: "https://example.com/3.mp3"),
+            feedEpisode("Same title, another episode", guid: "g4", url: "https://example.com/4.mp3"),
+            feedEpisode("New", guid: "g5", url: "https://example.com/5.mp3"),
+        ]
+        #expect(FeedEpisode.missing(feed, from: onServer).map(\.title) == ["Same title, another episode", "New"])
+        #expect(feed[0].match(in: onServer)?.title == "By its id")
+        #expect(feed[4].match(in: onServer) == nil)
+        #expect(feed[4].key == "g5" && feedEpisode("No id", url: "https://example.com/6.mp3?x=1").key == "https://example.com/6.mp3")
+    }
+
+    /// The stub's server: `arrived` set means the download is done and the episode is there.
+    private func server(arrived: Flag, failing: Flag = Flag()) -> StubServer {
+        let item = show
+        return StubServer { request in
+            switch (request.httpMethod ?? "GET", request.url!.path()) {
+            case ("POST", "/api/podcasts/\(item.id)/download-episodes"):
+                return failing.isSet ? (403, Data()) : (200, Data())
+            case ("GET", "/api/libraries/\(item.libraryId)/episode-downloads"):
+                let busy: [String: Any] = arrived.isSet ? ["queue": []] : ["currentDownload": ["libraryItemId": item.id], "queue": []]
+                return (200, StubServer.json(busy))
+            case ("GET", "/api/items/\(item.id)"):
+                // Episode 88 is the one being fetched: on the server only once it has arrived.
+                var podcast = try JSONSerialization.jsonObject(with: Fixture.data("podcast-expanded")) as! [String: Any]
+                var media = podcast["media"] as! [String: Any]
+                let episodes = media["episodes"] as! [[String: Any]]
+                media["episodes"] = arrived.isSet ? episodes : episodes.filter { ($0["title"] as? String)?.contains("88") == false }
+                podcast["media"] = media
+                return (200, StubServer.json(podcast))
+            case ("GET", _):
+                return (404, Data()) // its progress: never listened to
+            default:
+                return (200, Data())
+            }
+        }
+    }
+
+    private func fetcher(_ server: StubServer) -> (EpisodeFetcher, Player) {
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let player = Player.forTests(client)
+        let fetcher = EpisodeFetcher(client: client, player: player)
+        fetcher.pause = .milliseconds(20)
+        return (fetcher, player)
+    }
+
+    @Test func fetchesToTheServerThenQueues() async throws {
+        let arrived = Flag()
+        let server = server(arrived: arrived)
+        let (fetcher, player) = fetcher(server)
+        // In the feed, and after the download on the server under the same title.
+        let wanted = feedEpisode("Ep. 88: The Sound of a Dead Mall", guid: "feed-88", url: "https://example.com/88.mp3")
+
+        let fetching = Task { await fetcher.fetch(wanted, of: show, then: .queue(.last)) }
+        for _ in 0..<100 where fetcher.state(of: wanted, in: show.id) != .fetching { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(fetcher.state(of: wanted, in: show.id) == .fetching)
+        #expect(player.queue.entries.isEmpty, "not before the server has it")
+
+        arrived.set()
+        await fetching.value
+        #expect(fetcher.state(of: wanted, in: show.id) == nil)
+        #expect(fetcher.arrivals == 1)
+        #expect(player.queue.entries.map(\.title) == ["Ep. 88: The Sound of a Dead Mall"])
+
+        let asked = try #require(server.requests(to: "/api/podcasts/\(show.id)/download-episodes").first?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: asked) as? [[String: Any]])
+        #expect(sent.first?["guid"] as? String == "feed-88", "the episode goes to the server as the feed has it")
+    }
+
+    @Test func saysWhenTheServerCouldNotGetIt() async throws {
+        // The server is done, and the episode is not among its episodes.
+        let arrived = Flag()
+        arrived.set()
+        let (fetcher, player) = fetcher(server(arrived: arrived))
+        let lost = feedEpisode("Never arrives", guid: "feed-x", url: "https://example.com/x.mp3")
+        await fetcher.fetch(lost, of: show, then: .queue(.next))
+        #expect(fetcher.state(of: lost, in: show.id) == .failed("Your server couldn't download this episode."))
+        #expect(player.queue.entries.isEmpty)
+
+        // The server refuses to download at all (not an admin).
+        let failing = Flag()
+        failing.set()
+        let (refused, _) = self.fetcher(server(arrived: arrived, failing: failing))
+        await refused.fetch(lost, of: show, then: .play)
+        #expect(refused.state(of: lost, in: show.id) == .failed("The server returned an error (403)."))
+    }
+}

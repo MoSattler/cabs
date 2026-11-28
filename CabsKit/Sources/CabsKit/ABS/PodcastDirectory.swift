@@ -106,10 +106,19 @@ struct FeedEpisode: Identifiable, Equatable, Sendable {
     let duration: Double?
     let season: String?
     let episode: String?
+    /// Where its audio is, and the feed's id for it.
+    let enclosureURL: String?
+    let guid: String?
+    /// The entry as the feed has it: it goes back to the server like this when the server is
+    /// asked to download it.
+    let json: JSONValue
 
     init?(_ json: JSONValue, position: Int) {
         guard let title = json["title"]?.string?.nonEmpty else { return nil }
         id = position
+        self.json = json
+        enclosureURL = json["enclosure"]?["url"]?.string?.nonEmpty
+        guid = json["guid"]?.string?.nonEmpty
         self.title = title
         descriptionPlain = (json["subtitle"]?.string?.nonEmpty ?? json["descriptionPlain"]?.string?.nonEmpty)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -125,6 +134,30 @@ struct FeedEpisode: Identifiable, Equatable, Sendable {
         guard !parts.isEmpty, parts.count <= 3, parts.allSatisfy({ $0 != nil }) else { return nil }
         let total = parts.compactMap(\.self).reduce(0) { $0 * 60 + $1 }
         return total > 0 ? total : nil
+    }
+
+    /// What tells this episode from the others of its feed.
+    var key: String { guid ?? enclosureURL.map(Self.clean) ?? title }
+
+    /// An audio address without what follows "?": feeds add tracking there that changes.
+    static func clean(_ url: String) -> String { String(url.prefix { $0 != "?" }) }
+
+    /// The episodes of `listed` that are not among `held`, the server's: not the same feed id,
+    /// not the same audio address, and not the same title as a file that was put there by hand.
+    static func missing(_ listed: [FeedEpisode], from held: [Episode]) -> [FeedEpisode] {
+        let guids = Set(held.compactMap(\.guid))
+        let addresses = Set(held.compactMap { $0.enclosure?.url.map(clean) })
+        let loose = Set(held.filter { $0.guid == nil && $0.enclosure?.url == nil }.map { $0.title.lowercased() })
+        return listed.filter { episode in
+            if let guid = episode.guid, guids.contains(guid) { return false }
+            if let address = episode.enclosureURL.map(clean), addresses.contains(address) { return false }
+            return !loose.contains(episode.title.lowercased())
+        }
+    }
+
+    /// The server's copy of this episode among `held`, once it has one.
+    func match(in held: [Episode]) -> Episode? {
+        held.first { FeedEpisode.missing([self], from: [$0]).isEmpty }
     }
 
     /// "7m • S1E1 • 18 September 2020".

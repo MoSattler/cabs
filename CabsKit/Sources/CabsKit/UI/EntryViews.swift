@@ -169,6 +169,78 @@ struct EntryRow: View {
     }
 }
 
+/// An episode that so far is only in the podcast's feed, shown like the server's own. Tapping
+/// it shows its actions; the server fetches it before any of them happens.
+struct FeedEpisodeRow: View {
+    let episode: FeedEpisode
+    let podcast: LibraryItem
+    let client: APIClient
+    var state: EpisodeFetcher.State?
+    let isExpanded: Bool
+    var actions: [RowActionBar.Action] = []
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button(action: toggle) {
+                HStack(alignment: .top, spacing: 14) {
+                    CoverView(item: podcast, client: client, pixelWidth: 300, cornerRadius: 8)
+                        .frame(width: 72, height: 72)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(episode.title)
+                            .font(.headline)
+                            .lineLimit(2)
+                        Text(episode.details)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.tertiary)
+                            .lineLimit(1)
+                        status
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
+            .padding(12)
+            .background(isExpanded ? Theme.surface : .clear, in: .rect(cornerRadius: 18))
+
+            if isExpanded, !actions.isEmpty {
+                RowActionBar(actions: actions)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch state {
+        case .fetching:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Your server is fetching it…")
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.secondary)
+        case .failed(let message):
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.accent)
+                .lineLimit(3)
+        case nil:
+            if let description = episode.descriptionPlain {
+                Text(description)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
 /// What an entry's chevron opens: the episode's own screen, or the book's.
 struct EntryScreen: View {
     let entry: MediaEntry

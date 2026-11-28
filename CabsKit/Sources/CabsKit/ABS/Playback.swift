@@ -27,7 +27,9 @@ public struct AudioTrack: Codable, Sendable, Hashable {
     public let startOffset: Double
     public let duration: Double
     public let mimeType: String?
-    /// `/api/items/:id/file/:ino`: the file itself, for downloading (needs the token).
+    /// The file's id on the server, for downloading it.
+    public var ino: String?
+    /// "The URL path of the audio file": the file itself, or the HLS playlist of a transcode.
     public var contentUrl: String?
     public var metadata: FileMetadata?
 
@@ -37,17 +39,21 @@ public struct AudioTrack: Codable, Sendable, Hashable {
         public let size: Int64?
     }
 
-    init(index: Int, startOffset: Double, duration: Double, mimeType: String?, contentUrl: String? = nil, metadata: FileMetadata? = nil) {
+    init(index: Int, startOffset: Double, duration: Double, mimeType: String?, ino: String? = nil, contentUrl: String? = nil, metadata: FileMetadata? = nil) {
         self.index = index
         self.startOffset = startOffset
         self.duration = duration
         self.mimeType = mimeType
+        self.ino = ino
         self.contentUrl = contentUrl
         self.metadata = metadata
     }
 }
 
-/// Formats AVPlayer plays natively; anything else would need the server's HLS transcode.
+/// Formats Cabs asks the server for as they are; the server converts anything else to an HLS
+/// stream. Written by hand rather than taken from `AVURLAsset.audiovisualMIMETypes()`: current
+/// iOS also lists `audio/ogg`, but AVPlayer can't keep exact time in an Ogg file it is streaming
+/// unless it downloads the whole file first (measurements in docs/UPSTREAM.md).
 let supportedMimeTypes = [
     "audio/mpeg", "audio/mp4", "audio/m4b", "audio/x-m4b", "audio/x-m4a", "audio/aac",
     "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/aiff", "audio/x-aiff",
@@ -81,18 +87,32 @@ extension APIClient {
         _ = try await send("api/session/\(sessionID)/close", method: "POST", json: SyncBody(currentTime: currentTime, timeListened: timeListened, duration: duration))
     }
 
-    /// Saves a position without a session, for when the session is gone (server restarted).
-    /// A position within a second of the end counts as finished; anything else as not finished.
-    public func updateProgress(itemID: String, episodeID: String?, currentTime: Double, duration: Double) async throws {
-        struct Body: Encodable { let currentTime: Double; let duration: Double; let progress: Double; let isFinished: Bool }
-        let path = ["api/me/progress", itemID, episodeID].compactMap(\.self).joined(separator: "/")
-        let progress = duration > 0 ? min(currentTime / duration, 1) : 0
-        let finished = duration > 0 && currentTime >= duration - 1
-        _ = try await send(path, method: "PATCH", json: Body(currentTime: currentTime, duration: duration, progress: progress, isFinished: finished))
+    /// A book's bookmarks, in order.
+    public func bookmarks(itemID: String) async throws -> [Bookmark] {
+        let all = try await send("api/me").decode(MePayload.self).bookmarks ?? []
+        return all.filter { $0.libraryItemId == itemID }.sorted { $0.time < $1.time }
     }
 
-    public nonisolated func trackURL(session: PlaybackSession, track: AudioTrack) -> URL {
-        serverURL.appending(path: "public/session/\(session.id)/track/\(track.index)")
+    public func addBookmark(itemID: String, time: Int, title: String) async throws -> Bookmark {
+        struct Body: Encodable { let time: Int; let title: String }
+        return try await send("api/me/item/\(itemID)/bookmark", method: "POST", json: Body(time: time, title: title)).decode(Bookmark.self)
+    }
+
+    public func removeBookmark(_ bookmark: Bookmark) async throws {
+        _ = try await send("api/me/item/\(bookmark.libraryItemId)/bookmark/\(bookmark.time)", method: "DELETE")
+    }
+
+    /// Where AVPlayer gets a session's audio. Neither address needs a token: the session id
+    /// is the key, so a long listen doesn't break when the access token expires.
+    /// - Direct play: `/public/session/<session>/track/<index>`, the endpoint the server added
+    ///   for players in 2.22 (advplyr/audiobookshelf#4263) and the official apps use.
+    /// - Transcode: the track's own `contentUrl`, the server's HLS playlist.
+    public nonisolated func audioURL(session: PlaybackSession, track: AudioTrack) throws -> URL {
+        if session.isDirectPlay {
+            return serverURL.appending(path: "public/session/\(session.id)/track/\(track.index)")
+        }
+        guard let path = track.contentUrl else { throw CabsError.unsupportedAudioFormat }
+        return serverURL.appending(path: path.trimmingPrefix("/"))
     }
 }
 

@@ -12,6 +12,11 @@ public enum Theme {
     public static let accent = Color(hex: 0xF4A72A)
     static let onAccent = Color(hex: 0x1A1203)
     static let positive = Color(hex: 0x7BD389)
+    /// The Inbox's blue, after Castro's.
+    static let inbox = Color(hex: 0x3D7BD9)
+
+    /// The Queue's symbol, after Castro's: what plays, on top of what comes after it.
+    static let queueSymbol = "play.square.stack"
 }
 
 extension Color {
@@ -49,16 +54,6 @@ extension View {
         #endif
     }
 
-    /// Root tab screens draw their own large title.
-    @ViewBuilder
-    func hidesNavigationBar() -> some View {
-        #if os(iOS)
-        toolbar(.hidden, for: .navigationBar)
-        #else
-        self
-        #endif
-    }
-
     /// Pushed screens: small centred title, back button.
     @ViewBuilder
     func inlineNavigationTitle(_ title: String) -> some View {
@@ -69,11 +64,6 @@ extension View {
         #endif
     }
 
-    /// Fills the screen with the app background, content pinned to the top.
-    func screenBackground() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
-    }
 }
 
 /// Filled accent button from the design (Sign in, Resume, Play).

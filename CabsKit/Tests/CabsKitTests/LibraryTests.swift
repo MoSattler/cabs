@@ -57,12 +57,31 @@ enum Fixture {
         #expect(newest.items.first?.recentEpisode?.title == "Ep. 216: The Night Ferry")
     }
 
+    /// Several episodes of one show in a shelf share the show's id; each still needs its own tile.
+    @Test func episodesOfOneShowAreToldApartInLists() throws {
+        let podcast = try Fixture.decode([Shelf].self, "podcast-personalized")
+        let newest = try #require(podcast.first { $0.id == "newest-episodes" })
+        #expect(Set(newest.items.map(\.id)).count == 2, "five episodes of two shows")
+        #expect(Set(newest.items.map(\.listID)).count == newest.items.count)
+        let show = try #require(podcast.first { $0.id == "recently-added" }?.items.first)
+        #expect(show.listID == show.id)
+    }
+
     @Test func progress() throws {
         let progress = try Fixture.decode(MePayload.self, "me").mediaProgress
         let first = try #require(progress.first)
         #expect(first.episodeId == nil)
         #expect(first.currentTime == 60)
         #expect(first.remaining == 75)
+    }
+
+    @Test(arguments: [(0, "Today"), (1, "Yesterday"), (3, "3 days ago"), (6, "6 days ago"), (9, "18 November")])
+    func relativeDays(daysAgo: Int, text: String) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 14)))
+        let date = try #require(calendar.date(byAdding: .day, value: -daysAgo, to: now)).addingTimeInterval(-6 * 3600)
+        #expect(Format.relativeDay(date, now: now, calendar: calendar, locale: Locale(identifier: "en_GB")) == text)
     }
 
     @Test(arguments: [(45.0, "45s"), (59.6, "1m"), (2880, "48m"), (25_320, "7h 02m"), (36_000, "10h 00m")])
@@ -85,6 +104,20 @@ enum Fixture {
         #expect(query == ["minified": "1", "sort": "addedAt", "desc": "1", "limit": "60", "page": "2"])
     }
 
+    @Test func allItemsAsksForEverything() async throws {
+        let server = StubServer { _ in (200, try Fixture.data("items-page")) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+
+        let items = try await client.allItems(in: "lib1")
+
+        #expect(items.count == 4)
+        #expect(items.first { $0.title == "A Study in Scarlet" }?.sortTitle == "Study in Scarlet, A")
+        let url = try #require(server.requests.first?.url)
+        #expect(url.path() == "/api/libraries/lib1/items")
+        let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(query == ["minified": "1", "limit": "0"])
+    }
+
     @Test func continueListeningPicksThatShelf() async throws {
         let server = StubServer { _ in (200, try Fixture.data("book-personalized")) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
@@ -101,7 +134,7 @@ enum Fixture {
         #expect(progress[ProgressKey(itemID: book.id)]?.currentTime == 60)
     }
 
-    @Test func coverUsesCacheAndUpdateStamp() async throws {
+    @Test func coverAsksForTheWidth() async throws {
         let server = StubServer { _ in (200, Data([0xFF, 0xD8])) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let book = try Fixture.decode(LibraryItem.self, "book-expanded")
@@ -110,9 +143,8 @@ enum Fixture {
 
         #expect(data == Data([0xFF, 0xD8]))
         let request = try #require(server.requests.first)
-        #expect(request.cachePolicy == .returnCacheDataElseLoad)
-        #expect(request.url?.query()?.contains("ts=\(Int(book.updatedAt))") == true)
-        #expect(request.url?.query()?.contains("width=400") == true)
+        #expect(request.url?.path() == "/api/items/\(book.id)/cover")
+        #expect(request.url?.query() == "width=400", "only documented parameters")
     }
 
     @Test func coverIsNilWithoutOne() async throws {
@@ -128,28 +160,20 @@ enum Fixture {
 
 @MainActor
 @Suite struct LibraryModelTests {
-    /// Two libraries; the book library has `total` items served `pageSize` at a time.
-    private func server(total: Int, firstLibraryDelay: Duration = .zero) -> StubServer {
+    /// Two libraries: four books and two podcasts.
+    private func server(failing: Flag = Flag()) -> StubServer {
         StubServer { request in
             let path = request.url!.path()
-            let query = request.url!.query() ?? ""
+            if failing.isSet { throw URLError(.timedOut) }
             switch path {
             case "/api/libraries":
                 return (200, StubServer.libraries)
-            case "/api/me":
-                return (200, try Fixture.data("me"))
-            case let p where p.hasSuffix("/personalized"):
-                return (200, p.contains("lib1") ? try Fixture.data("book-personalized") : StubServer.json([]))
-            case let p where p.hasSuffix("/items"):
-                if p.contains("lib1") { try await Task.sleep(for: firstLibraryDelay) }
-                let page = Int(query.components(separatedBy: "page=").last ?? "0") ?? 0
-                let template = try JSONSerialization.jsonObject(with: Fixture.data("items-page")) as! [String: Any]
-                let item = (template["results"] as! [[String: Any]])[1]
-                let start = page * LibraryModel.pageSize
-                let results = (start..<min(start + LibraryModel.pageSize, total)).map { index in
-                    item.merging(["id": "\(p.contains("lib1") ? "book" : "show")-\(index)"]) { $1 }
-                }
-                return (200, StubServer.json(["results": results, "total": total]))
+            case "/api/libraries/lib1/items":
+                return (200, try Fixture.data("items-page"))
+            case "/api/libraries/lib2/items":
+                let shelves = try JSONSerialization.jsonObject(with: Fixture.data("podcast-personalized")) as! [[String: Any]]
+                let shows = shelves.first { $0["id"] as? String == "recently-added" }!["entities"]!
+                return (200, StubServer.json(["results": shows, "total": 2]))
             default:
                 return (404, Data())
             }
@@ -160,46 +184,75 @@ enum Fixture {
         LibraryModel(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport))
     }
 
-    @Test func opensPreferredLibraryElseFirst() async {
-        let model = model(server(total: 3))
-        await model.load(preferring: "lib2")
-        #expect(model.selectedLibrary?.name == "Podcasts")
+    @Test func booksAndPodcastsMakeOneAlphabeticalList() async {
+        let server = server()
+        let model = model(server)
+        #expect(!model.hasLoaded)
+        await model.load()
 
-        let other = self.model(server(total: 3))
-        await other.load(preferring: "gone")
-        #expect(other.selectedLibrary?.name == "Audiobooks")
-        #expect(other.items.count == 3)
-        #expect(other.continueListening.map(\.title) == ["Pride and Prejudice"])
-        #expect(other.progress(for: other.continueListening[0])?.currentTime == 60)
+        // "A Study in Scarlet" is filed under S, as the server files it.
+        #expect(model.items.map(\.title) == ["Field Notes Radio", "Frankenstein", "Moby-Dick", "Pride and Prejudice", "Signal and Noise", "A Study in Scarlet"])
+        #expect(model.hasLoaded && model.errorMessage == nil)
+        let itemRequests = server.requests(to: "/api/libraries/lib1/items") + server.requests(to: "/api/libraries/lib2/items")
+        #expect(itemRequests.count == 2)
+        #expect(itemRequests.allSatisfy { $0.url?.query()?.contains("limit=0") == true }, "everything, not a page")
     }
 
-    @Test func loadsNextPageOnlyAtTheEnd() async throws {
-        let model = model(server(total: 130))
-        await model.load(preferring: nil)
-        #expect(model.items.count == 60)
+    @Test func sectionsFollowTheLetterIndex() async {
+        let model = model(server())
+        await model.load()
 
-        await model.loadMore(after: model.items[10])
-        #expect(model.items.count == 60)
-
-        await model.loadMore(after: try #require(model.items.last))
-        await model.loadMore(after: try #require(model.items.last))
-        #expect(model.items.count == 130)
-        #expect(Set(model.items.map(\.id)).count == 130)
-
-        await model.loadMore(after: try #require(model.items.last))
-        #expect(model.items.count == 130)
+        let sections = model.sections(matching: "")
+        #expect(sections.map(\.id) == ["F", "M", "P", "S"])
+        #expect(sections.last?.items.map(\.title) == ["Signal and Noise", "A Study in Scarlet"])
     }
 
-    @Test func latestSelectionWins() async {
-        let model = model(server(total: 2, firstLibraryDelay: .milliseconds(200)))
-        await model.load(preferring: "lib2")
+    @Test(arguments: [("Moby-Dick", "M"), ("émile", "E"), ("  Zadig", "Z"), ("50+2", "#"), ("Ωmega", "#"), ("", "#")])
+    func indexLetters(title: String, letter: String) {
+        #expect(LibraryModel.indexLetter(for: title) == letter)
+    }
 
-        async let slow: Void = model.select("lib1")
-        try? await Task.sleep(for: .milliseconds(20))
-        await model.select("lib2")
-        await slow
+    @Test func searchNarrowsByTitleOrAuthor() async {
+        let model = model(server())
+        await model.load()
 
-        #expect(model.selectedLibrary?.name == "Podcasts")
-        #expect(model.items.allSatisfy { $0.id.hasPrefix("show-") })
+        #expect(model.sections(matching: "MOBY").flatMap(\.items).map(\.title) == ["Moby-Dick"])
+        #expect(model.sections(matching: " austen ").flatMap(\.items).map(\.title) == ["Pride and Prejudice"])
+        #expect(model.sections(matching: "zzz").isEmpty)
+    }
+
+    @Test func aFailedRefreshKeepsTheList() async {
+        let failing = Flag()
+        let model = model(server(failing: failing))
+        await model.load()
+
+        failing.set()
+        await model.load()
+        #expect(model.items.count == 6)
+        #expect(model.errorMessage != nil)
+
+        failing.clear()
+        await model.load()
+        #expect(model.errorMessage == nil)
+    }
+}
+
+@MainActor
+@Suite struct HTMLTextTests {
+    @Test func readsFeedHTMLAsText() {
+        let html = "<p>We ride the <strong>last</strong> crossing &amp; talk to the crew.</p><p>It&#8217;s cold.</p>"
+        let text = HTMLText.plain(html)
+        #expect(text.contains("We ride the last crossing & talk to the crew."))
+        #expect(text.contains("It’s cold."))
+        #expect(!text.contains("<") && !text.contains("&amp;"))
+        #expect(HTMLText.plain("Plain already") == "Plain already")
+    }
+
+    @Test func keepsLinksAndFindsWrittenOutAddresses() throws {
+        let linked = HTMLText.linked(#"<p>Read <a href="https://example.com/notes">the notes</a>.</p><p>More at https://example.org/more today.</p>"#)
+        #expect(String(linked.characters).hasPrefix("Read the notes."))
+        let links = linked.runs.compactMap { run in run.link.map { (String(linked[run.range].characters), $0.absoluteString) } }
+        #expect(links.map(\.0) == ["the notes", "https://example.org/more"])
+        #expect(links.map(\.1) == ["https://example.com/notes", "https://example.org/more"])
     }
 }

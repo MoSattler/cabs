@@ -1,0 +1,163 @@
+# Following the book
+
+Cabs uses Audiobookshelf's and Apple's interfaces the way their documentation describes, with no
+workarounds. Where the documentation and the server disagree, the difference is written down
+here and reported upstream instead of being patched over in the app.
+
+## What "the book" is for Audiobookshelf
+
+| Source | Covers | State |
+|---|---|---|
+| [API reference](https://api.audiobookshelf.org) ([source](https://github.com/audiobookshelf/audiobookshelf-api-docs)) | Most endpoints | Its introduction says it is out of date and no longer maintained. Last changed July 2025. |
+| [New JWT authentication](https://github.com/advplyr/audiobookshelf/discussions/4460) | Sign-in, token refresh, sign-out for third-party apps | Current. The website's API-keys page points here. |
+| [OIDC docs](https://www.audiobookshelf.org/docs/documentation/server-management/oidc-authentication) | SSO setup, mobile redirect URIs | Current |
+| [OpenAPI spec](https://github.com/advplyr/audiobookshelf/tree/master/docs) | 31 paths (authors, libraries, podcasts, series, notifications, email) | In progress; nothing on sign-in, playback, sessions or progress yet |
+| [Official app source](https://github.com/advplyr/audiobookshelf-app) | How the maintainer's own client does it | Reference where the documents are silent |
+
+## How each thing Cabs does is backed
+
+| Cabs does | Backed by |
+|---|---|
+| Sign in with `x-return-tokens`, refresh on 401 with `x-refresh-token`, sign out | JWT discussion |
+| SSO: `/auth/openid` with PKCE, cookies kept, provider page in a browser, `/auth/openid/callback` | API reference, "OAuth2 Authorization Request" and "OAuth2 Callback" |
+| Libraries, items, personalized shelves, recent episodes, search, item detail, covers (`width` only) | API reference |
+| Start a session, sync it, close it | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" |
+| Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
+| Bookmarks | API reference, "Create a Bookmark", "Remove a Bookmark" |
+| Direct-play audio from `/public/session/<session>/track/<index>` | Not in the API reference. Added to the server for players in [#4263](https://github.com/advplyr/audiobookshelf/pull/4263); the official apps use it on servers ≥ 2.22 |
+| Transcoded audio from the track's `contentUrl` (an HLS playlist), played by AVPlayer as is | API reference (`contentUrl`, Stream schema); same as the official iOS app |
+| Downloads from `/api/items/<item>/file/<ino>/download`, after checking `permissions.download` | Not in the API reference; the official apps use it |
+| `/status` fields `app`, `serverVersion`, `authMethods`, `authFormData` | Not in the API reference; the official apps use them |
+
+## Where documentation and server differ
+
+Checked against Audiobookshelf 2.38.0.
+
+1. **Sign-in.** The API reference describes only the permanent `user.token`. That token is still
+   returned and still accepted, so the reference is incomplete rather than wrong: access and
+   refresh tokens, `/auth/refresh`, and the `x-return-tokens` / `x-refresh-token` headers are
+   only in the discussion. The "OAuth2 Callback" sample shows `token` but not `accessToken` /
+   `refreshToken`.
+2. **`GET /status`.** Documented: `isInit`, `language`. Also returned: `app`, `serverVersion`,
+   `authMethods`, `authFormData`.
+3. **Audio track `contentUrl`.** The samples show `/s/item/<id>/<filename>`; the server returns
+   `/api/items/<id>/file/<ino>`. `/public/session/<id>/track/<index>` is not documented.
+4. **`PATCH /api/me/progress/<id>`** (`MediaProgress.applyProgressUpdate`). Three things the
+   reference doesn't say:
+   - The server marks the item finished when less than 10 seconds remain (or
+     `markAsFinishedTimeRemaining` / `markAsFinishedPercentComplete`, also undocumented),
+     whatever `isFinished` says.
+   - `isFinished: false` for a finished item resets `currentTime` to 0 and drops the
+     `currentTime` sent in the same request. Deliberate in the code.
+   - When the request contains `isFinished` at all, its `progress` is not stored: `currentTime`
+     changes and `progress` keeps its old value. This one looks like a server slip, not a
+     documentation gap.
+5. **`POST /api/me/sync-local-progress`** is documented ("will soon be deprecated") but no longer
+   exists (404).
+6. **`descriptionPlain`** is returned in expanded book metadata; the reference's book schema
+   doesn't list it. (It lists it only for podcast feed lookups.)
+7. **File download** (`/api/items/<id>/file/<ino>/download`) is not documented.
+8. **HLS transcodes and native players.** The playlist is complete from the first moment (VOD,
+   every segment listed, `#EXT-X-ENDLIST`), and the server answers 404 for a segment ffmpeg
+   hasn't written yet. The web client is built for that: it tells hls.js to retry segment 404s
+   (`LocalAudioPlayer.js`, 8 retries). AVPlayer isn't: it notes the 404, tries the following
+   segments, and the item fails with `NSURLErrorDomain -1100`. Once it is more than 10 segments
+   ahead of ffmpeg the server takes that for a seek and restarts the transcode there
+   (`Stream.checkSegmentNumberRequest`), so the segments at the playback position never come.
+
+   Whether it fails depends on how long the first segment takes. Measured with curl and a bare
+   AVPlayer (no Cabs code), 2.38.0 in Docker:
+
+   | File | Resume at | 404s before the first segment | AVPlayer |
+   |---|---|---|---|
+   | 40 min WMA | 10:00 | about 50 ms | played 21 of 21 |
+   | 3 h Opus | 10:00 | about 80 ms | played 3 of 5 |
+   | 3 h Opus | 1:00:00 | about 2.6 s | failed 10 of 10 |
+
+   Cabs reports the failure; playing again works once the segment exists.
+
+## Why Cabs has the server convert Ogg and Opus
+
+Current iOS and macOS can play Ogg (Opus, Vorbis): AVFoundation lists `audio/ogg` as playable,
+and the official iOS app asks for these files as they are
+([audiobookshelf-app#553](https://github.com/advplyr/audiobookshelf-app/issues/553)). Cabs
+doesn't, because AVPlayer can't keep exact time in an Ogg file it is streaming. Measured on
+macOS 26 with a bare AVPlayer and a 1 hour Opus file that changes tone every 5 minutes:
+
+| Asset option | Length reported | Seeks | Until audio starts at 250 KB/s (20 MB file) |
+|---|---|---|---|
+| Default | 1:11:51 to 1:22:01 | Wrong place: 50 seconds and more off late in the file | Under 1 s |
+| `AVURLAssetPreferPreciseDurationAndTimingKey` | 1:00:00 | Exact | 85 s: the whole file is downloaded first |
+
+Resume positions, chapters and bookmarks need exact time. So Cabs leaves `audio/ogg` out of
+`supportedMimeTypes` and the server converts those files; its HLS stream has exact time. That is
+why the list in `Playback.swift` is written by hand and not taken from
+`AVURLAsset.audiovisualMIMETypes()`.
+
+Open: a downloaded Ogg file could be played exactly with the precise-timing option, since
+reading a local file is quick. Cabs doesn't offer Ogg downloads yet.
+
+## Proposed upstream reports
+
+Not filed. Each claim was checked three ways: against a running 2.38.0, against the server source
+at tag `v2.38.0`, and against the full source of the API reference. No existing report of either
+was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
+
+| Report | Verdict |
+|---|---|
+| A. Documentation | The differences are real, but they are gaps in a reference that says itself it is out of date. Not bugs, and of little use as an issue. The exception is the third point of item 4, which is server behaviour and can be reported alone. |
+| B. HLS 404 | Real, and reproducible without Cabs. Intended for hls.js, which retries; it breaks players that use the platform's HLS support whenever the first segment is slow. |
+
+### A. Documentation (advplyr/audiobookshelf; the API docs repository has issues turned off)
+
+> **API reference: differences found while building a third-party client (2.38.0)**
+>
+> I know the API reference says it's out of date and that OpenAPI docs are planned. In case it
+> helps that work, these are the differences I ran into, each checked against 2.38.0:
+>
+> *(items 1 to 7 from the list above)*
+>
+> Happy to contribute any of these to the OpenAPI spec in `docs/` if that's the preferred place.
+
+### A2. Server behaviour (advplyr/audiobookshelf)
+
+> **`PATCH /api/me/progress/:id` ignores `progress` when the request also has `isFinished`**
+>
+> **Steps:** 2.38.0. An unfinished item at `currentTime` 60, `progress` 0.44. Send
+> `{"currentTime": 90, "progress": 0.67, "isFinished": false}`.
+>
+> **Result:** `currentTime` is 90, `progress` is still 0.44. The same request without
+> `isFinished` stores 0.67.
+>
+> **Cause:** in `MediaProgress.applyProgressUpdate` the branch that stores `progress` is the
+> `else` of `if (progressPayload.isFinished !== undefined)`.
+>
+> **Expected:** `progress` is stored, as it is when `isFinished` is left out.
+
+### B. Server behaviour (advplyr/audiobookshelf)
+
+> **HLS transcode: a segment that isn't ready answers 404, which fails playback in AVPlayer**
+>
+> **What happens:** `POST /api/items/:id/play` for a file that needs transcoding returns a
+> playlist that is complete straight away (`#EXT-X-PLAYLIST-TYPE:VOD`, every segment,
+> `#EXT-X-ENDLIST`). Until ffmpeg has written a segment, `HlsRouter.streamFileRequest` answers
+> 404 for it. The web client handles that by retrying segment 404s in hls.js
+> (`LocalAudioPlayer.js`). AVPlayer doesn't retry: it logs `-12938` (HTTP 404) for the segment
+> and requests the next ones. When it is more than 10 segments ahead,
+> `Stream.checkSegmentNumberRequest` treats it as a seek and restarts the transcode there. The
+> item ends with `NSURLErrorDomain -1100`.
+>
+> **Steps:** 2.38.0 in Docker. A 3 hour Opus file with saved progress at 1:00:00. Start a session
+> with `forceTranscode` and give `contentUrl` to an `AVPlayer` (or `AVQueuePlayer`, as the iOS app
+> does), seek to 1:00:00, play.
+>
+> **Result:** fails 10 times of 10. With curl, `output-600.ts` answers 404 for about 2.6 seconds
+> before the first 200. The same file resumed at 10:00 (404 for about 80 ms) played 3 times of 5;
+> a 40 minute WMA file (about 50 ms) played every time. So it depends on how long ffmpeg needs
+> for the first segment.
+>
+> **Affects:** the iOS app when it falls back to transcoding, and third-party apps that use the
+> platform's HLS player.
+>
+> **Suggestion:** have the segment request wait (up to a limit) until the segment has been
+> written, so players that don't retry 404s can play transcodes.

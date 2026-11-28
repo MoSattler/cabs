@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// Library tab: library switcher, Continue Listening shelf and a cover grid, newest first.
+/// Library tab: every book and podcast in one A–Z list, with a search field and a letter index.
 struct LibraryView: View {
     let app: AppModel
     let client: APIClient
 
     @State private var model: LibraryModel
+    @State private var query = ""
     @State private var showsAccount = false
-    @AppStorage("selectedLibraryID") private var storedLibraryID = ""
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+    @Environment(Player.self) private var player
 
     init(app: AppModel, client: APIClient) {
         self.app = app
@@ -18,211 +17,135 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ScreenTitle("Library") { serverButton }
-                    content
+        TabStack(client: client) {
+            content
+                .background(Theme.background)
+                .refreshable { await model.load() }
+                .task {
+                    if !model.hasLoaded { await model.load() }
                 }
-                .padding(.bottom, 24)
-            }
-            .background(Theme.background)
-            .refreshable { await model.load(preferring: storedLibraryID) }
-            .task {
-                if model.libraries.isEmpty { await model.load(preferring: storedLibraryID) }
-            }
-            .onChange(of: model.selectedID) { _, id in
-                if let id { storedLibraryID = id }
-            }
-            .libraryDestinations(client: client)
-            .hidesNavigationBar()
+                .navigationTitle("Library")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.large)
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search library")
+                #else
+                .searchable(text: $query, prompt: "Search library")
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Settings", systemImage: "gearshape") { showsAccount = true }
+                    }
+                }
         }
         .sheet(isPresented: $showsAccount) {
             SettingsSheet(app: app, client: client)
         }
     }
 
-    private var serverButton: some View {
-        Button {
-            showsAccount = true
-        } label: {
-            HStack(spacing: 8) {
-                Circle().fill(Theme.positive).frame(width: 8, height: 8)
-                Text(client.serverURL.host() ?? "Server").lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-            }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(Theme.raised, in: .capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
-    }
-
-    @ViewBuilder
+    /// One list from the start, so the navigation bar opens with its large title; loading,
+    /// failure and emptiness lie over it.
     private var content: some View {
-        if model.libraries.isEmpty {
-            Group {
-                if model.isLoading {
-                    ProgressView()
-                } else if let message = model.errorMessage {
-                    RetryMessage(message: message) { await model.load(preferring: storedLibraryID) }
-                } else {
-                    Text("This server has no libraries you can see.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 300)
-        } else {
-            if model.libraries.count > 1 {
-                libraryPicker
-            }
-            if let message = model.errorMessage {
+        let sections = model.sections(matching: query)
+        return List {
+            if let message = model.errorMessage, !model.items.isEmpty {
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 20)
+                    .listRowBackground(Theme.background)
             }
-            if !model.continueListening.isEmpty {
-                shelf
-            }
-            grid
-        }
-    }
-
-    private var libraryPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.libraries) { library in
-                    let selected = library.id == model.selectedID
-                    Button {
-                        Task { await model.select(library.id) }
-                    } label: {
-                        Text(library.name)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 36)
-                            .foregroundStyle(selected ? Theme.background : Theme.text)
-                            .background(selected ? Theme.text : .clear, in: .capsule)
-                            .overlay(Capsule().strokeBorder(selected ? Theme.text : Theme.hairline))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 2)
-        }
-    }
-
-    private var shelf: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "In progress" : "Continue listening")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(model.continueListening) { item in
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.items) { item in
                         NavigationLink(value: item) {
-                            ShelfTile(item: item, client: client, progress: model.progress(for: item))
+                            LibraryRow(item: item, client: client)
                         }
-                        .buttonStyle(.plain)
+                        .listRowBackground(Theme.background)
+                        .contextMenu {
+                            if item.mediaType == .book { QueueActions(item: item) }
+                        }
                     }
                 }
-                .padding(.horizontal, 20)
+                .indexLetter(section.id)
             }
         }
-    }
-
-    private var grid: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionTitle(model.selectedLibrary?.mediaType == .podcast ? "Shows" : "All books")
-                Spacer()
-                Text("Newest first")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.trailing, 20)
-            }
-            if model.items.isEmpty && !model.isLoading {
-                Text("Nothing in this library yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 20)
-            }
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(model.items) { item in
-                    NavigationLink(value: item) {
-                        CoverView(item: item, client: client)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .letterIndexVisible()
+        .overlay {
+            if !model.items.isEmpty {
+                if sections.isEmpty { ContentUnavailableView.search(text: query) }
+            } else if let message = model.errorMessage {
+                ScrollView {
+                    VStack(spacing: 28) {
+                        LoadFailedView(message: message) { await model.load() }
+                        if !player.downloads.completed.isEmpty {
+                            // The server can't be reached: what's on the device still plays.
+                            DownloadsSection().padding(.horizontal, 20)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        if item.mediaType == .book { QueueActions(item: item) }
-                    }
-                    .accessibilityLabel([item.title, item.author].compactMap(\.self).joined(separator: ", "))
-                    .task { await model.loadMore(after: item) }
                 }
-            }
-            .padding(.horizontal, 16)
-        }
-    }
-}
-
-extension View {
-    /// Book and podcast screens for `NavigationLink(value: LibraryItem)`.
-    func libraryDestinations(client: APIClient) -> some View {
-        navigationDestination(for: LibraryItem.self) { item in
-            switch item.mediaType {
-            case .book: BookDetailView(client: client, item: item)
-            case .podcast: PodcastDetailView(client: client, item: item)
+            } else if model.hasLoaded {
+                ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text("This server has no books or podcasts you can see."))
+            } else {
+                ProgressView()
             }
         }
     }
 }
 
-/// A Continue Listening tile: cover, progress and time left.
-private struct ShelfTile: View {
+/// One book or podcast: cover and title.
+private struct LibraryRow: View {
     let item: LibraryItem
     let client: APIClient
-    let progress: MediaProgress?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CoverView(item: item, client: client)
-            if let progress {
-                ProgressBar(fraction: progress.progress)
-                Text(Format.duration(progress.remaining) + " left")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-            }
-            if let episode = item.recentEpisode {
-                Text(episode.title)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(2)
-            }
+        HStack(spacing: 14) {
+            CoverView(item: item, client: client, pixelWidth: 200, cornerRadius: 6)
+                .frame(width: 52, height: 52)
+            Text(item.title)
+                .lineLimit(1)
         }
-        .frame(width: 124)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        var parts = [item.recentEpisode?.title, item.title].compactMap(\.self)
-        if let progress { parts.append(Format.duration(progress.remaining) + " left") }
-        return parts.joined(separator: ", ")
+        .accessibilityLabel([item.title, item.author].compactMap(\.self).joined(separator: ", "))
     }
 }
 
-struct SectionTitle: View {
-    let text: String
+private extension View {
+    /// Files a list section under a letter of the list's index. The system has had that index
+    /// since iOS 26; before, the list simply has none.
+    @ViewBuilder
+    func indexLetter(_ letter: String) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            sectionIndexLabel(letter)
+        } else {
+            self
+        }
+    }
 
-    init(_ text: String) { self.text = text }
+    @ViewBuilder
+    func letterIndexVisible() -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            listSectionIndexVisibility(.visible)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+/// The screen of a book or of a podcast.
+struct LibraryItemScreen: View {
+    let item: LibraryItem
+    let client: APIClient
 
     var body: some View {
-        Text(text)
-            .font(.title3.weight(.bold))
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 20)
+        switch item.mediaType {
+        case .book: BookDetailView(client: client, item: item)
+        case .podcast: PodcastDetailView(client: client, item: item)
+        }
     }
 }
 
@@ -243,20 +166,18 @@ struct ProgressBar: View {
     }
 }
 
-struct RetryMessage: View {
+/// Something couldn't be loaded: what went wrong, and a way to try again.
+struct LoadFailedView: View {
     let message: String
     let retry: () async -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        ContentUnavailableView {
+            Label("Couldn't load", systemImage: "exclamationmark.triangle")
+        } description: {
             Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .multilineTextAlignment(.center)
-            Button("Try again") { Task { await retry() } }
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
+        } actions: {
+            Button("Try Again") { Task { await retry() } }
         }
-        .padding(.horizontal, 40)
     }
 }

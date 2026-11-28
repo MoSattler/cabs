@@ -15,9 +15,9 @@ public struct RootView: View {
                 Theme.background.ignoresSafeArea()
             case .signedOut(let notice):
                 ConnectView(app: app, notice: notice)
-            case .signedIn(let client):
-                MainTabView(app: app, client: client)
-                    .id(client.id)
+            case .signedIn(let session):
+                MainTabView(app: app, session: session)
+                    .id(session.id)
             }
         }
         .foregroundStyle(Theme.text)
@@ -29,124 +29,77 @@ public struct RootView: View {
 
 struct MainTabView: View {
     let app: AppModel
-    let client: APIClient
+    let session: Session
 
-    @State private var player: Player
-    @State private var inbox: InboxStore
     @State private var showsPlayer = false
+    /// Counts the times the player finished opening or closing.
+    @State private var playerSettled = 0
+    @State private var tab = Tab.queue
+
+    enum Tab { case queue, inbox, library, search }
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel, client: APIClient) {
-        self.app = app
-        self.client = client
-        let queue = QueueStore(fileURL: QueueStore.file(userID: client.userID))
-        let downloads = DownloadManager(
-            client: client,
-            root: DownloadManager.root(userID: client.userID),
-            configuration: DownloadManager.backgroundConfiguration(userID: client.userID)
-        )
-        let outbox = ProgressOutbox(fileURL: ProgressOutbox.file(userID: client.userID))
-        _player = State(initialValue: Player(client: client, queue: queue, downloads: downloads, outbox: outbox))
-        _inbox = State(initialValue: InboxStore(fileURL: InboxStore.file(userID: client.userID)))
-    }
-
     var body: some View {
-        TabView {
-            QueueView(client: client)
+        let client = session.client
+        let player = session.player
+        TabView(selection: $tab) {
+            QueueView(client: client, sync: session.syncQueue) { tab = .library }
                 .miniPlayerInset(client: client) { showsPlayer = true }
-            .tabItem { Label("Queue", systemImage: "list.bullet") }
+                .tabItem { Label("Queue", systemImage: Theme.queueSymbol) }
+                .tag(Tab.queue)
 
-            InboxView(client: client, refresh: refreshInbox)
+            InboxView(client: client, refresh: session.refresh)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Inbox", systemImage: "tray") }
-                .badge(inbox.visibleEntries(hiding: player.queue).count)
+                .tag(Tab.inbox)
+                .badge(session.inbox.visibleEntries(hiding: session.queue).count)
 
             LibraryView(app: app, client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
+                .tag(Tab.library)
 
             SearchView(client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(Tab.search)
         }
+        .miniPlayerAccessory(client: client, player: player) { showsPlayer = true }
         .environment(player)
-        .environment(inbox)
-        .fullScreen(isPresented: $showsPlayer) {
-            PlayerView(client: client).environment(player)
+        .environment(session.inbox)
+        .environment(session.shows)
+        .environment(session.feeds)
+        .environment(session.fetcher)
+        // A sheet, so the player can be swiped down as well as closed with its button.
+        .sheet(isPresented: $showsPlayer, onDismiss: { playerSettled += 1 }) {
+            PlayerView(client: client)
+                .environment(player)
+                .presentationDragIndicator(.visible)
         }
-        .task { await refreshInbox() }
+        // As in Castro: a tap from the phone when the player starts to open, and another when
+        // it has arrived, open or closed. Both are the strongest single tap there is. The
+        // player itself gives the one for starting to close: `showsPlayer` only changes when
+        // the player is gone.
+        .sensoryFeedback(trigger: showsPlayer) { _, shows in shows ? .impact(weight: .heavy) : nil }
+        .sensoryFeedback(.impact(weight: .heavy), trigger: playerSettled)
+        .task(id: showsPlayer) {
+            // A sheet reports when it is gone (onDismiss) but not when it is up: this is the
+            // length of its rise.
+            guard showsPlayer, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            playerSettled += 1
+        }
+        // The player screen is about what's loaded; with nothing loaded it closes.
+        .onChange(of: player.loaded == nil) { _, isEmpty in
+            if isEmpty { showsPlayer = false }
+        }
+        .task { await session.refresh() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await refreshInbox() } }
+            if phase == .active { Task { await session.refresh() } }
         }
         .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(player.errorMessage ?? "")
         }
-        // Signed out or session expired: stop the audio, which plays from public session URLs.
-        .onDisappear {
-            player.downloads.stop()
-            Task { await player.stop() }
-        }
-    }
-
-    /// On launch and foreground: sends positions recorded offline, then checks for new books
-    /// and episodes. Offline or a server hiccup just means nothing new this time.
-    private func refreshInbox() async {
-        await player.outbox.flush(client: client)
-        try? await inbox.refresh(client: client, queue: player.queue)
-    }
-}
-
-/// A tab with nothing in it yet: large title (when given) plus a centred message.
-struct EmptyStateView: View {
-    let title: String?
-    let symbol: String
-    let heading: String
-    let message: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title { ScreenTitle(title) }
-            VStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(Theme.tertiary)
-                    .accessibilityHidden(true)
-                Text(heading)
-                    .font(.headline.weight(.semibold))
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .screenBackground()
-    }
-}
-
-/// The 34 pt bold title at the top of each tab, with an optional trailing control.
-struct ScreenTitle<Trailing: View>: View {
-    let title: String
-    let trailing: Trailing
-
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.title = title
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .font(.largeTitle.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            trailing
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 }

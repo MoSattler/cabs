@@ -14,6 +14,9 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     /// Set on items in episode shelves: the episode the shelf is about.
     public let recentEpisode: Episode?
 
+    /// Identity in a list that may hold several episodes of one show: they share `id`, the show's.
+    var listID: String { [id, recentEpisode?.id].compactMap(\.self).joined(separator: "/") }
+
     public struct Media: Codable, Sendable, Hashable {
         public let metadata: Metadata
         public let coverPath: String?
@@ -24,10 +27,20 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let episodes: [Episode]?
         /// Expanded books: the audio files in order.
         public let tracks: [AudioTrack]?
+        /// Podcasts: whether the server fetches new episodes by itself, when it looks (a cron
+        /// expression), how many it fetches per look and how many it keeps (0: no limit), and
+        /// when it last looked (milliseconds since 1970).
+        public var autoDownloadEpisodes: Bool? = nil
+        public var autoDownloadSchedule: String? = nil
+        public var maxNewEpisodesToDownload: Int? = nil
+        public var maxEpisodesToKeep: Int? = nil
+        public var lastEpisodeCheck: Double? = nil
     }
 
     public struct Metadata: Codable, Sendable, Hashable {
         public let title: String
+        /// The title as the server files it: "Study in Scarlet, A".
+        public let titleIgnorePrefix: String?
         public let subtitle: String?
         /// Books.
         public let authorName: String?
@@ -35,10 +48,19 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let author: String?
         public let narratorName: String?
         public let seriesName: String?
+        /// May contain HTML (podcast feeds, metadata providers).
         public let description: String?
+        /// The description without markup; the server sends it for expanded books.
+        public let descriptionPlain: String?
+        /// Podcasts: the feed the server follows.
+        public let feedUrl: String?
+        /// Podcasts: the id in the iTunes directory.
+        public let itunesId: String?
     }
 
     public var title: String { media.metadata.title }
+    /// What an A–Z list sorts and files it by.
+    var sortTitle: String { media.metadata.titleIgnorePrefix.flatMap(\.nonEmpty) ?? title }
     public var author: String? { (media.metadata.authorName ?? media.metadata.author).flatMap(\.nonEmpty) }
     public var narrator: String? { media.metadata.narratorName.flatMap(\.nonEmpty) }
     public var series: String? { media.metadata.seriesName.flatMap(\.nonEmpty) }
@@ -64,13 +86,33 @@ public struct Episode: Codable, Sendable, Hashable, Identifiable {
     public let duration: Double?
     /// Expanded podcasts: the episode's file and chapters.
     public let audioTrack: AudioTrack?
+    /// The file as lists of episodes carry it: its length and size, when `duration` is missing.
+    public let audioFile: AudioFile?
+
+    public struct AudioFile: Codable, Sendable, Hashable {
+        public let duration: Double?
+        public let metadata: AudioTrack.FileMetadata?
+    }
+
+    /// Seconds, from wherever the server put it.
+    public var length: Double? { duration ?? audioTrack?.duration ?? audioFile?.duration }
+    public var fileSize: Int64? { audioTrack?.metadata?.size ?? audioFile?.metadata?.size }
     public let chapters: [Chapter]?
+    /// Where the episode's audio came from in the feed, and the feed's id for it. Missing for
+    /// files that were put on the server by hand.
+    public var enclosure: Enclosure? = nil
+    public var guid: String? = nil
+
+    public struct Enclosure: Codable, Sendable, Hashable {
+        public let url: String?
+    }
 
     public var publishedDate: Date? { publishedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 /// Where someone is in a book or episode, as the server records it.
 public struct MediaProgress: Decodable, Sendable, Hashable {
+    public let id: String
     public let libraryItemId: String
     public let episodeId: String?
     public let duration: Double
@@ -79,7 +121,11 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
     public let isFinished: Bool
     /// Milliseconds since 1970.
     public let lastUpdate: Double?
+    /// Set by "Remove from Continue Listening"; the server clears it when the position changes.
+    public let hideFromContinueListening: Bool?
 
+    /// Started, not finished, and not taken off the server's Continue Listening list.
+    public var isInProgress: Bool { !isFinished && currentTime > 0 && hideFromContinueListening != true }
     public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
     public var remaining: Double { max(duration - currentTime, 0) }
 }
@@ -121,6 +167,17 @@ struct Shelf: Decodable {
 
 struct MePayload: Decodable {
     let mediaProgress: [MediaProgress]
+    let bookmarks: [Bookmark]?
+}
+
+/// A place someone marked in a book. The server identifies it by item and time.
+public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
+    public let libraryItemId: String
+    public let title: String
+    /// Whole seconds from the start of the book.
+    public let time: Int
+
+    public var id: Int { time }
 }
 
 extension String {

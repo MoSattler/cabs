@@ -5,7 +5,7 @@ import Testing
 @MainActor
 @Suite struct AppModelTests {
     @Test func restoreWithoutSavedSessionShowsConnect() async {
-        let app = AppModel(store: InMemoryCredentialStore(), transport: StubServer { _ in (500, Data()) }.transport)
+        let app = AppModel(store: InMemoryCredentialStore(), storage: .temporary, transport: StubServer { _ in (500, Data()) }.transport)
         await app.restore()
         #expect(app.isSignedOut)
     }
@@ -13,7 +13,7 @@ import Testing
     @Test func restoreWithExpiredSessionSignsOutWithNotice() async throws {
         let server = StubServer { _ in (401, Data()) }
         let store = InMemoryCredentialStore(server.credentials())
-        let app = AppModel(store: store, transport: server.transport)
+        let app = AppModel(store: store, storage: .temporary, transport: server.transport)
 
         await app.restore()
         try await waitUntil { app.isSignedOut }
@@ -26,7 +26,7 @@ import Testing
     @Test func restoreOfflineStaysSignedIn() async {
         let server = StubServer { _ in throw URLError(.notConnectedToInternet) }
         let store = InMemoryCredentialStore(server.credentials())
-        let app = AppModel(store: store, transport: server.transport)
+        let app = AppModel(store: store, storage: .temporary, transport: server.transport)
 
         await app.restore()
 
@@ -43,7 +43,7 @@ import Testing
             }
         }
         let store = InMemoryCredentialStore()
-        let app = AppModel(store: store, transport: server.transport)
+        let app = AppModel(store: store, storage: .temporary, transport: server.transport)
         let connect = ConnectModel(app: app)
 
         connect.address = "abs.test"
@@ -63,7 +63,7 @@ import Testing
 
     @Test func connectExplainsServerWithoutSignInMethods() async {
         let server = StubServer { _ in (200, StubServer.status(authMethods: [])) }
-        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), transport: server.transport))
+        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), storage: .temporary, transport: server.transport))
 
         connect.address = "abs.test"
         await connect.checkServer()
@@ -74,7 +74,7 @@ import Testing
 
     @Test func editingAddressForgetsFoundServer() async {
         let server = StubServer { _ in (200, StubServer.status()) }
-        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), transport: server.transport))
+        let connect = ConnectModel(app: AppModel(store: InMemoryCredentialStore(), storage: .temporary, transport: server.transport))
         connect.address = "http://abs.test"
         await connect.checkServer()
         #expect(connect.isInsecure)
@@ -88,7 +88,7 @@ import Testing
     @Test func signOutTellsServerAndForgetsSession() async throws {
         let server = StubServer { _ in (200, StubServer.json(["redirect_url": NSNull()])) }
         let store = InMemoryCredentialStore()
-        let app = AppModel(store: store, transport: server.transport)
+        let app = AppModel(store: store, storage: .temporary, transport: server.transport)
         try app.didSignIn(server.credentials())
 
         await app.signOut()

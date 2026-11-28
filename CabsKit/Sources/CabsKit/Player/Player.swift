@@ -8,20 +8,50 @@ import Observation
 /// A multi-file book is one AVQueuePlayer item per file, starting at the file that holds the
 /// resume point; `Timeline` turns that into one time line. Position and real seconds listened
 /// go to the server every 15 seconds of listening, on pause, and when the session closes.
-/// Every position is also put in the outbox first, so nothing is lost offline.
+/// Listening the server couldn't be told about (offline, or a failed sync) is kept in the
+/// outbox as a local session and sent later. Formats AVPlayer can't play come as one HLS
+/// stream that the server converts on the fly; AVPlayer plays that address as it is.
 @MainActor
 @Observable
 public final class Player {
     public enum SleepTimer: Equatable, Sendable {
         case off
-        case until(Date)
+        /// Stops at the date; `minutes` is what was chosen.
+        case until(Date, minutes: Int)
         case endOfChapter
+
+        /// What the lock screen says in place of the author while the timer runs, after
+        /// Castro's: "💤 in 5 mins".
+        func note(at now: Date) -> String? {
+            switch self {
+            case .off:
+                return nil
+            case .until(let date, _):
+                let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
+                return "💤 in \(minutes) \(minutes == 1 ? "min" : "mins")"
+            case .endOfChapter:
+                return "💤 at the end of the chapter"
+            }
+        }
     }
 
     var skipBackSeconds: Double { Preferences.skipBack }
     var skipForwardSeconds: Double { Preferences.skipForward }
-    static let speeds: [Float] = [1.0, 1.2, 1.5, 1.8, 2.0, 0.8]
+    /// Castro's speeds: 0.8× to 2.2× in steps of a tenth.
+    static let speeds: [Float] = (8...22).map { Float($0) / 10 }
+
+    /// The speed on offer nearest to `rate`.
+    static func nearestSpeed(to rate: Float) -> Float {
+        speeds.min { abs($0 - rate) < abs($1 - rate) } ?? 1
+    }
     static let syncInterval: Double = 15
+
+    /// A chapter's picture, decoded for the screen, and its link.
+    struct ChapterArt {
+        let start: Double
+        let picture: PlatformImage?
+        let link: URL?
+    }
 
     /// What's loaded: titles for the screens, the item for its cover.
     struct Loaded: Equatable {
@@ -52,30 +82,63 @@ public final class Player {
     let queue: QueueStore
     let downloads: DownloadManager
     let outbox: ProgressOutbox
+    private let shows: ShowSettingsStore
     /// The server's listening session; nil when playing a download offline.
     private var session: PlaybackSession?
+    /// Where this item started playing; the start of a local session if one is needed.
+    private var startTime: Double = 0
     private var trackURLs: [URL] = []
+    /// The pictures and links of the chapters in the file being played, read from the file.
+    private(set) var chapterArt: [ChapterArt] = []
     private let client: APIClient
     private let deviceID: String
+    private var playTask: Task<Void, Never>?
+    private var playRequest = 0
+    private var interruptedWhilePlaying = false
     let avPlayer = AVQueuePlayer()
     private var trackOfItem: [ObjectIdentifier: Int] = [:]
+    private var statusObservations: [NSKeyValueObservation] = []
     private var timeObserver: Any?
     private var lastTick: Date?
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
     private var sleepAt: Double?
+    private var sleepExtension = SleepExtension()
+    /// Says a sentence to the listener; nothing where there is no speech (tests, the Mac).
+    var announce: (String) async -> Void = { _ in }
+    #if os(iOS)
+    private let announcer = Announcer()
+    #endif
+    /// Entries put in the Queue that the server may still call finished. Until it has been
+    /// told otherwise, a sync must not take them off the Queue for that.
+    private(set) var reopening: Set<ProgressKey> = []
     private var nowPlayingChapterID: Int?
+    private var nowPlayingSleepNote: String?
     private let nowPlaying = NowPlaying()
 
-    init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, deviceID: String = Player.storedDeviceID()) {
+    init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, shows: ShowSettingsStore, deviceID: String) {
         self.client = client
         self.queue = queue
         self.downloads = downloads
         self.outbox = outbox
+        self.shows = shows
         self.deviceID = deviceID
         avPlayer.actionAtItemEnd = .advance
+        #if os(iOS)
+        announce = { [announcer] in await announcer.say($0) }
+        #endif
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
+        }
+        // The system can refuse or stop playback without being asked: another app holds the
+        // audio, or the app may not play in the background. That is a pause, and shows as one.
+        NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: avPlayer, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+            guard reason == .setRateFailed || reason == .appBackgrounded else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.avPlayer.rate == 0 else { return }
+                self.pause()
+            }
         }
         for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -88,14 +151,6 @@ public final class Player {
         observeAudioSession()
     }
 
-    /// A stable id for this install, so the server sees one device across launches.
-    static func storedDeviceID() -> String {
-        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: "deviceID")
-        return id
-    }
-
     func isCurrent(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
         currentKey == ProgressKey(itemID: item.id, episodeID: episode?.id)
     }
@@ -105,19 +160,44 @@ public final class Player {
     var currentKey: ProgressKey? { loaded?.key }
 
     /// Starts `item` (or one of its episodes) where the person left off, at the top of the
-    /// Queue; resumes it if it's already loaded.
-    func play(_ item: LibraryItem, episode: Episode? = nil) async {
+    /// Queue; resumes it if it's already loaded. Requests run one after another, and one that
+    /// was overtaken by a newer request before it started is dropped. `paused` loads it without
+    /// starting.
+    func play(_ item: LibraryItem, episode: Episode? = nil, paused: Bool = false) async {
         queue.moveToTop(item, episode: episode)
+        playRequest += 1
+        let request = playRequest
+        let previous = playTask
+        isLoading = true
+        let task = Task {
+            await previous?.value
+            guard request == playRequest else { return }
+            await begin(item, episode: episode, paused: paused)
+            isLoading = false
+        }
+        playTask = task
+        await task.value
+    }
+
+    /// The Queue's first entry is the one in the player. After a reorder put another entry
+    /// first, that one takes over: playing if something was playing, loaded and paused if it
+    /// was paused. With nothing loaded, nothing starts.
+    func followQueueOrder() async {
+        guard let first = queue.entries.first, let currentKey, first.id != currentKey else { return }
+        await play(first.item, episode: first.episode, paused: !isPlaying)
+    }
+
+    private func begin(_ item: LibraryItem, episode: Episode?, paused: Bool = false) async {
         if isCurrent(item, episode: episode) {
-            resume()
+            if !paused { resume() }
             return
         }
         await closeSession()
-        isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         let local = downloads.localPlayback(for: key)
+        // Listening done offline goes to the server first, so the session starts from the truth.
+        await outbox.flush(client: client, deviceID: deviceID)
         do {
             // A session keeps the server up to date even for downloads; offline, the download plays alone.
             var session: PlaybackSession?
@@ -126,7 +206,7 @@ public final class Player {
             } catch CabsError.network(let message) {
                 guard local != nil else { throw CabsError.network(message) }
             }
-            if let session, local == nil, !session.isDirectPlay || session.audioTracks.isEmpty {
+            if let session, local == nil, session.audioTracks.isEmpty {
                 try? await client.closeSession(session.id, currentTime: session.currentTime, timeListened: 0, duration: session.duration)
                 throw CabsError.unsupportedAudioFormat
             }
@@ -135,8 +215,10 @@ public final class Player {
                 timeline = Timeline(tracks: local.tracks, chapters: local.download.chapters, duration: local.download.duration)
                 trackURLs = local.urls
             } else if let session {
-                timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
-                trackURLs = timeline?.tracks.map { client.trackURL(session: session, track: $0) } ?? []
+                // Direct play: one track per file. Transcode: one track, the server's HLS stream.
+                let timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
+                trackURLs = try timeline.tracks.map { try client.audioURL(session: session, track: $0) }
+                self.timeline = timeline
             }
             loaded = Loaded(
                 key: key,
@@ -145,11 +227,23 @@ public final class Player {
                 item: session?.libraryItem ?? item,
                 isLocal: local != nil
             )
-            // A position listened offline and not sent yet is newer than the server's.
-            let start = outbox.position(for: key)?.currentTime ?? session?.currentTime ?? 0
+            let show = episode == nil ? nil : shows.settings(for: item.id)
+            setRate(show?.speed ?? Preferences.defaultRate)
+            // Listening that still couldn't be sent is newer than what the server has; with
+            // no server at all, the last position this device knows.
+            var start = outbox.pending[key]?.currentTime ?? session?.currentTime ?? outbox.startPosition(for: key) ?? 0
+            if let show, start < 1 {
+                start = min(show.skipIntro, max(duration - 1, 0))
+            }
+            startTime = start
             await load(at: start)
-            resume()
-            nowPlaying.loadArtwork(for: loaded?.item, client: client)
+            if paused {
+                updateNowPlaying()
+            } else {
+                resume()
+            }
+            nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
+            loadChapterArt(for: key)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -157,12 +251,38 @@ public final class Player {
 
     func resume() {
         guard loaded != nil else { return }
+        if trackOfItem.isEmpty {
+            // After a failed load: fetch the audio again from where it stopped.
+            Task { await load(at: currentTime); start() }
+            return
+        }
         if currentTime >= duration - 0.5 {
             // Finished: start over rather than sit at the end.
             Task { await seek(to: 0); start() }
             return
         }
+        if let kind = sleepExtension.playPressed() {
+            // The sleep timer stopped it a moment ago and the listener is still there.
+            extendSleepTimer(kind)
+            Task {
+                activateAudioSession()
+                await announce("Sleep timer extended")
+                if !isPlaying, loaded != nil { start() }
+            }
+            return
+        }
         start()
+    }
+
+    private func extendSleepTimer(_ kind: SleepExtension.Kind) {
+        switch kind {
+        case .minutes(let minutes):
+            sleepTimer = .until(Date().addingTimeInterval(Double(minutes) * 60), minutes: minutes)
+        case .endOfChapter:
+            // It stopped at the end of a chapter: the next one is meant.
+            sleepTimer = .endOfChapter
+            sleepAt = timeline?.chapter(at: currentTime + 1)?.end ?? duration
+        }
     }
 
     func pause() {
@@ -193,6 +313,22 @@ public final class Player {
         await seek(to: timeline.previousChapterStart(before: currentTime))
     }
 
+    /// The picture and link of the chapter at `time`, if its file has any.
+    func chapterArt(at time: Double) -> ChapterArt? {
+        chapterArt.last { $0.start <= time + 0.5 }
+    }
+
+    /// One file holds the whole book or episode: its chapters are the ones listed, so what
+    /// they carry can be matched by time. (A book in many files has a chapter per file.)
+    private func loadChapterArt(for key: ProgressKey) {
+        guard trackURLs.count == 1, let url = trackURLs.first else { return }
+        Task {
+            let extras = await ChapterExtra.read(from: url)
+            guard currentKey == key else { return }
+            chapterArt = extras.map { ChapterArt(start: $0.start, picture: $0.picture.flatMap(PlatformImage.init(data:)), link: $0.link) }
+        }
+    }
+
     func seek(to time: Double) async {
         guard let timeline else { return }
         let target = timeline.clamp(time)
@@ -202,7 +338,7 @@ public final class Player {
             await avPlayer.seek(to: CMTime(seconds: offset, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
         } else {
             await load(at: target)
-            if isPlaying { avPlayer.playImmediately(atRate: rate) }
+            if isPlaying { avPlayer.play() }
         }
         if case .endOfChapter = sleepTimer { sleepAt = currentChapter?.end ?? duration }
         updateNowPlaying()
@@ -210,19 +346,73 @@ public final class Player {
 
     func setRate(_ rate: Float) {
         self.rate = rate
-        avPlayer.defaultRate = rate
+        avPlayer.defaultRate = rate // the rate `play()` starts at
         if isPlaying { avPlayer.rate = rate }
         updateNowPlaying()
     }
 
-    func cycleRate() {
-        let index = Self.speeds.firstIndex(of: rate).map { $0 + 1 } ?? 0
-        setRate(Self.speeds[index % Self.speeds.count])
+    /// The speed chosen in the player: remembered for this podcast if it has its own speed,
+    /// otherwise as the default speed.
+    func chooseRate(_ rate: Float) {
+        let rate = Self.nearestSpeed(to: rate)
+        guard rate != self.rate else { return }
+        if let key = loaded?.key, key.episodeID != nil, shows.settings(for: key.itemID).speed != nil {
+            shows.update(key.itemID) { $0.speed = rate }
+        } else {
+            UserDefaults.standard.set(Double(rate), forKey: Preferences.defaultRateKey)
+        }
+        setRate(rate)
     }
 
     func setSleepTimer(_ timer: SleepTimer) {
+        sleepExtension.forget()
         sleepTimer = timer
         sleepAt = timer == .endOfChapter ? (currentChapter?.end ?? duration) : nil
+        updateNowPlaying()
+    }
+
+    /// Takes an entry off the Queue for good. What is in progress is in the Queue, so if it is
+    /// the one loaded here it stops, and the server is told to drop it from what's in progress;
+    /// otherwise the next sync would bring it back. If the server can't be reached, it will.
+    @discardableResult
+    func removeFromQueue(_ key: ProgressKey) -> Task<Void, Never> {
+        queue.remove(key)
+        return Task {
+            if currentKey == key { await stop() }
+            guard let progress = try? await client.mediaProgress()[key], progress.isInProgress else { return }
+            try? await client.removeFromContinueListening(progressID: progress.id)
+        }
+    }
+
+    /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is
+    /// finished, and finished entries leave the Queue. If the server can't be reached, the next
+    /// sync brings it back.
+    @discardableResult
+    func markPlayed(_ key: ProgressKey) -> Task<Void, Never> {
+        queue.remove(key)
+        return Task {
+            if currentKey == key { await stop() }
+            downloads.delete(key) // what is finished leaves the device
+            try? await client.markFinished(key)
+        }
+    }
+
+    /// Puts an entry in the Queue. One that was heard to the end is to be heard again, so the
+    /// server is told it is unfinished; it then starts over.
+    @discardableResult
+    func enqueue(_ entry: MediaEntry, at position: QueueStore.Position) -> Task<Void, Never> {
+        queue.add(entry.item, episode: entry.episode, at: position, playing: currentKey)
+        reopening.insert(entry.id)
+        return Task { await reopenQueued() }
+    }
+
+    /// Tells the server about entries queued again. If it can't be reached they wait for the
+    /// next sync.
+    func reopenQueued() async {
+        for key in reopening {
+            guard (try? await client.startOverIfFinished(key)) != nil else { continue }
+            reopening.remove(key)
+        }
     }
 
     /// Stops and closes the session (sign-out, or the player going away).
@@ -234,8 +424,10 @@ public final class Player {
     // MARK: Engine
 
     private func start() {
+        // A timer that ran out during a pause must not stop playback again right away.
+        if case .until(let date, _) = sleepTimer, date <= Date() { sleepTimer = .off }
         activateAudioSession()
-        avPlayer.playImmediately(atRate: rate)
+        avPlayer.play()
         isPlaying = true
         lastTick = Date()
         updateNowPlaying()
@@ -246,10 +438,17 @@ public final class Player {
         guard let timeline, trackURLs.count == timeline.tracks.count else { return }
         avPlayer.removeAllItems()
         trackOfItem = [:]
+        statusObservations = []
         let (first, offset) = timeline.locate(time)
         for position in first..<timeline.tracks.count {
             let item = AVPlayerItem(url: trackURLs[position])
-            trackOfItem[ObjectIdentifier(item)] = position
+            let id = ObjectIdentifier(item)
+            trackOfItem[id] = position
+            // An item that can't be loaded fails, and the queue then drops it without a word.
+            statusObservations.append(item.observe(\.status) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                Task { @MainActor in self?.itemEnded(id, failed: true) }
+            })
             avPlayer.insert(item, after: nil)
         }
         currentTime = timeline.clamp(time)
@@ -273,14 +472,16 @@ public final class Player {
         countListening()
         if listenedSinceSync >= Self.syncInterval { sync() }
         checkSleepTimer()
-        if currentChapter?.id != nowPlayingChapterID { updateNowPlaying() }
+        if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
 
     private func itemEnded(_ id: ObjectIdentifier?, failed: Bool) {
         guard let id, let position = trackOfItem[id], let timeline else { return }
         if failed {
+            guard trackOfItem[id] != nil, errorMessage == nil else { return }
             pause()
-            errorMessage = "Playback stopped: the server didn't send the audio."
+            trackOfItem = [:] // nothing playable is queued any more; pressing play loads it again
+            errorMessage = "Playback stopped: the server didn't send the audio. Try again."
             return
         }
         guard position == timeline.tracks.count - 1 else { return } // AVQueuePlayer moves to the next file by itself
@@ -290,10 +491,10 @@ public final class Player {
         lastTick = nil
         sync()
         updateNowPlaying()
-        // Finished: off the Queue (and the device, if so set), and on to what's next.
+        // Finished: off the Queue and the device, and on to what's next.
         if let finished = currentKey {
             queue.remove(finished)
-            if Preferences.removeFinishedDownloads { downloads.delete(finished) }
+            downloads.delete(finished)
         }
         if let next = queue.entries.first {
             Task { await play(next.item, episode: next.episode) }
@@ -302,13 +503,15 @@ public final class Player {
 
     private func checkSleepTimer() {
         switch sleepTimer {
-        case .until(let date) where Date() >= date:
+        case .until(let date, let minutes) where Date() >= date:
             sleepTimer = .off
             pause()
+            sleepExtension.timerStopped(.minutes(minutes))
         case .endOfChapter where currentTime >= (sleepAt ?? .infinity) - 0.25:
             sleepTimer = .off
             sleepAt = nil
             pause()
+            sleepExtension.timerStopped(.endOfChapter)
         default:
             break
         }
@@ -323,30 +526,34 @@ public final class Player {
         lastTick = isPlaying ? now : nil
     }
 
-    /// Records the position in the outbox, then sends it with the listened time. Syncs run one
-    /// after another, so an older position never lands after a newer one. A session the server
-    /// lost falls back to saving progress; without a session (offline) it waits in the outbox.
+    /// Sends the position and the time listened since the last sync. Syncs run one after
+    /// another, so an older position never lands after a newer one. What can't be sent (no
+    /// session, no connection, or the server no longer has the session) goes to the outbox.
     private func sync() {
         guard let loaded else { return }
         let listened = listenedSinceSync
         listenedSinceSync = 0
-        let time = currentTime, duration = self.duration, client = self.client, outbox = self.outbox
-        let recordedAt = outbox.record(loaded.key, currentTime: time, duration: duration)
-        guard let session else { return }
+        let time = currentTime, duration = self.duration, client = self.client
+        outbox.note(loaded.key, currentTime: time)
+        guard let session else {
+            keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
+            return
+        }
         let previous = syncTask
         syncTask = Task {
             await previous?.value
             do {
                 try await client.syncSession(session.id, currentTime: time, timeListened: listened, duration: duration)
-                outbox.delivered(loaded.key, recordedAt: recordedAt)
-            } catch CabsError.server(status: 404) {
-                if (try? await client.updateProgress(itemID: loaded.key.itemID, episodeID: loaded.key.episodeID, currentTime: time, duration: duration)) != nil {
-                    outbox.delivered(loaded.key, recordedAt: recordedAt)
-                }
             } catch {
-                listenedSinceSync += listened // try again with the next sync
+                keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
             }
         }
+    }
+
+    /// Opening and closing without listening or moving leaves nothing to send.
+    private func keepForLater(_ loaded: Loaded, currentTime: Double, duration: Double, listened: Double) {
+        guard listened > 0 || abs(currentTime - startTime) > 1 else { return }
+        outbox.record(loaded.key, title: loaded.title, startTime: startTime, currentTime: currentTime, duration: duration, listened: listened)
     }
 
     private func closeSession() async {
@@ -358,14 +565,24 @@ public final class Player {
         }
         let listened = listenedSinceSync
         listenedSinceSync = 0
-        let recordedAt = outbox.record(loaded.key, currentTime: currentTime, duration: duration)
+        let time = currentTime, duration = self.duration
+        outbox.note(loaded.key, currentTime: time)
         await syncTask?.value
-        if let session, (try? await client.closeSession(session.id, currentTime: currentTime, timeListened: listened, duration: duration)) != nil {
-            outbox.delivered(loaded.key, recordedAt: recordedAt)
+        if let session {
+            do {
+                try await client.closeSession(session.id, currentTime: time, timeListened: listened, duration: duration)
+            } catch {
+                keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
+            }
+        } else {
+            keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
         }
         avPlayer.removeAllItems()
         trackOfItem = [:]
+        statusObservations = []
         trackURLs = []
+        chapterArt = []
+        sleepExtension.forget()
         self.session = nil
         self.loaded = nil
         timeline = nil
@@ -373,8 +590,12 @@ public final class Player {
         sleepAt = nil
     }
 
+    /// The sleep timer as the lock screen shows it now.
+    var sleepNote: String? { sleepTimer.note(at: Date()) }
+
     private func updateNowPlaying() {
         nowPlayingChapterID = currentChapter?.id
+        nowPlayingSleepNote = sleepNote
         nowPlaying.update(from: self)
     }
 
@@ -396,9 +617,15 @@ public final class Player {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch type {
-                case .began: self.pause()
-                case .ended where options.contains(.shouldResume): self.resume()
-                default: break
+                case .began:
+                    self.interruptedWhilePlaying = self.isPlaying
+                    self.pause()
+                case .ended:
+                    // Only what the interruption stopped starts again, not what was paused before it.
+                    if self.interruptedWhilePlaying, options.contains(.shouldResume) { self.resume() }
+                    self.interruptedWhilePlaying = false
+                default:
+                    break
                 }
             }
         }

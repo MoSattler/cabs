@@ -11,23 +11,32 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Castro idea | Cabs | Backed by in ABS |
 |---|---|---|
 | Inbox | New podcast episodes + books newly added to a library | `recent-episodes`, library items sorted by `addedAt` |
-| Queue | One ordered list of books and episodes | Local only (v1). ABS playlists belong to one library, so one playlist can't hold books and episodes together |
+| Queue | One ordered list of books and episodes. Whatever is in progress on the server is in it | The order is local (ABS playlists belong to one library, so one playlist can't hold books and episodes together). Membership follows the server: `GET /api/me/items-in-progress` adds, finishing removes, and removing an entry calls `remove-from-continue-listening`. Queuing something already finished marks it unfinished on the server (`PATCH /api/me/progress/…` with `isFinished: false`), which puts it back at its start |
+| Bookmarks | Add, jump to and remove bookmarks in a book | `POST`/`DELETE /api/me/item/:id/bookmark`, `GET /api/me` |
 | Archive | Hidden from Inbox; still in Library | Local only (v1) |
-| Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro | Local only (v1) |
+| Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro. Below them, what the server does for the podcast (admins): download new episodes, how often it checks, how many per check, how many it keeps, and a check right now | The first three are local (v1), `shows-<user>.json`. The server's are its own: `PATCH /api/items/:id/media` (`autoDownloadEpisodes`, `autoDownloadSchedule`, `maxNewEpisodesToDownload`, `maxEpisodesToKeep`) and `GET /api/podcasts/:id/checknew` |
 | Played | Finished | `mediaProgress.isFinished` |
+| Episode artwork | The picture in the episode's own file once it is downloaded, else the podcast's cover | ABS keeps one cover per podcast and none per episode (the feed's per-episode image isn't stored), so the file is the only source |
+| Chapters | Titles and times: the chapter bar, the list, the chapter-wide scrubber, sleep at the end of a chapter. A chapter's picture takes the cover's place in the player and its link gets a button | ABS gives `id`, `start`, `end`, `title` per chapter. Pictures and links are read from the audio file with AVFoundation's chapter metadata (measured with MP3/ID3 chapters), for items that are one file and not converted by the server |
+| The whole feed | A podcast's page lists every episode of its feed, not only those the server holds (admins; the server reads feeds for them only). Play, Play Next or Play Last on one the server doesn't have makes the server download it first; once it is there it is played or queued, and from the Queue it comes to the device | `POST /api/podcasts/feed` for the list (kept for the run of the app), `POST /api/podcasts/:id/download-episodes`, then `GET /api/libraries/:id/episode-downloads` and the item until the episode is there. Feed and server episodes are matched by feed id, audio address, or title for files put there by hand |
+| Find and subscribe | The Search tab, after Castro's: finds podcasts by name; a result opens the podcast's page with Subscribe and the feed's episodes. Subscribing adds it to the server, which follows the feed from then on; the newest episode is fetched right away. The page then is the podcast's own (Show Settings, its episodes as they arrive), as in Castro; an episode waiting in the Inbox has Castro's blue dot. What is on the server is searched in the Library tab | `GET /api/search/podcast` (the server asks iTunes; any account), `POST /api/podcasts/feed`, `POST /api/podcasts`, `POST /api/podcasts/:id/download-episodes` (admins only). Artwork in the search comes straight from Apple's servers: the one thing Cabs fetches that isn't on the user's server, and the sign-in screen says so |
+| Speed | Castro's steps: 0.8× to 2.2× by a tenth, on a slider in the player | Local |
+| Downloads | The Queue and nothing else is on the device: entering the Queue downloads (Wi-Fi only), leaving it or finishing deletes. No download buttons and no setting | Local |
+| Sleep timer | Castro's steps, a live countdown, and "Sleep timer extended": Play within 10 minutes of the timer stopping playback says so and starts the same timer again. On the lock screen the author's line says when it sleeps ("💤 in 5 mins") | Local |
 | Tap row to expand actions | Same: Play · Up next · Queue last · Archive | — |
 
 ## Screens (in the design)
 
-1. **Queue** — up next list, drag to reorder, mini player, tab bar.
-2. **Inbox** — tap a row to expand triage actions; Undo toast; Archive all; empty state. (Clickable in the canvas.)
-3. **Library** — library switcher (each ABS library), Continue listening shelf, cover grid; podcast tiles show new-episode counts.
-4. **Player** — chapter-relative scrubber with whole-book progress, ±15/30 s, chapter skip, speed, sleep timer (incl. end of chapter), chapters sheet, bookmark.
+1. **Queue** — cards after Castro's (cover with download state, title, time remaining and date, progress as the card's fill). Tap a card for its round action buttons (Play, Mark as Played, Remove); the chevron opens the book or podcast. Drag to reorder, mini player, tab bar.
+2. **Inbox** — rows after Castro's (cover, title, length and date, two lines of description). Tap a row for the same round action buttons (Play, Play Next, Play Last, Archive); Undo toast; Archive all; empty state.
+   Podcast and episode screens follow Castro too: a podcast shows its header, a Show Settings button, a search field and its episodes (Newest, Oldest, Queued, Played) as Inbox-style rows; an episode's chevron opens its own screen with the whole description and its actions.
+3. **Library** — every book and podcast of every ABS library in one A–Z list (cover and title), with a search field and the system's letter index. Modelled on Castro's Library, without its History, Listening Stats and Sideloads rows.
+4. **Player** — after Castro's: two pages swiped between or chosen at the top (cover; sleep timer in Castro's steps of 5 to 60 minutes or end of chapter, and speed), the current chapter between previous/next buttons, ±15/30 s, chapter-relative scrubber with whole-book progress, then AirPlay, chapters (heard ones ticked, the current one with its time left) and bookmarks. Swipes down to close; a strong haptic tap when it starts to open or close and another on arrival.
 5. **Book detail** — resume / up next / download, chapter list with played state.
 6. **Podcast detail** — per-show routing (Inbox / Queue / Archive), speed, skip intro, episode list with status.
 7. **Connect** — server URL check, username + password, SSO.
 
-Not drawn yet: Search, Settings, Downloads, Sleep-timer sheet, CarPlay.
+Built without a design: Search, Settings, Downloads, Bookmarks. Not built: CarPlay, widgets (M7).
 
 ## Stack
 
@@ -62,21 +71,26 @@ Live updates: Socket.IO (`user_item_progress_updated`, `item_added`, …) — la
 ## Architecture
 
 ```
-App (SwiftUI)
-├─ Features/  Queue · Inbox · Library · Detail · Player · Connect
-├─ Player/    PlaybackEngine (AVQueuePlayer over a session's tracks)
-│             NowPlaying (MPNowPlayingInfoCenter + MPRemoteCommandCenter)
-│             ProgressReporter (session sync + offline buffer)
-├─ Queue/     QueueStore (ordered list, stored per account)
-│             InboxStore (new-item detection + triage state)
-├─ ABS/       APIClient (typed endpoints, auth refresh) · Models (Codable)
-└─ Storage/   SwiftData models · Keychain · DownloadManager
+Cabs/            the iOS app target: @main and the app delegate, nothing else
+CabsKit/         Swift package with everything below; builds for iOS and macOS
+├─ App/          AppModel (signed in or not) · Session (client, player and stores for one account)
+│                RootView and the tab bar
+├─ ABS/          APIClient (endpoints, token refresh) · AuthService · SSOSignIn · models
+├─ Player/       Player (AVQueuePlayer over files, downloads or the server's HLS stream)
+│                Timeline (one time line over several files) · NowPlaying · player screens
+├─ Queue/        QueueStore (ordered list) · Queue screen
+├─ Inbox/        InboxStore (new-item detection, triage) · ShowSettingsStore · Inbox screen
+├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening)
+├─ Library/      library, book and podcast screens · Search/ · Settings/ · Connect/
+└─ Storage/      Keychain. Everything else per account is a JSON file in Application Support
 ```
 
 Rules that keep it simple:
 
 - **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
+- **The Queue is on the device.** Every entry is downloaded without asking (not over cellular, a hotspot or in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
+- **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
 
 ## Inbox rules
@@ -100,21 +114,23 @@ Rules that keep it simple:
 | M3 ✅ | Queue: add, reorder, auto-advance, remove when finished | Finishing an item plays the next one; a book finished on another device drops out |
 | M4 ✅ | Inbox: detection, triage, per-show routing, Undo | New episode lands in Inbox; routing rules respected |
 | M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
-| M6 ✅ | Search, Settings (skip lengths, default speed, remove finished downloads), Dynamic Type | Search finds books, series, authors, podcasts and episodes on a real server |
+| M6 ✅ | Search, Settings (skip lengths, default speed), Dynamic Type | Search finds podcasts in the directory and adds them to the server |
 | M7 | CarPlay (needs Apple's CarPlay audio entitlement), widgets, background inbox refresh | Needs Xcode: new targets |
 
 ## Risks to spike early (in M0/M2)
 
 - **Multi-file books:** handled in M2 with `AVQueuePlayer`, one item per file; crossing and seeking across files is covered by a live test. Gapless hand-off still needs a listen on a device.
-- **Formats AVPlayer can't play** (Ogg, Opus in Ogg, WMA) need the server's HLS transcode, which needs authenticated segment requests. M2 shows an error for these.
+- **Formats AVPlayer can't play, or can't keep exact time in while streaming** (WMA; Ogg and Opus in Ogg): played as the server's HLS transcode, the track's `contentUrl` handed to AVPlayer as is. The server answers 404 for segments it hasn't converted yet and AVPlayer then fails the item, so the first attempt can fail; Cabs says so and playing again works (see [UPSTREAM.md](UPSTREAM.md), item 8). Such items can't be downloaded.
 - **Token rotation:** concurrent requests racing a refresh, and recovering after the app was suspended mid-refresh.
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 
-- **Downloads finishing in the background:** iOS relaunches the app to hand over finished background downloads, but the download session is created with the tab view. Check on a device that downloads finish while the app is suspended; if not, create the session at launch.
-- **Offline listening time:** offline positions reach the server, but the seconds listened offline don't count towards the server's listening stats (that needs `POST /api/session/local`).
+- **Downloads finishing in the background:** the session (and its download manager) is created at launch by the app delegate, so a background relaunch can hand over finished downloads. Still to confirm on a real device.
+- **Offline listening, and syncs that failed:** kept as a local session and sent with `POST /api/session/local`, so the server counts the time listened and decides itself whether its position is newer. The last known position of each download is kept on the device, so offline playback starts in the right place.
 
 ## Open decisions
 
 - iOS only, or also iPadOS/macOS (Catalyst) from the start?
 - Sync queue, triage and show settings across devices later? (Per-library ABS playlists can mirror the queue only partly.)
 - Minimum ABS version: 2.26 (refresh tokens) or 2.36 (security fix)?
+- App Transport Security: `NSAllowsArbitraryLoads` is on so `http://` servers work (the Connect screen warns). `NSAllowsLocalNetworking` would limit plain http to local addresses.
+- Live updates and transcode readiness through the documented Socket.IO events would need a Socket.IO client (a dependency).

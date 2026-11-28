@@ -56,7 +56,8 @@ final class NowPlaying {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(player.rate),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        if let author = loaded.author { info[MPMediaItemPropertyArtist] = author }
+        // A running sleep timer takes the author's line, as in Castro.
+        if let line = player.sleepNote ?? loaded.author { info[MPMediaItemPropertyArtist] = line }
         #if os(iOS)
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         #endif
@@ -64,12 +65,15 @@ final class NowPlaying {
         MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
     }
 
-    func loadArtwork(for item: LibraryItem?, client: APIClient) {
+    /// `own` is the episode's own picture, shown in place of the podcast's cover.
+    func loadArtwork(for item: LibraryItem?, own: Data?, client: APIClient) {
         #if os(iOS)
         artwork = nil
         guard let item else { return }
         Task {
-            guard let data = try? await client.cover(of: item, width: 600), let image = UIImage(data: data) else { return }
+            var data = own
+            if data == nil { data = try? await client.cover(of: item, width: 600) }
+            guard let data, let image = UIImage(data: data) else { return }
             artwork = Self.artwork(image)
             if let player { update(from: player) }
         }

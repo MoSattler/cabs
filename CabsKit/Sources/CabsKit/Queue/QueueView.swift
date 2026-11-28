@@ -1,71 +1,120 @@
 import SwiftUI
 
-/// Queue tab: what's playing, then what plays next, in order. Tap to play, drag to reorder,
-/// swipe to remove.
+/// Queue tab: what's playing, then what plays next, in order. Whatever is in progress on the
+/// server is here too, and all of it is kept downloaded. Tap an entry for its actions, hold and
+/// drag it to reorder, swipe to remove.
 struct QueueView: View {
     let client: APIClient
+    /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
+    let sync: () async -> [ProgressKey: MediaProgress]?
+    /// Goes to the Library (the empty Queue's way out).
+    let browse: () -> Void
 
     @Environment(Player.self) private var player
     @State private var progress: [ProgressKey: MediaProgress] = [:]
+    /// The entry whose actions are showing.
+    @State private var expanded: ProgressKey?
 
     private var queue: QueueStore { player.queue }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                ScreenTitle("Queue") {
-                    if !queue.entries.isEmpty { editButton }
-                }
-                if queue.entries.isEmpty {
-                    EmptyStateView(
-                        title: nil,
-                        symbol: "list.bullet",
-                        heading: "Nothing up next",
-                        message: "Choose Play Next or Play Last on a book or episode to line it up here."
-                    )
-                } else {
+        TabStack(client: client) {
+            List {
+                if !queue.entries.isEmpty {
                     Text(summary)
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 6)
-                    List {
-                        ForEach(queue.entries) { entry in
-                            QueueRow(entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying, remaining: remaining(entry), fraction: fraction(entry)) {
-                                if player.currentKey == entry.id {
-                                    player.togglePlayPause()
-                                } else {
-                                    Task { await player.play(entry.item, episode: entry.episode) }
-                                }
-                            }
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                    let rows = EntryListRow.rows(for: queue.entries, expanded: expanded)
+                    ForEach(rows) { row in
+                        let entry = row.entry
+                        if row.isActions {
+                            RowActionBar(actions: actions(for: entry))
+                                .listRowBackground(Theme.background)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
+                                .moveDisabled(true)
+                        } else {
+                            QueueRow(
+                                entry: entry, client: client, isLoaded: player.currentKey == entry.id, isPlaying: player.isPlaying,
+                                download: player.downloads.state(of: entry.id), remaining: remaining(entry), fraction: fraction(entry),
+                                isExpanded: expanded == entry.id,
+                                toggle: { withAnimation(.snappy(duration: 0.25)) { expanded = expanded == entry.id ? nil : entry.id } }
+                            )
                             .listRowBackground(Theme.background)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                            .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
                             .swipeActions {
-                                Button("Remove", role: .destructive) { queue.remove(entry.id) }
+                                Button("Remove", role: .destructive) { remove(entry) }
                             }
                         }
-                        .onMove { queue.move(fromOffsets: $0, toOffset: $1) }
-                        .onDelete { queue.remove(atOffsets: $0) }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                    .onMove { source, destination in
+                        queue.move(
+                            fromOffsets: IndexSet(source.filter { !rows[$0].isActions }.map { EntryListRow.entryOffset(of: $0, in: rows) }),
+                            toOffset: EntryListRow.entryOffset(of: destination, in: rows)
+                        )
+                        // A new first entry takes over the player, as in Castro.
+                        Task { await player.followQueueOrder() }
+                    }
                 }
             }
-            .screenBackground()
-            .hidesNavigationBar()
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .overlay {
+                if queue.entries.isEmpty {
+                    ContentUnavailableView {
+                        Label("Line up what you want to hear", systemImage: Theme.queueSymbol)
+                    } description: {
+                        Text("Books and episodes you've started show up here, along with anything you add with Play Next or Play Last. They're downloaded automatically, so they're ready when you are.")
+                    } actions: {
+                        Button("Browse Library", action: browse)
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(Theme.text)
+                            .foregroundStyle(Theme.background)
+                            .fontWeight(.semibold)
+                    }
+                }
+            }
+            .navigationTitle("Queue")
             .task { await refreshProgress() }
             .refreshable { await refreshProgress() }
         }
     }
 
-    @ViewBuilder
-    private var editButton: some View {
-        #if os(iOS)
-        EditButton()
-            .font(.callout.weight(.semibold))
-            .frame(minHeight: 44)
-        #endif
+    /// The buttons under a tapped entry: Play, Mark as Played and Remove. Castro's star, folder
+    /// and More menu are left out: Audiobookshelf has nothing to back the first two, and the
+    /// order is changed by dragging.
+    private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
+        let isLoaded = player.currentKey == entry.id
+        let pauses = isLoaded && player.isPlaying
+        return [
+            // The buttons stay open: the same one pauses again.
+            .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+                if isLoaded {
+                    player.togglePlayPause()
+                } else {
+                    Task { await player.play(entry.item, episode: entry.episode) }
+                }
+            },
+            .init("Mark as Played", "checkmark") {
+                withAnimation(.snappy(duration: 0.25)) {
+                    expanded = nil
+                    player.markPlayed(entry.id)
+                }
+            },
+            .init("Remove from Queue", "xmark") { remove(entry) },
+        ]
+    }
+
+    private func remove(_ entry: MediaEntry) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if expanded == entry.id { expanded = nil }
+            player.removeFromQueue(entry.id)
+        }
     }
 
     private var summary: String {
@@ -88,55 +137,72 @@ struct QueueView: View {
     }
 
     private func refreshProgress() async {
-        guard let fresh = try? await client.mediaProgress() else { return }
-        progress = fresh
-        queue.removeFinished(fresh.filter { $0.key != player.currentKey })
+        if let fresh = await sync() { progress = fresh }
     }
 }
 
+/// One card of the Queue, after Castro's: cover, title, time left and date, and how far along
+/// it is as the card's own fill. Tapping it shows its actions; the chevron opens the book or
+/// podcast. The cover tells whether it is on the device yet.
 private struct QueueRow: View {
     let entry: MediaEntry
     let client: APIClient
     let isLoaded: Bool
     let isPlaying: Bool
+    let download: DownloadManager.State
     let remaining: Double?
     let fraction: Double?
-    let play: () -> Void
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    @Environment(\.openEntry) private var openEntry
+
+    private static let coverSide: CGFloat = 72
 
     var body: some View {
-        Button(action: play) {
-            HStack(spacing: 12) {
-                CoverView(item: entry.item, client: client, pixelWidth: 200, cornerRadius: 8)
-                    .frame(width: 56, height: 56)
-                    .overlay {
-                        if isLoaded {
-                            Image(systemName: isPlaying ? "waveform" : "pause.fill")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 56, height: 56)
-                                .background(.black.opacity(0.45), in: .rect(cornerRadius: 8))
-                        }
+        HStack(spacing: 12) {
+            Button(action: toggle) {
+                HStack(spacing: 14) {
+                    cover
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.title)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
                     }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(isLoaded ? Theme.accent : Theme.text)
-                        .lineLimit(1)
-                    Text([entry.subtitle, remaining.map { Format.duration($0) + (fraction != nil ? " left" : "") }].compactMap(\.self).joined(separator: " · "))
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                    if let fraction {
-                        ProgressBar(fraction: fraction).frame(width: 120)
-                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityHint(isExpanded ? "Hides actions" : "Shows actions")
+
+            DetailsButton(title: entry.title) { openEntry(entry) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel([entry.title, entry.subtitle].compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint(isLoaded ? (isPlaying ? "Pauses" : "Resumes") : "Plays now")
+        .padding(12)
+        .background {
+            GeometryReader { geometry in
+                Theme.raised.frame(width: geometry.size.width * min(max(fraction ?? 0, 0), 1))
+            }
+        }
+        .background(Theme.surface)
+        .clipShape(.rect(cornerRadius: 18))
+    }
+
+    private var cover: some View {
+        EntryCover(entry: entry, client: client, download: download, mark: isLoaded ? (isPlaying ? .playing : .paused) : nil, side: Self.coverSide)
+    }
+
+    /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
+    private var detail: String {
+        let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
+        return [time, isLoaded && isPlaying ? "Playing" : entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 }
 
@@ -149,18 +215,18 @@ struct QueueActions: View {
 
     var body: some View {
         Button {
-            player.queue.add(item, episode: episode, at: .next, playing: player.currentKey)
+            player.enqueue(MediaEntry(item: item, episode: episode), at: .next)
         } label: {
             Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
         }
         Button {
-            player.queue.add(item, episode: episode, at: .last, playing: player.currentKey)
+            player.enqueue(MediaEntry(item: item, episode: episode), at: .last)
         } label: {
             Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward")
         }
         if player.queue.contains(item, episode: episode), player.currentKey != ProgressKey(itemID: item.id, episodeID: episode?.id) {
             Button(role: .destructive) {
-                player.queue.remove(ProgressKey(itemID: item.id, episodeID: episode?.id))
+                player.removeFromQueue(ProgressKey(itemID: item.id, episodeID: episode?.id))
             } label: {
                 Label("Remove from Queue", systemImage: "minus.circle")
             }

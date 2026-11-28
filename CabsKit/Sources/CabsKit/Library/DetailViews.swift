@@ -58,18 +58,16 @@ struct BookDetailView: View {
                     .menuIndicator(.hidden)
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.queue.contains(item) ? "Queued. Queue options" : "Add to Queue")
-                    DownloadButton(item: item)
+                    DownloadStatus(item: item)
                 }
 
-                if let description = book.media.metadata.description.map(Format.plainText), !description.isEmpty {
-                    Text(description)
-                        .font(.subheadline)
-                        .lineSpacing(3)
-                        .foregroundStyle(Theme.text.opacity(0.85))
-                }
+                DescriptionText(plain: book.media.metadata.descriptionPlain, html: book.media.metadata.description)
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.text.opacity(0.85))
 
                 if let message = errorMessage {
-                    RetryMessage(message: message) { await load() }
+                    LoadFailedView(message: message) { await load() }
                 }
 
                 if let chapters = detail?.media.chapters, !chapters.isEmpty {
@@ -207,89 +205,303 @@ struct BookDetailView: View {
     }
 }
 
-/// Podcast detail: the show and its episodes, newest first, with played and in-progress states.
-/// Per-show routing (Inbox / Queue / Archive) arrives with the Inbox (M4).
+/// A podcast's screen, after Castro's: the show, a button to its settings, and its episodes
+/// as the Inbox shows them, newest or oldest first or only those queued or played. Tapping an
+/// episode opens its actions; its chevron opens the episode.
 struct PodcastDetailView: View {
     let client: APIClient
     let item: LibraryItem
 
+    enum Filter: String, CaseIterable {
+        case newest = "Newest", oldest = "Oldest", queued = "Queued", played = "Played"
+    }
+
     @Environment(Player.self) private var player
+    @Environment(InboxStore.self) private var inbox
+    @Environment(PodcastFeeds.self) private var feeds
+    @Environment(EpisodeFetcher.self) private var fetcher
     @State private var detail: LibraryItem?
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var errorMessage: String?
+    /// The feed episode whose buttons are open (one the server doesn't have yet).
+    @State private var expandedInFeed: String?
+    /// How many episodes the server is fetching for this podcast right now.
+    @State private var incoming = 0
+    @State private var filter = Filter.newest
+    @State private var query = ""
+    @State private var expanded: ProgressKey?
+    @State private var showsSettings = false
+    @State private var showsWholeDescription = false
 
     private var podcast: LibraryItem { detail ?? item }
 
-    private var episodes: [Episode] {
-        (detail?.media.episodes ?? []).sorted { ($0.publishedAt ?? 0) > ($1.publishedAt ?? 0) }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// One line of the episode list: an episode the server has, or one that so far is only
+    /// in the feed.
+    enum Row: Identifiable {
+        case held(MediaEntry)
+        case inFeed(FeedEpisode)
+
+        var id: String {
+            switch self {
+            case .held(let entry): "held/\(entry.id.episodeID ?? entry.id.itemID)"
+            case .inFeed(let episode): "feed/\(episode.key)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .held(let entry): entry.title
+            case .inFeed(let episode): episode.title
+            }
+        }
+
+        /// Seconds since 1970.
+        var published: Double {
+            switch self {
+            case .held(let entry): (entry.episode?.publishedAt ?? 0) / 1000
+            case .inFeed(let episode): episode.published?.timeIntervalSince1970 ?? 0
+            }
+        }
+    }
+
+    /// The episodes the filter picks, or, while searching, those whose title has what was
+    /// typed (nothing until something is). The whole feed, as in Castro: what the server
+    /// doesn't have yet is listed too, and fetched when it is asked for.
+    private func rows(searching: Bool) -> [Row] {
+        let held = detail?.media.episodes ?? []
+        let entries = held.map { Row.held(MediaEntry(item: podcast, episode: $0)) }
+        let all = (entries + FeedEpisode.missing(feeds.episodes[item.id] ?? [], from: held).map(Row.inFeed))
+            .sorted { $0.published > $1.published }
+        if searching {
+            let query = trimmedQuery
+            return query.isEmpty ? [] : all.filter { $0.title.localizedStandardContains(query) }
+        }
+        return all
+            .filter { row in
+                switch (filter, row) {
+                case (.newest, _), (.oldest, _): true
+                case (.queued, .held(let entry)): player.queue.contains(entry.id)
+                case (.played, .held(let entry)): progress[entry.id]?.isFinished == true
+                case (.queued, .inFeed), (.played, .inFeed): false
+                }
+            }
+            .reversed(filter == .oldest)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 16) {
-                    CoverView(item: podcast, client: client, pixelWidth: 400, cornerRadius: 12)
-                        .frame(width: 96)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(podcast.title)
-                            .font(.title2.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                        if let count = detail?.media.episodes?.count ?? podcast.media.numEpisodes {
-                            Text(count == 1 ? "1 episode" : "\(count) episodes")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
+        SearchAware { isSearching in
+            // As in Castro, a search has the screen to itself: the podcast and the filter
+            // make way for the results.
+            let searching = isSearching || !trimmedQuery.isEmpty
+            episodeList(rows(searching: searching), searching: searching)
+        }
+        #if os(iOS)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
+        #else
+        .searchable(text: $query, prompt: "Search episodes")
+        #endif
+        .inlineNavigationTitle(podcast.title)
+        .sheet(isPresented: $showsSettings) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 16) {
+                        // How Cabs treats the podcast, then what the server does for it.
+                        ShowSettingsCard(podcastID: item.id)
+                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { count in
+                            Task { await follow(count) }
                         }
                     }
+                    .padding(20)
                 }
-
-                EpisodeRoutePicker(podcastID: item.id)
-
-                if let description = podcast.media.metadata.description.map(Format.plainText), !description.isEmpty {
-                    Text(description)
-                        .font(.subheadline)
-                        .lineLimit(4)
-                        .foregroundStyle(Theme.text.opacity(0.85))
+                .background(Theme.background)
+                .inlineNavigationTitle(podcast.title)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showsSettings = false } }
                 }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .task {
+            // Asked before loading, so an episode that arrives meanwhile isn't missed.
+            let pending = (try? await client.episodeDownloads(of: item)) ?? 0
+            await load()
+            // The rest of the feed comes in behind what the server has.
+            async let feed: Void = feeds.load(for: podcast)
+            await follow(pending)
+            await feed
+        }
+        // An episode that was asked for from the feed has arrived on the server.
+        .onChange(of: fetcher.arrivals) { Task { await load() } }
+    }
 
+    /// While the server is fetching episodes of this podcast (it was just subscribed to, or
+    /// its schedule found new ones), says so; once they are there, shows them and has the
+    /// Inbox take them in.
+    private func follow(_ pending: Int) async {
+        var count = pending
+        while count > 0, !Task.isCancelled {
+            incoming = count
+            try? await Task.sleep(for: .seconds(2))
+            count = (try? await client.episodeDownloads(of: item)) ?? 0
+        }
+        incoming = 0
+        guard pending > 0, !Task.isCancelled else { return }
+        await load()
+        try? await inbox.refresh(client: client, queue: player.queue, progress: progress)
+    }
+
+    private func episodeList(_ rows: [Row], searching: Bool) -> some View {
+        List {
+            Group {
+                if !searching {
+                    header
+                    Picker("Episodes", selection: $filter) {
+                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                }
                 if let message = errorMessage {
-                    RetryMessage(message: message) { await load() }
+                    LoadFailedView(message: message) { await load() }
                 }
+                if incoming > 0, !searching {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(incoming == 1 ? "Your server is fetching an episode…" : "Your server is fetching \(incoming) episodes…")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                if detail != nil, rows.isEmpty, !trimmedQuery.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                }
+            }
+            .listRowBackground(Theme.background)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 
-                if !episodes.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Episodes")
-                            .font(.title3.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.bottom, 4)
-                        ForEach(episodes) { episode in
-                            let isCurrent = player.isCurrent(item, episode: episode)
-                            EpisodeRow(
-                                episode: episode,
-                                progress: progress[ProgressKey(itemID: podcast.id, episodeID: episode.id)],
-                                isPlaying: isCurrent && player.isPlaying,
-                                isDownloaded: player.downloads.state(of: ProgressKey(itemID: item.id, episodeID: episode.id)) == .done
-                            ) {
-                                if isCurrent {
-                                    player.togglePlayPause()
-                                } else {
-                                    Task { await player.play(item, episode: episode) }
-                                }
+            ForEach(rows) { row in
+                Group {
+                    switch row {
+                    case .held(let entry):
+                        EntryRow(
+                            entry: entry, client: client, download: player.downloads.state(of: entry.id), mark: mark(for: entry),
+                            isExpanded: expanded == entry.id,
+                            actions: expanded == entry.id ? actions(for: entry) : [],
+                            toggle: {
+                                expanded = expanded == entry.id ? nil : entry.id
+                                expandedInFeed = nil
                             }
-                            .contextMenu {
-                                QueueActions(item: item, episode: episode)
-                                DownloadActions(item: item, episode: episode)
-                            }
-                            Divider().overlay(Theme.surface)
+                        )
+                        .contextMenu {
+                            QueueActions(item: item, episode: entry.episode)
                         }
+                    case .inFeed(let episode):
+                        FeedEpisodeRow(
+                            episode: episode, podcast: podcast, client: client,
+                            state: fetcher.state(of: episode, in: item.id),
+                            isExpanded: expandedInFeed == episode.key,
+                            actions: expandedInFeed == episode.key ? actions(for: episode) : [],
+                            toggle: {
+                                expandedInFeed = expandedInFeed == episode.key ? nil : episode.key
+                                expanded = nil
+                            }
+                        )
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            }
+
+            if feeds.loading.contains(item.id), !searching {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading the rest of the feed…").font(.subheadline).foregroundStyle(Theme.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
+                CoverView(item: podcast, client: client, pixelWidth: 400, cornerRadius: 12)
+                    .frame(width: 110)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(podcast.title)
+                        .font(.title2.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    if let author = podcast.author {
+                        Text(author).font(.subheadline.weight(.semibold))
+                    }
+                    if let count = detail?.media.episodes?.count ?? podcast.media.numEpisodes {
+                        // With the feed read: everything in it, and how much of it is here.
+                        let inFeed = FeedEpisode.missing(feeds.episodes[item.id] ?? [], from: detail?.media.episodes ?? []).count
+                        Text(inFeed > 0
+                            ? "\(count + inFeed) episodes · \(count) on your server"
+                            : count == 1 ? "1 episode" : "\(count) episodes")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            Button { showsWholeDescription.toggle() } label: {
+                DescriptionText(plain: podcast.media.metadata.descriptionPlain, html: podcast.media.metadata.description)
+                    .font(.subheadline)
+                    .lineLimit(showsWholeDescription ? nil : 3)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Theme.text.opacity(0.85))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(showsWholeDescription ? "Shows less" : "Shows all of it")
+            Button("Show Settings") { showsSettings = true }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Theme.text)
+                .foregroundStyle(Theme.background)
+                .fontWeight(.semibold)
         }
-        .background(Theme.background)
-        .inlineNavigationTitle(podcast.title)
-        .task { await load() }
+    }
+
+    private func mark(for entry: MediaEntry) -> EntryCover.Mark? {
+        if player.currentKey == entry.id { return player.isPlaying ? .playing : .paused }
+        // What is in the Queue is to be heard, also when it was heard before.
+        if player.queue.contains(entry.id) { return .queued }
+        if inbox.entries.contains(where: { $0.id == entry.id }) { return .inbox }
+        return progress[entry.id]?.isFinished == true ? .played : nil
+    }
+
+    /// An episode the server doesn't have yet: it fetches it first, then it is played or
+    /// queued like any other.
+    private func actions(for episode: FeedEpisode) -> [RowActionBar.Action] {
+        guard fetcher.state(of: episode, in: item.id) != .fetching else { return [] }
+        func fetch(_ then: EpisodeFetcher.Then) -> () -> Void {
+            { Task { await fetcher.fetch(episode, of: podcast, then: then) } }
+        }
+        return [
+            .init("Play", "play.fill", run: fetch(.play)),
+            .init("Play Next", "text.line.first.and.arrowtriangle.forward", run: fetch(.queue(.next))),
+            .init("Play Last", "text.line.last.and.arrowtriangle.forward", run: fetch(.queue(.last))),
+        ]
+    }
+
+    private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
+        // The row of buttons stays open after a tap; it closes when the entry is tapped again.
+        EntryActions(entry: entry, player: player, inbox: inbox).all {
+            progress[entry.id] = nil
+            Task { await load() }
+        }
     }
 
     private func load() async {
@@ -306,60 +518,175 @@ struct PodcastDetailView: View {
     }
 }
 
-private struct EpisodeRow: View {
+private extension Array {
+    func reversed(_ condition: Bool) -> [Element] { condition ? reversed() : self }
+}
+
+/// What can be done with an episode from its podcast's list or its own screen. In the Queue:
+/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, and Archive if it waits in the Inbox.
+@MainActor
+struct EntryActions {
+    let entry: MediaEntry
+    let player: Player
+    let inbox: InboxStore
+
+    /// `afterChange` runs once the server has heard of a change to where the entry stands:
+    /// marked as played, or queued again after having been played.
+    func all(afterChange: @escaping () -> Void = {}) -> [RowActionBar.Action] {
+        let isLoaded = player.currentKey == entry.id
+        let pauses = isLoaded && player.isPlaying
+        let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+            if isLoaded {
+                player.togglePlayPause()
+            } else {
+                Task { await player.play(entry.item, episode: entry.episode) }
+            }
+        }
+        let markPlayed = RowActionBar.Action("Mark as Played", "checkmark") {
+            Task {
+                await player.markPlayed(entry.id).value
+                afterChange()
+            }
+        }
+        if player.queue.contains(entry.id) {
+            return [play, markPlayed, .init("Remove from Queue", "xmark") {
+                player.removeFromQueue(entry.id)
+            }]
+        }
+        // Outside the Queue there is nothing to tick off: it can be played or queued, and,
+        // if it is waiting in the Inbox, taken out of it unheard as the Inbox does.
+        let archive = inbox.entries.first { $0.id == entry.id }.map { waiting in
+            RowActionBar.Action("Archive", "xmark") { inbox.archive(waiting) }
+        }
+        return [
+            play,
+            .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
+                Task {
+                    await player.enqueue(entry, at: .next).value
+                    afterChange()
+                }
+            },
+            .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
+                Task {
+                    await player.enqueue(entry, at: .last).value
+                    afterChange()
+                }
+            },
+        ] + [archive].compactMap(\.self)
+    }
+}
+
+/// An episode's own screen, after Castro's: cover, title, date, length and size, where it
+/// stands, its show, the whole description, and its actions along the bottom.
+struct EpisodeDetailView: View {
+    let client: APIClient
+    let podcast: LibraryItem
     let episode: Episode
-    let progress: MediaProgress?
-    let isPlaying: Bool
-    let isDownloaded: Bool
-    let play: () -> Void
+
+    @Environment(Player.self) private var player
+    @Environment(InboxStore.self) private var inbox
+    @State private var progress: MediaProgress?
+
+    private var entry: MediaEntry { MediaEntry(item: podcast, episode: episode) }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(episode.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(progress?.isFinished == true ? Theme.tertiary : Theme.text)
-                    .lineLimit(2)
-                HStack(spacing: 4) {
-                    if isDownloaded {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .foregroundStyle(Theme.positive)
-                            .accessibilityLabel("Downloaded")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top, spacing: 16) {
+                    EntryCover(entry: entry, client: client, download: player.downloads.state(of: entry.id), side: 140)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(episode.title)
+                            .font(.title3.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                        if let date = episode.publishedDate {
+                            Text(Format.relativeDay(date))
+                                .font(.subheadline)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Theme.raised, in: .capsule)
+                        }
+                        Text(facts)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
                     }
-                    Text(meta)
                 }
-                .font(.footnote)
-                .foregroundStyle(Theme.secondary)
+                if !statuses.isEmpty {
+                    // Sideways when they don't all fit, rather than cut short.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(statuses, id: \.text) { status in
+                                Label(status.text, systemImage: status.symbol)
+                                    .font(.subheadline.weight(.medium))
+                                    .fixedSize()
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.accent.opacity(0.15), in: .capsule)
+                            }
+                        }
+                    }
+                }
+                NavigationLink(value: podcast) {
+                    HStack(spacing: 14) {
+                        CoverView(item: podcast, client: client, pixelWidth: 200, cornerRadius: 6)
+                            .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(podcast.title).font(.headline)
+                            if let author = podcast.author {
+                                Text(author).font(.subheadline).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                DescriptionText(plain: nil, html: episode.description, links: true)
+                    .font(.body)
+                    .lineSpacing(4)
+                    .tint(Theme.accent)
             }
-            Spacer()
-            if let tag {
-                Text(tag)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(progress?.isFinished == true ? Theme.tertiary : Theme.text)
-                    .background(progress?.isFinished == true ? .clear : Theme.raised, in: .rect(cornerRadius: 6))
-            }
-            Button(action: play) {
-                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isPlaying ? "Pause \(episode.title)" : "Play \(episode.title)")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
         }
-        .frame(minHeight: 64)
+        .background(Theme.background)
+        .safeAreaInset(edge: .bottom) {
+            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox).all { Task { await load() } })
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+        }
+        .inlineNavigationTitle("")
+        .task { await load() }
+        .onChange(of: player.isPlaying) { Task { await load() } }
     }
 
-    private var meta: String {
-        [episode.publishedDate.map(Format.day), episode.duration.map(Format.duration)]
-            .compactMap(\.self)
-            .joined(separator: " · ")
+    /// "18m • 36.2 MB"
+    private var facts: String {
+        [
+            episode.length.map(Format.duration),
+            episode.fileSize.map { $0.formatted(.byteCount(style: .file)) },
+        ].compactMap(\.self).joined(separator: " • ")
     }
 
-    private var tag: String? {
-        guard let progress else { return nil }
-        return progress.isFinished ? "Played" : Format.duration(progress.remaining) + " left"
+    /// Where the episode stands, as Castro's chips: how far along, in the Queue, on the device.
+    private var statuses: [(text: String, symbol: String)] {
+        var statuses: [(text: String, symbol: String)] = []
+        if player.currentKey == entry.id {
+            statuses.append((player.isPlaying ? "Playing" : "Paused", "waveform"))
+        } else if progress?.isFinished == true {
+            statuses.append(("Played", "checkmark.circle.fill"))
+        } else if let progress, progress.currentTime > 0 {
+            statuses.append((Format.duration(progress.remaining) + " left", "clock"))
+        }
+        if player.queue.contains(entry.id) { statuses.append(("In Queue", Theme.queueSymbol)) }
+        switch player.downloads.state(of: entry.id) {
+        case .done: statuses.append(("Downloaded", "arrow.down.circle"))
+        case .downloading(let fraction): statuses.append(("Downloading " + Format.percent(fraction), "arrow.down.circle"))
+        case .failed: statuses.append(("Download failed", "exclamationmark.circle"))
+        case .none: break
+        }
+        return statuses
+    }
+
+    private func load() async {
+        progress = try? await client.mediaProgress()[entry.id]
     }
 }

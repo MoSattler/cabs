@@ -18,7 +18,8 @@ import Testing
     private func titles(_ entries: [MediaEntry]) -> [String] { entries.map(\.title) }
 
     @Test func firstCheckOnlyRecordsWhereTheServerIs() {
-        let inbox = InboxStore(fileURL: nil)
+        let shows = ShowSettingsStore(fileURL: nil)
+        let inbox = InboxStore(fileURL: nil, shows: shows)
         let queue = QueueStore(fileURL: nil)
         inbox.file([book(0, at: 100), episode(0, at: 90)], progress: [:], queue: queue)
         #expect(inbox.entries.isEmpty)
@@ -28,13 +29,14 @@ import Testing
     }
 
     @Test func newArrivalsAreFiledByRoute() {
-        let inbox = InboxStore(fileURL: nil)
+        let shows = ShowSettingsStore(fileURL: nil)
+        let inbox = InboxStore(fileURL: nil, shows: shows)
         let queue = QueueStore(fileURL: nil)
         inbox.file([book(0, at: 100)], progress: [:], queue: queue)
 
-        let started = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":0.1,"currentTime":12,"isFinished":false}"#.utf8))
+        let started = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"id":"p1","libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":0.1,"currentTime":12,"isFinished":false}"#.utf8))
         queue.add(books[3], at: .last)
-        inbox.setRoute(.queue, for: show.id)
+        shows.update(show.id) { $0.route = .queue }
         inbox.file([
             book(1, at: 110),          // new book → Inbox
             book(2, at: 120),          // already started → skipped
@@ -46,31 +48,56 @@ import Testing
         #expect(titles(inbox.entries) == ["A Study in Scarlet"])
         #expect(titles(queue.entries) == ["Frankenstein", "Ep. 87: Why Bridges Hum"])
 
-        inbox.setRoute(.archive, for: show.id)
+        shows.update(show.id) { $0.route = .archive }
         inbox.file([episode(1, at: 200)], progress: [:], queue: queue)
         #expect(titles(inbox.entries) == ["A Study in Scarlet"])
         #expect(queue.entries.count == 2)
 
-        inbox.setRoute(.inbox, for: show.id)
+        shows.update(show.id) { $0.route = .inbox }
         inbox.file([episode(1, at: 200), book(2, at: 210)], progress: [:], queue: queue)
         #expect(titles(inbox.entries) == ["Moby-Dick", "A Study in Scarlet"], "200 was already seen; 210 is new")
     }
 
     @Test func newestIsOnTopAndStartedEntriesLeave() {
-        let inbox = InboxStore(fileURL: nil)
+        let shows = ShowSettingsStore(fileURL: nil)
+        let inbox = InboxStore(fileURL: nil, shows: shows)
         let queue = QueueStore(fileURL: nil)
         inbox.file([], progress: [:], queue: queue)
         inbox.file([book(1, at: 10), book(2, at: 30), episode(0, at: 20)], progress: [:], queue: queue)
         #expect(titles(inbox.entries) == ["Moby-Dick", "Ep. 87: Why Bridges Hum", "A Study in Scarlet"])
 
-        let finished = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":1,"currentTime":120,"isFinished":true}"#.utf8))
+        let finished = try! JSONDecoder().decode(MediaProgress.self, from: Data(#"{"id":"p1","libraryItemId":"\#(books[2].id)","episodeId":null,"duration":120,"progress":1,"currentTime":120,"isFinished":true}"#.utf8))
         queue.add(books[1], at: .last)
         inbox.file([], progress: [finished.key: finished], queue: queue)
         #expect(titles(inbox.entries) == ["Ep. 87: Why Bridges Hum"])
     }
 
+    /// On a podcast's page, an episode waiting in the Inbox is offered what the Inbox offers:
+    /// archive it. Marking as played is for what is in the Queue.
+    @Test func onlyWhatIsQueuedCanBeMarkedPlayed() throws {
+        let server = StubServer { _ in (404, Data()) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let player = Player.forTests(client)
+        let inbox = InboxStore(fileURL: nil, shows: ShowSettingsStore(fileURL: nil))
+        inbox.file([], progress: [:], queue: player.queue)
+        inbox.file([episode(0, at: 10)], progress: [:], queue: player.queue)
+        let waiting = try #require(inbox.entries.first)
+        let other = MediaEntry(item: show, episode: show.media.episodes![1])
+
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last"])
+        player.queue.add(show, episode: other.episode, at: .last)
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Mark as Played", "Remove from Queue"])
+        let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all()
+        #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Archive"])
+
+        actions.last?.run()
+        #expect(inbox.entries.isEmpty)
+        #expect(server.requests.isEmpty, "archiving stays on the device")
+    }
+
     @Test func triageAndUndo() throws {
-        let inbox = InboxStore(fileURL: nil)
+        let shows = ShowSettingsStore(fileURL: nil)
+        let inbox = InboxStore(fileURL: nil, shows: shows)
         let queue = QueueStore(fileURL: nil)
         inbox.file([], progress: [:], queue: queue)
         inbox.file([book(0, at: 10), book(1, at: 20), book(2, at: 30)], progress: [:], queue: queue)
@@ -91,19 +118,24 @@ import Testing
         #expect(titles(inbox.entries) == ["A Study in Scarlet", "Pride and Prejudice"])
     }
 
-    @Test func persistsEntriesRoutesAndWatermark() {
+    @Test func persistsEntriesSettingsAndWatermark() {
         let file = FileManager.default.temporaryDirectory.appending(path: "cabs-inbox-\(UUID().uuidString)/inbox.json")
+        let showsFile = file.deletingLastPathComponent().appending(path: "shows.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let queue = QueueStore(fileURL: nil)
 
-        let inbox = InboxStore(fileURL: file)
+        let shows = ShowSettingsStore(fileURL: showsFile)
+        let inbox = InboxStore(fileURL: file, shows: shows)
         inbox.file([book(0, at: 10)], progress: [:], queue: queue)
         inbox.file([book(1, at: 20)], progress: [:], queue: queue)
-        inbox.setRoute(.queue, for: show.id)
+        shows.update(show.id) { $0.route = .queue; $0.speed = 1.5; $0.skipIntro = 30 }
 
-        let relaunched = InboxStore(fileURL: file)
+        let relaunchedShows = ShowSettingsStore(fileURL: showsFile)
+        let relaunched = InboxStore(fileURL: file, shows: relaunchedShows)
         #expect(titles(relaunched.entries) == ["A Study in Scarlet"])
-        #expect(relaunched.route(for: show.id) == .queue)
+        #expect(relaunchedShows.settings(for: show.id) == ShowSettings(route: .queue, speed: 1.5, skipIntro: 30))
+        relaunchedShows.update(show.id) { $0 = ShowSettings() }
+        #expect(ShowSettingsStore(fileURL: showsFile).settings(for: show.id) == ShowSettings(), "defaults aren't stored")
         relaunched.file([book(1, at: 20)], progress: [:], queue: queue)
         #expect(relaunched.entries.count == 1, "watermark survived: nothing new")
     }
@@ -117,23 +149,28 @@ extension LiveServerTests {
         let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
         let progress = try await client.mediaProgress()
         let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
-        let shows = try await client.items(in: podcasts.id, page: 0, limit: 50).results
-        let signal = try #require(shows.first { $0.title == "Signal and Noise" })
+        let podcastItems = try await client.items(in: podcasts.id, page: 0, limit: 50).results
+        let signal = try #require(podcastItems.first { $0.title == "Signal and Noise" })
 
         let recent = try await client.recentEpisodes(in: podcasts.id, limit: 50)
         #expect(Set(recent.map(\.entry.item.title)) == ["Field Notes Radio", "Signal and Noise"])
         #expect(recent.allSatisfy { $0.entry.item.title == "Field Notes Radio" || $0.entry.item.title == "Signal and Noise" })
         #expect(recent.allSatisfy { $0.episode.addedAt != nil && $0.entry.item.hasCover })
 
-        let inbox = InboxStore(fileURL: nil)
+        let shows = ShowSettingsStore(fileURL: nil)
+        let inbox = InboxStore(fileURL: nil, shows: shows)
         let queue = QueueStore(fileURL: nil)
         inbox.file([(recent[0].entry, 0)], progress: [:], queue: queue) // pretend the last check was long ago
-        inbox.setRoute(.queue, for: signal.id)
-        try await inbox.refresh(client: client, queue: queue)
+        shows.update(signal.id) { $0.route = .queue }
+        // As if nothing had been listened to yet: every arrival is filed.
+        try await inbox.refresh(client: client, queue: queue, progress: [:])
 
         #expect(queue.entries.count == 2 && queue.entries.allSatisfy { $0.item.id == signal.id }, "Signal and Noise episodes go to the Queue")
         #expect(!inbox.entries.isEmpty)
-        #expect(inbox.entries.allSatisfy { progress[$0.id] == nil }, "nothing started is in the Inbox")
         #expect(inbox.entries.allSatisfy { $0.item.id != signal.id })
+
+        // With what the account has really listened to: nothing started stays in the Inbox.
+        inbox.file([], progress: progress, queue: queue)
+        #expect(inbox.entries.allSatisfy { progress[$0.id] == nil })
     }
 }

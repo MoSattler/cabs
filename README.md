@@ -1,6 +1,6 @@
 # Cabs
 
-An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around a Castro-style Inbox → Queue triage model. See [docs/PLAN.md](docs/PLAN.md) and the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
+An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around a Castro-style Inbox → Queue triage model. See [docs/PLAN.md](docs/PLAN.md), [docs/UPSTREAM.md](docs/UPSTREAM.md) (how Cabs follows the official docs, and where they differ from the server) and the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
 
 ## Layout
 
@@ -10,8 +10,9 @@ An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around 
 | `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
 | `Config/Info.plist` | Keys Xcode can't generate (App Transport Security). |
 | `design/` | Claude Design canvas source. |
+| `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
 | `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
-| `scripts/` | Test runner and a throwaway Audiobookshelf server. |
+| `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
 
 ## Run
 
@@ -20,17 +21,17 @@ Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run th
 ## Test
 
 ```bash
-scripts/test.sh
+swift test --package-path CabsKit
 ```
 
-Works with full Xcode or just the Command Line Tools. Live tests against a real server (the dev server comes with four sample books, two podcasts and some listening progress):
+Live tests against a real server (the dev server comes with five sample books, one of them in a format the server has to convert, two podcasts and some listening progress; the audio is silence):
 
 ```bash
 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
 ```
 
 ```bash
-ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password scripts/test.sh --filter LiveServer
+ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password swift test --package-path CabsKit
 ```
 
 `SSO=1` also starts a stand-in OpenID Connect provider and turns on SSO, so the SSO test runs too:

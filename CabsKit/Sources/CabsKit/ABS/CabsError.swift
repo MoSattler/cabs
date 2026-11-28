@@ -10,11 +10,14 @@ public enum CabsError: Error, Equatable, LocalizedError {
     case invalidCredentials
     case tooManyAttempts
     case sessionExpired
-    case server(status: Int)
+    /// `reason` is what the server said about it, when it said something short in plain text.
+    case server(status: Int, reason: String? = nil)
     case network(String)
     case unexpectedResponse
     case unsupportedAudioFormat
-    case ssoRedirectNotAllowed
+    case ssoRefused(reason: String)
+    case downloadNotAllowed
+    case formatNotDownloadable
 
     public var errorDescription: String? {
         switch self {
@@ -34,16 +37,24 @@ public enum CabsError: Error, Equatable, LocalizedError {
             "Too many sign-in attempts. Wait a few minutes and try again."
         case .sessionExpired:
             "You've been signed out. Sign in again to continue."
-        case .server(let status):
-            "The server returned an error (\(status))."
+        case .server(let status, let reason):
+            if let reason {
+                "The server returned an error (\(status)): \(reason)\(reason.hasSuffix(".") ? "" : ".")"
+            } else {
+                "The server returned an error (\(status))."
+            }
         case .network(let message):
             message
         case .unexpectedResponse:
             "The server sent a response Cabs doesn't understand."
-        case .ssoRedirectNotAllowed:
-            "The server doesn't allow Cabs to use SSO yet. An admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
+        case .ssoRefused(let reason):
+            "The server refused to start single sign-on (\(reason)). If it hasn't been set up for Cabs yet, an admin can add cabs://oauth under Settings › Authentication › Allowed Mobile Redirect URIs."
+        case .downloadNotAllowed:
+            "Your account on this server isn't allowed to download."
         case .unsupportedAudioFormat:
-            "This audio format needs the server to convert it while streaming, which Cabs doesn't support yet."
+            "The server sent no audio for this item."
+        case .formatNotDownloadable:
+            "This audio format can only be streamed: the server converts it while you listen, so it can't be downloaded."
         }
     }
 }

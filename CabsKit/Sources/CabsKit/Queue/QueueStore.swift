@@ -10,7 +10,9 @@ public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
     var title: String { episode?.title ?? item.title }
     /// The show for an episode, the author for a book.
     var subtitle: String? { episode == nil ? item.author : item.title }
-    var duration: Double? { episode?.duration ?? item.media.duration }
+    var duration: Double? { episode?.length ?? item.media.duration }
+    /// Where it comes from, next to its length: an episode's date ("Yesterday"), a book's author.
+    var origin: String? { episode.map { $0.publishedDate.map { Format.relativeDay($0) } } ?? subtitle }
 
     init(item: LibraryItem, episode: Episode?) {
         self.item = item.withoutContents
@@ -27,6 +29,8 @@ public final class QueueStore {
     public enum Position { case next, last }
 
     public private(set) var entries: [MediaEntry] = []
+    /// Called after every change (the session keeps the Queue's entries downloaded).
+    @ObservationIgnored var onChange: (() -> Void)?
     private let fileURL: URL?
 
     /// `fileURL` nil keeps the queue in memory only (tests, previews).
@@ -35,13 +39,6 @@ public final class QueueStore {
         if let fileURL, let data = try? Data(contentsOf: fileURL) {
             entries = (try? JSONDecoder().decode([MediaEntry].self, from: data)) ?? []
         }
-    }
-
-    /// Application Support/Cabs/queue-<user id>.json
-    public static func file(userID: String) -> URL {
-        URL.applicationSupportDirectory
-            .appending(path: "Cabs", directoryHint: .isDirectory)
-            .appending(path: "queue-\(userID).json")
     }
 
     public func contains(_ item: LibraryItem, episode: Episode? = nil) -> Bool {
@@ -67,6 +64,16 @@ public final class QueueStore {
         save()
     }
 
+    /// What is in progress on the server belongs in the Queue. Those not yet here go to the
+    /// top in the order given, below `playing` (the entry loaded in the player) if that is first.
+    func add(inProgress arrivals: [MediaEntry], playing: ProgressKey?) {
+        var seen = Set(entries.map(\.id))
+        let missing = arrivals.filter { seen.insert($0.id).inserted }
+        guard !missing.isEmpty else { return }
+        entries.insert(contentsOf: missing, at: playing != nil && entries.first?.id == playing ? 1 : 0)
+        save()
+    }
+
     /// Playing something from anywhere puts it at the top.
     func moveToTop(_ item: LibraryItem, episode: Episode?) {
         add(item, episode: episode, at: .next)
@@ -82,11 +89,6 @@ public final class QueueStore {
         save()
     }
 
-    public func remove(atOffsets offsets: IndexSet) {
-        entries.remove(atOffsets: offsets)
-        save()
-    }
-
     /// Drops entries finished anywhere (another device, the web app).
     func removeFinished(_ progress: [ProgressKey: MediaProgress]) {
         let before = entries.count
@@ -95,6 +97,7 @@ public final class QueueStore {
     }
 
     private func save() {
+        onChange?()
         guard let fileURL else { return }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)

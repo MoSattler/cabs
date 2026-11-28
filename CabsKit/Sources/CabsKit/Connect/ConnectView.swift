@@ -33,7 +33,7 @@ struct ConnectView: View {
                         ssoButton
                     }
                 }
-                Text("Cabs talks only to your own server. Your sign-in stays in the Keychain.")
+                Text("Cabs talks only to your own server; the one exception is artwork in the podcast search, which comes from Apple. Your sign-in stays in the Keychain.")
                     .font(.footnote)
                     .foregroundStyle(Theme.tertiary)
                     .frame(maxWidth: .infinity)
@@ -51,9 +51,9 @@ struct ConnectView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                .font(.system(size: 30, weight: .semibold))
+            BrandMark()
                 .foregroundStyle(Theme.onAccent)
+                .frame(width: 38, height: 38)
                 .frame(width: 64, height: 64)
                 .background(Theme.accent, in: .rect(cornerRadius: 16))
                 .accessibilityHidden(true)

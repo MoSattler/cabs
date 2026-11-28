@@ -62,6 +62,7 @@ struct LiveServerTests {
             } while true
             #expect(!items.isEmpty, "library \(library.name) is empty")
             #expect(Set(items.map(\.id)).count == items.count)
+            #expect(Set(try await client.allItems(in: library.id).map(\.id)) == Set(items.map(\.id)), "all at once is the same as page by page")
             _ = try await client.continueListening(in: library.id)
 
             for item in items {
@@ -84,15 +85,17 @@ struct LiveServerTests {
     /// sign-in, relaunch from the Keychain, token expiry, then a sign-out from another device.
     @MainActor
     @Test func userJourney() async throws {
-        // The real Keychain where this test process may use it (macOS); an iOS test bundle
-        // without a host app may not, and the UI test covers the app's Keychain there.
-        let keychain = KeychainCredentialStore(service: "app.cabs.tests.\(UUID().uuidString)")
-        let store: any CredentialStore = (try? keychain.save(Credentials(serverURL: config.url, userID: "probe", username: "probe", accessToken: "", refreshToken: ""))) != nil ? keychain : InMemoryCredentialStore()
-        store.clear()
+        // The real Keychain on macOS. An iOS test bundle without a host app has no Keychain
+        // access; there the app's own Keychain use is covered by the UI test.
+        #if os(macOS)
+        let store: any CredentialStore = KeychainCredentialStore(service: "app.cabs.tests.\(UUID().uuidString)")
+        #else
+        let store: any CredentialStore = InMemoryCredentialStore()
+        #endif
         defer { store.clear() }
 
         // First launch: nothing saved, so the Connect screen shows with no notice.
-        let app = AppModel(store: store)
+        let app = AppModel(store: store, storage: .temporary)
         await app.restore()
         guard case .signedOut(nil) = app.phase else { Issue.record("expected Connect screen, got \(app.phase)"); return }
 
@@ -118,14 +121,16 @@ struct LiveServerTests {
         connect.password = config.password
         await connect.signIn()
         #expect(connect.errorMessage == nil)
-        guard case .signedIn(let client) = app.phase else { Issue.record("not signed in"); return }
+        guard case .signedIn(let session) = app.phase else { Issue.record("not signed in"); return }
+        let client = session.client
         #expect(try await client.libraries().count == 2)
         let saved = try #require(store.load())
 
         // Relaunch: a new AppModel picks the session up from the Keychain.
-        let relaunched = AppModel(store: store)
+        let relaunched = AppModel(store: store, storage: .temporary)
         await relaunched.restore()
-        guard case .signedIn(let restoredClient) = relaunched.phase else { Issue.record("relaunch did not restore"); return }
+        guard case .signedIn(let restored) = relaunched.phase else { Issue.record("relaunch did not restore"); return }
+        let restoredClient = restored.client
         #expect(restoredClient.username == config.username)
 
         // Access token expires; the Library tab's next load refreshes and saves the new pair.

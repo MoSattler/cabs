@@ -1,9 +1,10 @@
 import Foundation
 import Observation
 
-/// Downloads books and episodes for offline listening: every audio file plus the chapter list,
-/// in Application Support/Cabs/Downloads/<user id>/ (left out of backups). In the app the
-/// URLSession is a background session, so downloads carry on while the app is suspended.
+/// Keeps what is in the Queue on the device for offline listening, and nothing else: every audio
+/// file plus the chapter list, in Application Support/Cabs/Downloads/<user id>/ (left out of
+/// backups). In the app the URLSession is a background session, so downloads carry on while
+/// the app is suspended.
 @MainActor
 @Observable
 public final class DownloadManager {
@@ -23,11 +24,13 @@ public final class DownloadManager {
             let index: Int
             let startOffset: Double
             let duration: Double
-            /// `/api/items/:id/file/:ino` on the server.
+            /// `api/items/<item>/file/<ino>/download` on the server.
             let path: String
             let fileName: String
             let size: Int64?
             var isDone = false
+            /// Asked for again after the server refused an expired token; once per file.
+            var wasReauthorized: Bool?
         }
     }
 
@@ -43,6 +46,10 @@ public final class DownloadManager {
 
     private(set) var downloads: [ProgressKey: Download] = [:]
     private var received: [ProgressKey: [Int: Int64]] = [:]
+    /// Queue entries being looked at for an automatic download, and those that can't have one
+    /// (no permission, or a format that only streams); not asked about again this launch.
+    private var considering: Set<ProgressKey> = []
+    private var unavailable: Set<ProgressKey> = []
 
     private let client: APIClient
     private let root: URL
@@ -63,14 +70,9 @@ public final class DownloadManager {
             downloads = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         }
         delegate.manager = self
-        Task { await markOrphansFailed() }
-    }
-
-    /// Application Support/Cabs/Downloads/<user id>/
-    public static func root(userID: String) -> URL {
-        URL.applicationSupportDirectory
-            .appending(path: "Cabs/Downloads", directoryHint: .isDirectory)
-            .appending(path: userID, directoryHint: .isDirectory)
+        // Only downloads from an earlier launch can be orphans; ones added from now on are not.
+        let unfinished = downloads.values.filter { !$0.isComplete }.map(\.id)
+        Task { await markOrphansFailed(among: unfinished) }
     }
 
     public static func backgroundConfiguration(userID: String) -> URLSessionConfiguration {
@@ -93,6 +95,8 @@ public final class DownloadManager {
         return .downloading(fraction: expected > 0 ? min(Double(got) / Double(expected), 1) : 0)
     }
 
+    var keys: [ProgressKey] { Array(downloads.keys) }
+
     public var completed: [Download] {
         downloads.values.filter(\.isComplete).sorted { $0.entry.title < $1.entry.title }
     }
@@ -109,9 +113,35 @@ public final class DownloadManager {
 
     // MARK: Changing
 
+    /// Keeps the Queue on the device and only the Queue: fetches what is missing, and removes
+    /// every download that is not in it (`playing` stays until it is unloaded).
+    func keepDownloaded(_ entries: [MediaEntry], playing: ProgressKey?) {
+        let wanted = Set(entries.map(\.id))
+        for download in downloads.values where !wanted.contains(download.id) && download.id != playing {
+            delete(download.id)
+        }
+        let missing = entries.filter { downloads[$0.id] == nil && !considering.contains($0.id) && !unavailable.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        considering.formUnion(missing.map(\.id))
+        Task {
+            for entry in missing {
+                do {
+                    try await download(entry.item, episode: entry.episode)
+                } catch CabsError.downloadNotAllowed, CabsError.formatNotDownloadable {
+                    unavailable.insert(entry.id)
+                } catch {
+                    // No connection, say: the next change to the Queue tries again.
+                }
+                considering.remove(entry.id)
+            }
+        }
+    }
+
+    /// Fetches a book or an episode. The Queue decides what is fetched: `keepDownloaded` calls this.
     public func download(_ item: LibraryItem, episode: Episode? = nil) async throws {
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         guard downloads[key] == nil else { return }
+        guard try await client.canDownload() else { throw CabsError.downloadNotAllowed }
         let detail = try await client.item(item.id)
         let files: [AudioTrack], chapters: [Chapter], duration: Double
         if let episode {
@@ -124,10 +154,15 @@ public final class DownloadManager {
             chapters = detail.media.chapters ?? []
             duration = detail.media.duration ?? files.map(\.duration).reduce(0, +)
         }
+        // Only formats Cabs plays as they are get downloaded; the rest only stream, converted by the server.
+        guard files.allSatisfy({ supportedMimeTypes.contains($0.mimeType ?? "") }) else { throw CabsError.formatNotDownloadable }
+        // A second tap while the details were loading already started it.
+        guard downloads[key] == nil else { return }
         let tracks = try files.map { file in
-            guard let path = file.contentUrl else { throw CabsError.unexpectedResponse }
+            guard let ino = file.ino else { throw CabsError.unexpectedResponse }
             return Download.Track(
-                index: file.index, startOffset: file.startOffset, duration: file.duration, path: path,
+                index: file.index, startOffset: file.startOffset, duration: file.duration,
+                path: "api/items/\(item.id)/file/\(ino)/download",
                 fileName: "\(file.index)\(file.metadata?.ext ?? ".audio")", size: file.metadata?.size
             )
         }
@@ -140,8 +175,11 @@ public final class DownloadManager {
 
     /// Starts again what's left of a failed download.
     public func retry(_ key: ProgressKey) async {
-        guard downloads[key]?.failed == true else { return }
-        downloads[key]?.failed = false
+        guard var download = downloads[key], download.failed else { return }
+        download.failed = false
+        for index in download.tracks.indices { download.tracks[index].wasReauthorized = nil }
+        downloads[key] = download
+        try? await client.authorize() // renews the access token if it ran out meanwhile
         await start(key)
     }
 
@@ -163,16 +201,26 @@ public final class DownloadManager {
     private func start(_ key: ProgressKey) async {
         guard let download = downloads[key] else { return }
         for track in download.tracks where !track.isDone {
-            do {
-                let request = try await client.authorizedRequest(track.path)
-                let task = session.downloadTask(with: request)
-                task.taskDescription = Target(key: key, index: track.index, folder: download.folder, fileName: track.fileName).encoded
-                task.resume()
-            } catch {
-                downloads[key]?.failed = true
-                save()
-                return
-            }
+            guard await start(track, of: download) else { return }
+        }
+    }
+
+    /// Asks for one file. False (and the download marked failed) when no request could be made.
+    private func start(_ track: Download.Track, of download: Download) async -> Bool {
+        do {
+            var request = try await client.authorizedRequest(track.path)
+            // Downloads start by themselves: not over cellular or a hotspot, nor in Low Data Mode.
+            request.allowsExpensiveNetworkAccess = false
+            request.allowsConstrainedNetworkAccess = false
+            guard downloads[download.id] != nil else { return false } // removed meanwhile
+            let task = session.downloadTask(with: request)
+            task.taskDescription = Target(key: download.id, index: track.index, folder: download.folder, fileName: track.fileName).encoded
+            task.resume()
+            return true
+        } catch {
+            downloads[download.id]?.failed = true
+            save()
+            return false
         }
     }
 
@@ -184,11 +232,31 @@ public final class DownloadManager {
     }
 
     fileprivate func finished(_ target: Target) {
-        guard var download = downloads[target.key], let index = download.tracks.firstIndex(where: { $0.index == target.index }) else { return }
+        guard var download = downloads[target.key], let index = download.tracks.firstIndex(where: { $0.index == target.index }) else {
+            // Removed while this file was arriving: don't leave it behind.
+            try? FileManager.default.removeItem(at: root.appending(path: target.folder, directoryHint: .isDirectory))
+            return
+        }
         download.tracks[index].isDone = true
         downloads[target.key] = download
         received[target.key]?[target.index] = nil
         save()
+    }
+
+    /// The file's token had expired by the time its turn came (many files, slow connection):
+    /// ask once more with a fresh one.
+    fileprivate func unauthorized(_ target: Target) {
+        guard var download = downloads[target.key], let index = download.tracks.firstIndex(where: { $0.index == target.index }),
+              download.tracks[index].wasReauthorized != true
+        else { return failed(target) }
+        download.tracks[index].wasReauthorized = true
+        downloads[target.key] = download
+        received[target.key]?[target.index] = nil
+        save()
+        Task {
+            try? await client.authorize() // renews the access token
+            _ = await start(download.tracks[index], of: download)
+        }
     }
 
     fileprivate func failed(_ target: Target) {
@@ -199,9 +267,10 @@ public final class DownloadManager {
     }
 
     /// After a relaunch, unfinished downloads with nothing transferring need a retry.
-    private func markOrphansFailed() async {
+    private func markOrphansFailed(among unfinished: [ProgressKey]) async {
+        guard !unfinished.isEmpty else { return }
         let running = Set(await session.allTasks.compactMap { Target($0.taskDescription)?.key })
-        for (key, download) in downloads where !download.isComplete && !running.contains(key) {
+        for key in unfinished where !running.contains(key) && downloads[key]?.isComplete == false {
             downloads[key]?.failed = true
         }
         save()
@@ -262,7 +331,13 @@ private final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked S
             moved = false
         }
         Task { @MainActor [weak self] in
-            if moved { self?.manager?.finished(target) } else { self?.manager?.failed(target) }
+            if moved {
+                self?.manager?.finished(target)
+            } else if status == 401 {
+                self?.manager?.unauthorized(target)
+            } else {
+                self?.manager?.failed(target)
+            }
         }
     }
 

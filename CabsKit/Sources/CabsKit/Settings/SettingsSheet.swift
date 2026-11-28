@@ -5,7 +5,6 @@ enum Preferences {
     static let skipBackKey = "skipBackSeconds"
     static let skipForwardKey = "skipForwardSeconds"
     static let defaultRateKey = "defaultRate"
-    static let removeFinishedDownloadsKey = "removeFinishedDownloads"
 
     /// Lengths with a matching SF Symbol (gobackward.N / goforward.N).
     static let skipChoices: [Double] = [10, 15, 30, 45, 60]
@@ -13,7 +12,6 @@ enum Preferences {
     static var skipBack: Double { double(skipBackKey) ?? 15 }
     static var skipForward: Double { double(skipForwardKey) ?? 30 }
     static var defaultRate: Float { Float(double(defaultRateKey) ?? 1) }
-    static var removeFinishedDownloads: Bool { UserDefaults.standard.bool(forKey: removeFinishedDownloadsKey) }
 
     private static func double(_ key: String) -> Double? {
         UserDefaults.standard.object(forKey: key) as? Double
@@ -31,7 +29,6 @@ struct SettingsSheet: View {
     @AppStorage(Preferences.skipBackKey) private var skipBack = 15.0
     @AppStorage(Preferences.skipForwardKey) private var skipForward = 30.0
     @AppStorage(Preferences.defaultRateKey) private var defaultRate = 1.0
-    @AppStorage(Preferences.removeFinishedDownloadsKey) private var removeFinishedDownloads = false
 
     var body: some View {
         ScrollView {
@@ -66,23 +63,11 @@ struct SettingsSheet: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Remove downloads when finished", isOn: $removeFinishedDownloads)
-                        .font(.subheadline)
-                        .tint(Theme.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 52)
-                        .background(Theme.surface, in: .rect(cornerRadius: 14))
-                    DownloadsSection()
-                }
+                DownloadsSection()
 
                 Button(role: .destructive) {
                     isSigningOut = true
-                    Task {
-                        await player.stop() // saves the position while the session is still valid
-                        await app.signOut()
-                    }
+                    Task { await app.signOut() }
                 } label: {
                     Text("Sign out")
                         .font(.callout.weight(.semibold))

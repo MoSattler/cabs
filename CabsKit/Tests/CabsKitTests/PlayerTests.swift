@@ -55,7 +55,18 @@ import Testing
         #expect((body["deviceInfo"] as? [String: Any])?["deviceId"] as? String == "device-1")
         #expect((body["supportedMimeTypes"] as? [String])?.contains("audio/mpeg") == true)
         #expect(body["mediaPlayer"] as? String == "AVPlayer")
-        #expect(client.trackURL(session: session, track: session.audioTracks[1]).absoluteString == "https://abs.test/public/session/\(session.id)/track/2")
+        #expect(try client.audioURL(session: session, track: session.audioTracks[1]).absoluteString == "https://abs.test/public/session/\(session.id)/track/2")
+    }
+
+    @Test func transcodedSessionsPlayTheServersOwnAddress() throws {
+        // A session the server converts: one track whose contentUrl is the HLS playlist.
+        let json = #"{"id":"s9","libraryItemId":"i1","episodeId":null,"displayTitle":"T","displayAuthor":null,"duration":60,"currentTime":0,"chapters":[],"playMethod":2,"audioTracks":[{"index":1,"startOffset":0,"duration":60,"mimeType":"application/vnd.apple.mpegurl","contentUrl":"/hls/s9/output.m3u8"}]}"#
+        let session = try JSONDecoder().decode(PlaybackSession.self, from: Data(json.utf8))
+        let server = StubServer { _ in (200, Data()) }
+        var credentials = server.credentials()
+        credentials.serverURL = URL(string: "https://abs.test/audiobookshelf")!
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(), transport: server.transport)
+        #expect(try client.audioURL(session: session, track: session.audioTracks[0]).absoluteString == "https://abs.test/audiobookshelf/hls/s9/output.m3u8")
     }
 
     @Test func syncSendsPositionAndListenedTime() async throws {
@@ -63,15 +74,10 @@ import Testing
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
 
         try await client.syncSession("s1", currentTime: 70.5, timeListened: 15, duration: 135)
-        try await client.updateProgress(itemID: "item1", episodeID: nil, currentTime: 67.5, duration: 135)
 
         #expect(server.requests[0].url?.path() == "/api/session/s1/sync")
         #expect(server.requests[0].jsonBody?["currentTime"] as? Double == 70.5)
         #expect(server.requests[0].jsonBody?["timeListened"] as? Double == 15)
-        #expect(server.requests[1].httpMethod == "PATCH")
-        #expect(server.requests[1].url?.path() == "/api/me/progress/item1")
-        #expect(server.requests[1].jsonBody?["progress"] as? Double == 0.5)
-        #expect(server.requests[1].jsonBody?["isFinished"] as? Bool == false)
     }
 }
 
@@ -82,7 +88,7 @@ extension LiveServerTests {
     @Test func playsBookAcrossFiles() async throws {
         let client = try await liveClient()
         let pride = try await liveItem("Pride and Prejudice", client)
-        try await client.updateProgress(itemID: pride.id, episodeID: nil, currentTime: 43, duration: 135)
+        try await client.setProgress(itemID: pride.id, currentTime: 43, duration: 135)
 
         let player = Player.forTests(client)
         player.avPlayer.isMuted = true
@@ -141,6 +147,128 @@ extension LiveServerTests {
 
         let saved = try await client.mediaProgress()[ProgressKey(itemID: show.id, episodeID: episode.id)]
         #expect((saved?.currentTime ?? 0) > 1)
+    }
+
+    /// A format Cabs has the server convert (Opus in Ogg) plays as the server's HLS stream.
+    ///
+    /// Known server behaviour: it answers 404 for a piece of the stream it hasn't converted yet,
+    /// and AVPlayer then fails the item instead of asking again. Depending on timing the first
+    /// attempt can therefore fail; the player reports it and pressing play again works.
+    @MainActor
+    @Test func playsConvertedStream() async throws {
+        let client = try await liveClient()
+        let opus = try await liveItem("The Time Machine", client)
+        try await client.setProgress(itemID: opus.id, currentTime: 20, duration: 60)
+
+        let player = Player.forTests(client)
+        await player.play(opus)
+        #expect(player.timeline?.tracks.count == 1)
+        #expect(abs(player.duration - 60) < 1)
+        #expect(abs(player.currentTime - 20) < 1, "resumes where the server says")
+
+        for _ in 0..<40 where player.currentTime < 21.5 && player.errorMessage == nil { try await Task.sleep(for: .milliseconds(250)) }
+        withKnownIssue("The server answered 404 for audio it hadn't converted yet", isIntermittent: true) {
+            #expect(player.errorMessage == nil)
+        }
+        if player.errorMessage != nil {
+            // Never silently stuck: it stopped, said so, and playing again picks up at the same place.
+            #expect(!player.isPlaying)
+            player.errorMessage = nil
+            player.resume()
+            for _ in 0..<40 where player.currentTime < 21.5 { try await Task.sleep(for: .milliseconds(250)) }
+        }
+        #expect((21.5...30).contains(player.currentTime), "advanced from 0:20: \(player.currentTime)")
+
+        player.pause()
+        try await Task.sleep(for: .seconds(1))
+        let saved = try #require(try await client.mediaProgress()[ProgressKey(itemID: opus.id)])
+        #expect(abs(saved.currentTime - player.currentTime) < 1)
+        await player.stop()
+    }
+
+    /// A podcast's own speed and intro skip apply to its episodes; books use the default speed.
+    @MainActor
+    @Test func appliesShowSpeedAndSkipsIntro() async throws {
+        let client = try await liveClient()
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Signal and Noise" })
+        let episode = try #require(try await client.item(show.id).media.episodes?.first)
+        try await client.setProgress(itemID: show.id, episodeID: episode.id, currentTime: 0, duration: 40)
+
+        let shows = ShowSettingsStore(fileURL: nil)
+        shows.update(show.id) { $0.speed = 1.5; $0.skipIntro = 15 }
+        let player = Player.forTests(client, shows: shows)
+        await player.play(show, episode: episode)
+        #expect(player.rate == 1.5)
+        #expect((15...18).contains(player.currentTime), "started after the intro: \(player.currentTime)")
+
+        // Part-way through, the intro is behind us: no skip.
+        await player.seek(to: 5)
+        await player.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        await player.play(show, episode: episode)
+        #expect((4...8).contains(player.currentTime), "resumed where it was: \(player.currentTime)")
+
+        await player.play(try await liveItem("Moby-Dick", client))
+        #expect(player.rate == Preferences.defaultRate)
+        await player.stop()
+    }
+
+    /// Two taps in quick succession: only the last one plays, and nothing is left half-started.
+    @MainActor
+    @Test func theLastOfOverlappingPlayRequestsWins() async throws {
+        let client = try await liveClient()
+        let moby = try await liveItem("Moby-Dick", client)
+        let study = try await liveItem("A Study in Scarlet", client)
+        let player = Player.forTests(client)
+
+        let first = Task { await player.play(moby) }
+        while !player.isLoading { await Task.yield() } // the first request is under way
+        await player.play(study)
+        await first.value
+
+        #expect(player.loaded?.key.itemID == study.id)
+        #expect(player.isPlaying)
+        #expect(!player.isLoading)
+        #expect(player.queue.entries.map(\.title) == ["A Study in Scarlet", "Moby-Dick"])
+        await player.stop()
+    }
+
+    @Test func bookmarksRoundTrip() async throws {
+        let client = try await liveClient()
+        let moby = try await liveItem("Moby-Dick", client)
+        for old in try await client.bookmarks(itemID: moby.id) { try await client.removeBookmark(old) }
+
+        let later = try await client.addBookmark(itemID: moby.id, time: 85, title: "3. The Spouter-Inn · 1:25")
+        _ = try await client.addBookmark(itemID: moby.id, time: 12, title: "1. Loomings · 0:12")
+        #expect(later.time == 85)
+        #expect(try await client.bookmarks(itemID: moby.id).map(\.time) == [12, 85])
+
+        try await client.removeBookmark(later)
+        #expect(try await client.bookmarks(itemID: moby.id).map(\.title) == ["1. Loomings · 0:12"])
+    }
+
+    /// The server lists a chapter's title and times; its picture and link come out of the file,
+    /// here while it is streamed.
+    @MainActor
+    @Test func readsChapterPicturesAndLinksFromTheFile() async throws {
+        let client = try await liveClient()
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Field Notes Radio" })
+        let episode = try #require(try await client.item(show.id).media.episodes?.first { $0.title.hasSuffix("The Night Ferry") })
+
+        let player = Player.forTests(client)
+        await player.play(show, episode: episode, paused: true)
+        #expect(player.timeline?.chapters.map(\.title) == ["Cold open", "The story", "Credits"])
+        for _ in 0..<40 where player.chapterArt.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
+        #expect(player.chapterArt.map(\.start) == [0, 15, 30])
+        #expect(player.chapterArt.map { $0.picture != nil } == [true, true, false])
+        #expect(player.chapterArt(at: 5)?.link?.absoluteString.hasSuffix("/cold-open") == true)
+        #expect(player.chapterArt(at: 20)?.link == nil)
+        #expect(player.chapterArt(at: 35)?.link?.absoluteString.hasSuffix("/credits") == true)
+
+        await player.stop()
+        #expect(player.chapterArt.isEmpty)
     }
 
     private func liveClient() async throws -> APIClient {

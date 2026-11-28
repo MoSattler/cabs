@@ -24,7 +24,13 @@ final class PodcastFeeds {
         loading.insert(podcast.id)
         defer { loading.remove(podcast.id) }
         guard let feed = try? await client.podcastFeed(url) else { return }
-        episodes[podcast.id] = feed.listed.filter { $0.enclosureURL != nil }
+        adopt(feed, for: podcast.id)
+    }
+
+    /// Takes a feed that was read already (the Search tab reads it before subscribing), so
+    /// it isn't read a second time.
+    func adopt(_ feed: PodcastFeed, for podcastID: String) {
+        episodes[podcastID] = feed.listed.filter { $0.enclosureURL != nil }
     }
 }
 
@@ -83,7 +89,7 @@ final class EpisodeFetcher {
         defer { watching.remove(podcast.id) }
         var looks = 0, unreachable = 0
         while wanted.keys.contains(where: { $0.podcastID == podcast.id }) {
-            let busy = try? await client.episodeDownloads(of: podcast)
+            let busy = (try? await client.episodeDownloads(of: podcast))?.count
             unreachable = busy == nil ? unreachable + 1 : 0
             if let held = try? await client.item(podcast.id) {
                 // The first look may come before the server has put the download on its list.

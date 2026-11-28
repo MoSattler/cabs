@@ -99,6 +99,37 @@ import Testing
         #expect(sent.first?["guid"] as? String == "feed-88", "the episode goes to the server as the feed has it")
     }
 
+    @Test func followsWhatTheServerFetchesByItself() async throws {
+        // Just subscribed: the server is fetching the newest episode, unasked.
+        let arrived = Flag()
+        let (fetcher, _) = fetcher(server(arrived: arrived))
+        var told = 0
+        fetcher.onArrival = { told += 1 }
+
+        fetcher.follow(show)
+        fetcher.follow(show) // one watcher per podcast
+        for _ in 0..<100 where fetcher.incoming[show.id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(fetcher.incoming[show.id]?.count == 1)
+        #expect(told == 0)
+
+        // No page is waiting for it: the session is told, and looks for what is new.
+        arrived.set()
+        for _ in 0..<100 where told == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(told == 1)
+        #expect(fetcher.arrivals == 1)
+        #expect(fetcher.incoming[show.id] == nil)
+    }
+
+    @Test func leavesOutAWebsitesPageBuilderCodes() {
+        let notes = #"The story so far. [us_btn text="RSS Feed" link="url:https%3A%2F%2Fexample.com%2Ffeed|||" style="4"][us_separator size="small"][us_single_image image="5324" size="full" align="center"] Thanks for listening [Music]."#
+        #expect(notes.withoutShortcodes == "The story so far.  Thanks for listening [Music].")
+        #expect("[vc_row][vc_column_text]Kept[/vc_column_text][/vc_row] [1] [applause]".withoutShortcodes == "Kept [1] [applause]")
+        #expect(feedEpisode("Coded").descriptionPlain == nil)
+        let coded = FeedEpisode(.object(["title": .string("Coded"), "descriptionPlain": .string(#"[us_btn text="RSS Feed"]"#)]), position: 0)
+        #expect(coded?.descriptionPlain == nil, "nothing left of it")
+        #expect(HTMLText.plain(#"<p>Notes</p>[us_separator size=&quot;small&quot;]<p>More</p>"#).contains("us_separator") == false)
+    }
+
     @Test func saysWhenTheServerCouldNotGetIt() async throws {
         // The server is done, and the episode is not among its episodes.
         let arrived = Flag()

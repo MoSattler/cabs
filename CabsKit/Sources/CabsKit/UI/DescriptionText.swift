@@ -19,7 +19,7 @@ struct DescriptionText: View {
     @State private var linked: AttributedString?
 
     var body: some View {
-        let text = plain?.nonEmpty ?? converted
+        let text = plain?.withoutShortcodes.nonEmpty ?? converted
         // A stack, not a Group: it exists while still empty, so the task below gets to run.
         VStack(spacing: 0) {
             if let linked, !linked.characters.isEmpty {
@@ -47,19 +47,22 @@ enum HTMLText {
     /// The text of an HTML fragment, read by `NSAttributedString`'s HTML importer.
     static func plain(_ html: String) -> String {
         if let cached = cache.object(forKey: html as NSString) { return cached as String }
+        let key = html
+        let html = html.withoutShortcodes
         let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
             .documentType: NSAttributedString.DocumentType.html,
             .characterEncoding: String.Encoding.utf8.rawValue,
         ]
         let text = (try? NSAttributedString(data: Data(html.utf8), options: options, documentAttributes: nil))?.string ?? html
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        cache.setObject(trimmed as NSString, forKey: html as NSString)
+        cache.setObject(trimmed as NSString, forKey: key as NSString)
         return trimmed
     }
 
     /// The text of an HTML fragment with its links kept, and with web addresses that are only
     /// written out (found by the system's data detector) made into links too.
     static func linked(_ html: String) -> AttributedString {
+        let html = html.withoutShortcodes
         let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
             .documentType: NSAttributedString.DocumentType.html,
             .characterEncoding: String.Encoding.utf8.rawValue,
@@ -82,5 +85,27 @@ enum HTMLText {
         let last = string.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards)
         guard kept.location != NSNotFound else { return AttributedString() }
         return AttributedString(text.attributedSubstring(from: NSRange(location: kept.location, length: NSMaxRange(last) - kept.location)))
+    }
+}
+
+extension String {
+    /// Without the codes a website's page builder left in a description: WordPress
+    /// "shortcodes" such as `[us_btn text="RSS Feed" link="…"]`, which mean something on the
+    /// publisher's site only. A code is a bracketed name with `name=value` settings, or a
+    /// pair like `[vc_row]…[/vc_row]`, whose content stays. Other brackets, "[Music]" say,
+    /// are left alone.
+    var withoutShortcodes: String {
+        guard contains("[") else { return self }
+        let value = #"(?:"[^"]*"|'[^']*'|“[^”]*”|&quot;.*?&quot;|&#8220;.*?&#8221;|[^\s\]"']+)"#
+        let withSettings = try! Regex<(Substring, Substring)>(#"\[([a-z][a-z0-9_-]*)(?:\s+[a-z0-9_-]+\s*=\s*"# + value + #")+\s*/?\]"#).ignoresCase()
+        let closing = try! Regex<(Substring, Substring)>(#"\[/([a-z][a-z0-9_-]*)\]"#).ignoresCase()
+        // Every name that closes somewhere is a code, with settings or without.
+        var text = self
+        for name in Set(matches(of: closing).map { String($0.output.1) }) {
+            let tag = try! Regex<Substring>(#"\[/?"# + NSRegularExpression.escapedPattern(for: name) + #"(?:\s[^\]]*)?\]"#).ignoresCase()
+            text.replace(tag, with: "")
+        }
+        text.replace(withSettings, with: "")
+        return text
     }
 }

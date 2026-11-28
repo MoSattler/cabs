@@ -71,9 +71,9 @@ final class PodcastSearchModel {
             results = found
             searchedFor = query
             errorMessage = nil
-        } catch is CancellationError {
-            return
         } catch {
+            // Typing on stops the request for what was typed before: nothing to report.
+            guard !Task.isCancelled else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }

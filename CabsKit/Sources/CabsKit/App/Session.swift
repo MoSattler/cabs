@@ -55,6 +55,8 @@ public final class Session: Identifiable {
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
         feeds = PodcastFeeds(client: client)
         fetcher = EpisodeFetcher(client: client, player: player)
+        // An episode the server was fetching is there: into the Inbox, without being asked.
+        fetcher.onArrival = { [weak self] in await self?.refresh() }
         // Everything in the Queue is on the device, as in Castro.
         queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
         keepQueueDownloaded()

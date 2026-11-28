@@ -14,8 +14,9 @@ extension Image {
 }
 #endif
 
-/// Square cover art. Until the image arrives (or when there is none) it shows the title set
-/// in type, like the design's placeholder covers. For an episode it shows the picture in the
+/// Square cover art. While the image is on its way the square is plain, so nothing is drawn
+/// that is replaced a moment later; when there is none it shows the title set in type, like
+/// the design's placeholder covers. For an episode it shows the picture in the
 /// episode's own file once that is on the device, and the podcast's cover otherwise.
 struct CoverView: View {
     let item: LibraryItem
@@ -28,14 +29,18 @@ struct CoverView: View {
 
     @Environment(Player.self) private var player: Player?
     @State private var image: PlatformImage?
+    /// Looked for, and there is none (or it can't be had right now).
+    @State private var hasNone = false
 
     var body: some View {
+        // A cover seen before in this run is there from the first frame.
+        let image = image ?? (downloadedEpisode == nil ? CoverMemoryCache.shared.object(forKey: cacheKey as NSString) : nil)
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let image {
                     Image(platformImage: image).resizable().scaledToFill()
-                } else {
+                } else if hasNone {
                     GeometryReader { geometry in placeholder(side: geometry.size.width) }
                 }
             }
@@ -77,6 +82,7 @@ struct CoverView: View {
 
     private func load() async {
         // Runs again when the item changes: never keep showing the previous item's cover.
+        hasNone = false
         if let episode = downloadedEpisode, let player {
             let ownKey = "\(episode.itemID)-\(episode.episodeID ?? "")-own" as NSString
             let wanted = loadKey
@@ -97,7 +103,11 @@ struct CoverView: View {
             data = fetched
             await CoverFiles.save(fetched, for: key)
         }
-        guard let data, let decoded = PlatformImage(data: data), key == cacheKey else { return }
+        guard key == cacheKey else { return }
+        guard let data, let decoded = PlatformImage(data: data) else {
+            hasNone = true
+            return
+        }
         CoverMemoryCache.shared.setObject(decoded, forKey: key as NSString)
         image = decoded
     }

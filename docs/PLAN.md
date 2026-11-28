@@ -36,6 +36,8 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 6. **Podcast detail** — per-show routing (Inbox / Queue / Archive), speed, skip intro, episode list with status.
 7. **Connect** — server URL check, username + password, SSO.
 
+**Loading**, on every screen: the page opens at once in its final layout. What is known shows right away; what is still on its way has a grey stand-in of the same size (`redacted(reason: .placeholder)`), so nothing moves when it arrives. A cover is a plain square until its picture is there, and the title set in type only when there is no picture. What the server is doing (fetching an episode) is followed by the session, not by a page, so the Inbox gets a new episode by itself. Descriptions are shown without the page-builder codes some publishers leave in them (WordPress shortcodes).
+
 Built without a design: Search, Settings, Downloads, Bookmarks. Not built: CarPlay, widgets (M7).
 
 ## Stack

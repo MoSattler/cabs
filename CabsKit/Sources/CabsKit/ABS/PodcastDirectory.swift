@@ -78,6 +78,8 @@ struct PodcastFeed: Decodable, Sendable, Equatable {
         let type: String?
         /// The podcast's own website.
         let link: String?
+        /// The podcast in its own words: as the feed has it (HTML), and as plain text.
+        let description: String?
         let descriptionPlain: String?
     }
 
@@ -121,7 +123,7 @@ struct FeedEpisode: Identifiable, Equatable, Sendable {
         guid = json["guid"]?.string?.nonEmpty
         self.title = title
         descriptionPlain = (json["subtitle"]?.string?.nonEmpty ?? json["descriptionPlain"]?.string?.nonEmpty)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .withoutShortcodes.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         published = json["publishedAt"]?.number.map { Date(timeIntervalSince1970: $0 / 1000) }
         duration = json["durationSeconds"]?.number ?? json["duration"]?.string.flatMap(Self.seconds)
         season = json["season"]?.string?.nonEmpty
@@ -273,7 +275,7 @@ extension APIClient {
             path: PodcastDirectory.path(for: found.title, in: folder),
             folderId: folder.id, libraryId: library.id,
             media: .init(metadata: .init(
-                title: found.title, author: found.artistName ?? "", description: found.description ?? "",
+                title: found.title, author: found.artistName ?? "", description: found.description?.nonEmpty ?? feed.metadata.description ?? "",
                 releaseDate: found.releaseDate ?? "", genres: found.genres ?? [], feedUrl: found.feedUrl ?? "",
                 imageUrl: found.cover ?? "", itunesPageUrl: found.pageUrl ?? "", itunesId: String(found.id),
                 itunesArtistId: found.artistId.map(String.init) ?? "", language: feed.metadata.language ?? "",

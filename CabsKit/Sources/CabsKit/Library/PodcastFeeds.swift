@@ -34,9 +34,11 @@ final class PodcastFeeds {
     }
 }
 
-/// Has the server download an episode that so far is only in the feed, and once it is there
+/// Follows what the server is downloading for a podcast, for as long as the session lasts, so
+/// leaving the page doesn't matter: an episode that arrives reaches the Inbox by itself. Also
+/// has the server download an episode that so far is only in the feed, and once it is there
 /// does what was asked: plays it, or puts it in the Queue, from where it comes to the device
-/// like everything queued. Lives as long as the session, so leaving the page doesn't matter.
+/// like everything queued.
 @MainActor
 @Observable
 final class EpisodeFetcher {
@@ -49,10 +51,15 @@ final class EpisodeFetcher {
     }
 
     private var states: [Key: State] = [:]
-    /// Counts the episodes that arrived: a page showing their podcast reads it again.
+    /// The episodes the server is fetching right now, as `FeedEpisode.key`, by podcast id:
+    /// asked for here, or its own doing (just subscribed, or its schedule found them).
+    private(set) var incoming: [String: Set<String>] = [:]
+    /// Counts the times episodes arrived: a page showing their podcast reads it again.
     private(set) var arrivals = 0
+    /// Called when episodes have arrived on the server: the session looks for what is new.
+    @ObservationIgnored var onArrival: (() async -> Void)?
     @ObservationIgnored private var wanted: [Key: (episode: FeedEpisode, then: Then)] = [:]
-    @ObservationIgnored private var watching: Set<String> = []
+    @ObservationIgnored private var watchers: [String: Task<Void, Never>] = [:]
     /// How long to wait between two looks at the server.
     @ObservationIgnored var pause: Duration = .seconds(2)
     private let client: APIClient
@@ -65,6 +72,7 @@ final class EpisodeFetcher {
 
     func state(of episode: FeedEpisode, in podcastID: String) -> State? {
         states[Key(podcastID: podcastID, episode: episode.key)]
+            ?? (incoming[podcastID]?.contains(episode.key) == true ? .fetching : nil)
     }
 
     /// Asks the server for the episode and waits for it. Returns when it is there and dealt
@@ -80,34 +88,63 @@ final class EpisodeFetcher {
             return
         }
         wanted[key] = (episode, then)
-        await watch(podcast)
+        follow(podcast)
+        await watchers[podcast.id]?.value
     }
 
-    /// One watcher per podcast, for as long as something of it is on its way.
+    /// Watches the podcast's downloads on the server until there are none left. One watcher
+    /// per podcast; it belongs to the session, not to the page that started it.
+    func follow(_ podcast: LibraryItem) {
+        guard watchers[podcast.id] == nil else { return }
+        watchers[podcast.id] = Task { await watch(podcast) }
+    }
+
     private func watch(_ podcast: LibraryItem) async {
-        guard watching.insert(podcast.id).inserted else { return }
-        defer { watching.remove(podcast.id) }
+        defer {
+            watchers[podcast.id] = nil
+            incoming[podcast.id] = nil
+        }
         var looks = 0, unreachable = 0
-        while wanted.keys.contains(where: { $0.podcastID == podcast.id }) {
-            let busy = (try? await client.episodeDownloads(of: podcast))?.count
-            unreachable = busy == nil ? unreachable + 1 : 0
-            if let held = try? await client.item(podcast.id) {
+        while true {
+            let listed = try? await client.episodeDownloads(of: podcast)
+            unreachable = listed == nil ? unreachable + 1 : 0
+            let before = incoming[podcast.id] ?? []
+            let busy = listed.map(Set.init) ?? before
+            if busy != before { incoming[podcast.id] = busy.isEmpty ? nil : busy }
+            // Gone from the server's list: downloaded (or given up on).
+            var arrived = !before.subtracting(busy).isEmpty
+            if wants(podcast.id), let held = try? await client.item(podcast.id) {
                 // The first look may come before the server has put the download on its list.
-                await settle(held, serverIsDone: busy == 0 && looks > 0)
+                let delivered = await settle(held, serverIsDone: listed?.isEmpty == true && looks > 0)
+                arrived = arrived || delivered
             }
-            if unreachable >= 30 { giveUp(on: podcast.id, saying: "Couldn't reach your server to see whether the episode arrived.") }
+            if arrived {
+                arrivals += 1
+                await onArrival?()
+            }
+            if unreachable >= 30 {
+                giveUp(on: podcast.id, saying: "Couldn't reach your server to see whether the episode arrived.")
+                return
+            }
             looks += 1
-            if wanted.keys.contains(where: { $0.podcastID == podcast.id }) { try? await Task.sleep(for: pause) }
+            guard wants(podcast.id) || !busy.isEmpty else { return }
+            try? await Task.sleep(for: pause)
         }
     }
 
-    private func settle(_ podcast: LibraryItem, serverIsDone: Bool) async {
+    private func wants(_ podcastID: String) -> Bool {
+        wanted.keys.contains { $0.podcastID == podcastID }
+    }
+
+    /// Plays or queues the wanted episodes the server now has. Returns whether any arrived.
+    private func settle(_ podcast: LibraryItem, serverIsDone: Bool) async -> Bool {
         let held = podcast.media.episodes ?? []
+        var delivered = false
         for (key, want) in wanted where key.podcastID == podcast.id {
             if let episode = want.episode.match(in: held) {
                 wanted[key] = nil
                 states[key] = nil
-                arrivals += 1
+                delivered = true
                 switch want.then {
                 case .play: await player.play(podcast, episode: episode)
                 case .queue(let position): player.enqueue(MediaEntry(item: podcast, episode: episode), at: position)
@@ -117,6 +154,7 @@ final class EpisodeFetcher {
                 states[key] = .failed("Your server couldn't download this episode.")
             }
         }
+        return delivered
     }
 
     private func giveUp(on podcastID: String, saying message: String) {

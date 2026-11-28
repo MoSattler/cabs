@@ -225,8 +225,6 @@ struct PodcastDetailView: View {
     @State private var errorMessage: String?
     /// The feed episode whose buttons are open (one the server doesn't have yet).
     @State private var expandedInFeed: String?
-    /// The episodes the server is fetching for this podcast right now, by `FeedEpisode.key`.
-    @State private var incoming: Set<String> = []
     @State private var filter = Filter.newest
     @State private var query = ""
     @State private var expanded: ProgressKey?
@@ -310,7 +308,7 @@ struct PodcastDetailView: View {
                         // How Cabs treats the podcast, then what the server does for it.
                         ShowSettingsCard(podcastID: item.id)
                         PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
-                            Task { await follow((try? await client.episodeDownloads(of: item)) ?? []) }
+                            fetcher.follow(item)
                         }
                     }
                     .padding(20)
@@ -324,32 +322,15 @@ struct PodcastDetailView: View {
             .presentationDetents([.medium, .large])
         }
         .task {
-            // Asked before loading, so an episode that arrives meanwhile isn't missed.
-            let pending = (try? await client.episodeDownloads(of: item)) ?? []
+            // The server may be fetching episodes (just subscribed, or its schedule found
+            // some). The session follows that, so it goes on when this page is left.
+            fetcher.follow(item)
             await load()
             // The rest of the feed comes in behind what the server has.
-            async let feed: Void = feeds.load(for: podcast)
-            await follow(pending)
-            await feed
+            await feeds.load(for: podcast)
         }
-        // An episode that was asked for from the feed has arrived on the server.
+        // Episodes have arrived on the server.
         .onChange(of: fetcher.arrivals) { Task { await load() } }
-    }
-
-    /// While the server is fetching episodes of this podcast (it was just subscribed to, or
-    /// its schedule found new ones), says so on those episodes; once they are there, shows
-    /// them and has the Inbox take them in.
-    private func follow(_ pending: [String]) async {
-        var keys = pending
-        while !keys.isEmpty, !Task.isCancelled {
-            incoming = Set(keys)
-            try? await Task.sleep(for: .seconds(2))
-            keys = (try? await client.episodeDownloads(of: item)) ?? []
-        }
-        incoming = []
-        guard !pending.isEmpty, !Task.isCancelled else { return }
-        await load()
-        try? await inbox.refresh(client: client, queue: player.queue, progress: progress)
     }
 
     private func episodeList(_ rows: [Row], searching: Bool) -> some View {
@@ -367,7 +348,7 @@ struct PodcastDetailView: View {
                 }
                 // An episode being fetched says so on its own line of the list. This is for
                 // those that have none: the feed isn't read yet, or doesn't list them.
-                let unlisted = incoming.subtracting(rows.compactMap { if case .inFeed(let episode) = $0 { episode.key } else { nil } }).count
+                let unlisted = (fetcher.incoming[item.id] ?? []).subtracting(rows.compactMap { if case .inFeed(let episode) = $0 { episode.key } else { nil } }).count
                 if unlisted > 0, !searching {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -485,10 +466,8 @@ struct PodcastDetailView: View {
         return progress[entry.id]?.isFinished == true ? .played : nil
     }
 
-    /// Whether the server is fetching a feed episode: because it was asked for here, or by
-    /// itself (just subscribed, or its schedule found it).
     private func state(of episode: FeedEpisode) -> EpisodeFetcher.State? {
-        fetcher.state(of: episode, in: item.id) ?? (incoming.contains(episode.key) ? .fetching : nil)
+        fetcher.state(of: episode, in: item.id)
     }
 
     /// An episode the server doesn't have yet: it fetches it first, then it is played or

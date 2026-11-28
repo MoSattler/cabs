@@ -73,8 +73,8 @@ import Testing
     }
 
     /// On a podcast's page, an episode waiting in the Inbox is offered what the Inbox offers:
-    /// archive it. Marking as played is for what isn't waiting there.
-    @Test func anEpisodeWaitingInTheInboxIsArchivedNotMarkedPlayed() throws {
+    /// archive it. Marking as played is for what is in the Queue.
+    @Test func onlyWhatIsQueuedCanBeMarkedPlayed() throws {
         let server = StubServer { _ in (404, Data()) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let player = Player.forTests(client)
@@ -84,7 +84,9 @@ import Testing
         let waiting = try #require(inbox.entries.first)
         let other = MediaEntry(item: show, episode: show.media.episodes![1])
 
-        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played"])
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last"])
+        player.queue.add(show, episode: other.episode, at: .last)
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Mark as Played", "Remove from Queue"])
         let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all()
         #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Archive"])
 

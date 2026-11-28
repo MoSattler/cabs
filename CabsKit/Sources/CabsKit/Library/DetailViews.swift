@@ -434,7 +434,7 @@ private extension Array {
 }
 
 /// What can be done with an episode from its podcast's list or its own screen. In the Queue:
-/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, Mark as Played.
+/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, and Archive if it waits in the Inbox.
 @MainActor
 struct EntryActions {
     let entry: MediaEntry
@@ -464,8 +464,11 @@ struct EntryActions {
                 player.removeFromQueue(entry.id)
             }]
         }
-        // The Inbox's own copy of the entry, if it is waiting there.
-        let waiting = inbox.entries.first { $0.id == entry.id }
+        // Outside the Queue there is nothing to tick off: it can be played or queued, and,
+        // if it is waiting in the Inbox, taken out of it unheard as the Inbox does.
+        let archive = inbox.entries.first { $0.id == entry.id }.map { waiting in
+            RowActionBar.Action("Archive", "xmark") { inbox.archive(waiting) }
+        }
         return [
             play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
@@ -480,9 +483,7 @@ struct EntryActions {
                     afterChange()
                 }
             },
-            // Waiting in the Inbox, it gets the Inbox's own last choice: out of it, unheard.
-            waiting.map { waiting in .init("Archive", "xmark") { inbox.archive(waiting) } } ?? markPlayed,
-        ]
+        ] + [archive].compactMap(\.self)
     }
 }
 

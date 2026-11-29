@@ -214,6 +214,72 @@ extension LiveServerTests {
         await player.stop()
     }
 
+    /// The sleep timer outlives the episode: when it ends, the next one in the Queue plays with
+    /// the same timer running.
+    @MainActor
+    @Test func sleepTimerRunsOnIntoTheNextEpisode() async throws {
+        let client = try await liveClient()
+        let (show, first, second) = try await signalAndNoise(client)
+        let player = Player.forTests(client)
+        await player.play(show, episode: first)
+        player.queue.add(show, episode: second, at: .next, playing: player.currentKey)
+        let timer = Player.SleepTimer.until(Date().addingTimeInterval(300), minutes: 5)
+        player.setSleepTimer(timer)
+
+        await player.seek(to: player.duration - 1.5)
+        let next = ProgressKey(itemID: show.id, episodeID: second.id)
+        for _ in 0..<40 where !(player.currentKey == next && player.isPlaying) { try await Task.sleep(for: .milliseconds(250)) }
+        #expect(player.currentKey == next)
+        #expect(player.isPlaying)
+        #expect(player.sleepTimer == timer)
+
+        await player.stop()
+        #expect(player.sleepTimer == .off)
+    }
+
+    /// "End of chapter" stops at the end of a chapter; in the last one that is the end of the
+    /// episode, where the next one is loaded and waits. Play right after extends the timer.
+    @MainActor
+    @Test func endOfChapterTimerStopsAtTheEndOfTheEpisode() async throws {
+        let client = try await liveClient()
+        let (show, next, chaptered) = try await signalAndNoise(client)
+        let player = Player.forTests(client)
+        await player.play(show, episode: chaptered)
+        player.queue.add(show, episode: next, at: .next, playing: player.currentKey)
+        #expect(player.timeline?.chapters.map(\.end) == [15, 30, 40])
+
+        await player.seek(to: 13.5)
+        player.setSleepTimer(.endOfChapter)
+        for _ in 0..<40 where player.isPlaying { try await Task.sleep(for: .milliseconds(250)) }
+        #expect((14.5...15.5).contains(player.currentTime), "stopped at the chapter's end: \(player.currentTime)")
+        #expect(player.sleepTimer == .off)
+
+        await player.seek(to: 38.5) // the last chapter, Credits
+        player.setSleepTimer(.endOfChapter)
+        player.resume()
+        let nextKey = ProgressKey(itemID: show.id, episodeID: next.id)
+        for _ in 0..<40 where player.currentKey != nextKey || player.isLoading { try await Task.sleep(for: .milliseconds(250)) }
+        #expect(player.currentKey == nextKey)
+        #expect(!player.isPlaying, "the next episode waits")
+        #expect(player.sleepTimer == .off)
+
+        player.resume()
+        #expect(player.sleepTimer == .endOfChapter, "Play right after extends the timer")
+        for _ in 0..<20 where !player.isPlaying { try await Task.sleep(for: .milliseconds(250)) }
+        #expect(player.isPlaying)
+        await player.stop()
+    }
+
+    /// Signal and Noise's two episodes, oldest first, both unplayed. The newer one has chapters.
+    private func signalAndNoise(_ client: APIClient) async throws -> (LibraryItem, Episode, Episode) {
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.items(in: podcasts.id, page: 0, limit: 50).results.first { $0.title == "Signal and Noise" })
+        let episodes = try #require(try await client.item(show.id).media.episodes).sorted { ($0.publishedAt ?? 0) < ($1.publishedAt ?? 0) }
+        try #require(episodes.count == 2)
+        for episode in episodes { try await client.setProgress(itemID: show.id, episodeID: episode.id, currentTime: 0, duration: 40) }
+        return (show, episodes[0], episodes[1])
+    }
+
     /// Two taps in quick succession: only the last one plays, and nothing is left half-started.
     @MainActor
     @Test func theLastOfOverlappingPlayRequestsWins() async throws {

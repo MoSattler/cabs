@@ -102,6 +102,8 @@ public final class Player {
     private var lastTick: Date?
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
+    /// Where an end-of-chapter timer stops; nil when the chapter is the last one, whose end is
+    /// the end of the episode or book (see `aimSleepTimer`).
     private var sleepAt: Double?
     private var sleepExtension = SleepExtension()
     /// Says a sentence to the listener; nothing where there is no speech (tests, the Mac).
@@ -165,6 +167,12 @@ public final class Player {
     /// starting.
     func play(_ item: LibraryItem, episode: Episode? = nil, paused: Bool = false) async {
         queue.moveToTop(item, episode: episode)
+        await request { [self] in await begin(item, episode: episode, paused: paused) }
+    }
+
+    /// Runs `load` after the loads asked for before it, unless a newer request overtook it
+    /// before it started.
+    private func request(_ load: @escaping @MainActor () async -> Void) async {
         playRequest += 1
         let request = playRequest
         let previous = playTask
@@ -172,7 +180,7 @@ public final class Player {
         let task = Task {
             await previous?.value
             guard request == playRequest else { return }
-            await begin(item, episode: episode, paused: paused)
+            await load()
             isLoading = false
         }
         playTask = task
@@ -237,6 +245,7 @@ public final class Player {
             }
             startTime = start
             await load(at: start)
+            aimSleepTimer(at: currentTime) // a running sleep timer carries on into what was loaded
             if paused {
                 updateNowPlaying()
             } else {
@@ -281,8 +290,19 @@ public final class Player {
         case .endOfChapter:
             // It stopped at the end of a chapter: the next one is meant.
             sleepTimer = .endOfChapter
-            sleepAt = timeline?.chapter(at: currentTime + 1)?.end ?? duration
+            aimSleepTimer(at: currentTime + 1)
         }
+    }
+
+    /// Points an end-of-chapter timer at the end of the chapter at `time`. The last chapter ends
+    /// where the episode or book does, and that end stops it (`itemEnded`), so the Queue still
+    /// moves on to its next entry.
+    private func aimSleepTimer(at time: Double) {
+        guard case .endOfChapter = sleepTimer, let timeline, timeline.nextChapterStart(after: time) != nil else {
+            sleepAt = nil
+            return
+        }
+        sleepAt = timeline.chapter(at: time)?.end
     }
 
     func pause() {
@@ -340,7 +360,7 @@ public final class Player {
             await load(at: target)
             if isPlaying { avPlayer.play() }
         }
-        if case .endOfChapter = sleepTimer { sleepAt = currentChapter?.end ?? duration }
+        aimSleepTimer(at: currentTime)
         updateNowPlaying()
     }
 
@@ -367,7 +387,7 @@ public final class Player {
     func setSleepTimer(_ timer: SleepTimer) {
         sleepExtension.forget()
         sleepTimer = timer
-        sleepAt = timer == .endOfChapter ? (currentChapter?.end ?? duration) : nil
+        aimSleepTimer(at: currentTime)
         updateNowPlaying()
     }
 
@@ -415,9 +435,12 @@ public final class Player {
         }
     }
 
-    /// Stops and closes the session (sign-out, or the player going away).
+    /// Stops and closes the session (sign-out, or the player going away). Nothing is left to
+    /// sleep after, so the sleep timer goes too.
     func stop() async {
         await closeSession()
+        sleepTimer = .off
+        sleepAt = nil
         nowPlaying.clear()
     }
 
@@ -490,30 +513,48 @@ public final class Player {
         isPlaying = false
         lastTick = nil
         sync()
+        // The end is also the end of the last chapter.
+        let slept = sleepTimerRanOut(atEnd: true)
         updateNowPlaying()
         // Finished: off the Queue and the device, and on to what's next.
         if let finished = currentKey {
             queue.remove(finished)
             downloads.delete(finished)
         }
-        if let next = queue.entries.first {
-            Task { await play(next.item, episode: next.episode) }
+        guard let next = queue.entries.first else { return }
+        Task {
+            await request { [self] in
+                await begin(next.item, episode: next.episode, paused: true)
+                guard currentKey == next.id else { return } // it couldn't be loaded
+                // The sleep timer runs on into it, unless it has run out by now.
+                if let kind = slept ?? sleepTimerRanOut() {
+                    sleepExtension.timerStopped(kind)
+                } else {
+                    resume()
+                }
+            }
         }
     }
 
     private func checkSleepTimer() {
+        guard let kind = sleepTimerRanOut() else { return }
+        pause()
+        sleepExtension.timerStopped(kind)
+    }
+
+    /// Turns the sleep timer off if it has run out, and says which one it was. `atEnd`: the
+    /// episode or book has played to its end, which ends its last chapter too.
+    private func sleepTimerRanOut(atEnd: Bool = false) -> SleepExtension.Kind? {
         switch sleepTimer {
         case .until(let date, let minutes) where Date() >= date:
             sleepTimer = .off
-            pause()
-            sleepExtension.timerStopped(.minutes(minutes))
-        case .endOfChapter where currentTime >= (sleepAt ?? .infinity) - 0.25:
+            return .minutes(minutes)
+        case .endOfChapter where atEnd || currentTime >= (sleepAt ?? .infinity) - 0.25:
             sleepTimer = .off
             sleepAt = nil
-            pause()
-            sleepExtension.timerStopped(.endOfChapter)
+            return .endOfChapter
         default:
-            break
+            return nil
         }
     }
 
@@ -586,8 +627,6 @@ public final class Player {
         self.session = nil
         self.loaded = nil
         timeline = nil
-        sleepTimer = .off
-        sleepAt = nil
     }
 
     /// The sleep timer as the lock screen shows it now.

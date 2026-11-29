@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/MoSattler/cabs/compare/v1.0.0...v1.1.0) (2026-11-29)
+
+
+### Features
+
+* Search takes a podcast feed's address too, private feeds included: paste it to find the podcast and subscribe ([6c092a0](https://github.com/MoSattler/cabs/commit/6c092a02cba98baceda903c5d43cf2476144b30b))
+
+
+### Bug Fixes
+
+* The sleep timer keeps running when the next episode starts, and "End of chapter" stops at the end of an episode ([0a8a201](https://github.com/MoSattler/cabs/commit/0a8a2015d479f78fcbb7c35de00426081e02c4fb))
+
 ## [1.0.0](https://github.com/MoSattler/cabs/compare/v0.3.0...v1.0.0) (2026-11-28)
 
 

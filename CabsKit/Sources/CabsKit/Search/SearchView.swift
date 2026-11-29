@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Search tab, after Castro's: finds podcasts in the directory by name; a result opens the
-/// podcast's page, where it can be added to the server. (What is already on the server is
+/// Search tab, after Castro's: finds podcasts in the directory by name, or one by its feed's
+/// address; a result opens the podcast's page, where it can be added to the server. (What is already on the server is
 /// searched in the Library tab.)
 struct SearchView: View {
     let client: APIClient
@@ -23,7 +23,7 @@ struct SearchView: View {
             List(model.results) { podcast in
                 NavigationLink(value: podcast) {
                     HStack(spacing: 12) {
-                        PodcastArtwork(url: podcast.cover, side: 56, cornerRadius: 8)
+                        PodcastArtwork(url: podcast.artwork, side: 56, cornerRadius: 8)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(podcast.title).font(.body.weight(.semibold)).lineLimit(2)
                             if let artist = podcast.artistName?.nonEmpty {
@@ -65,7 +65,7 @@ struct SearchView: View {
     @ViewBuilder
     private var unavailable: some View {
         if trimmed.count < 2 {
-            ContentUnavailableView("Find podcasts", systemImage: "magnifyingglass", description: Text("Search by name and add a podcast to your server. It follows the feed from then on."))
+            ContentUnavailableView("Find podcasts", systemImage: "magnifyingglass", description: Text("Search by name, or paste a feed's address, and add a podcast to your server. It follows the feed from then on."))
         } else if let error = model.errorMessage {
             ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(error))
         } else if model.results.isEmpty && model.searchedFor == trimmed {
@@ -78,7 +78,7 @@ struct SearchView: View {
 }
 
 /// A found podcast's artwork, straight from the directory (Apple's servers): the one thing
-/// Cabs fetches that isn't on the user's own server.
+/// Cabs fetches that isn't on the user's own server. A podcast found by its feed has none.
 struct PodcastArtwork: View {
     let url: String?
     let side: CGFloat
@@ -230,7 +230,7 @@ private struct FoundPodcastPage: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
-                PodcastArtwork(url: podcast.cover, side: 110, cornerRadius: 12)
+                PodcastArtwork(url: podcast.artwork, side: 110, cornerRadius: 12)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(podcast.title)
                         .font(.title2.weight(.bold))

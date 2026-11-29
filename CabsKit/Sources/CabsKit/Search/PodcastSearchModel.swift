@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// The Search tab: finds podcasts in the directory and adds them to the server, which then
-/// follows their feeds. Adding is the server's to allow: only its admins may.
+/// The Search tab: finds podcasts in the directory, or by their feed's address, and adds them
+/// to the server, which then follows their feeds. Adding is the server's to allow: only its
+/// admins may.
 @MainActor
 @Observable
 final class PodcastSearchModel {
@@ -16,12 +17,12 @@ final class PodcastSearchModel {
     private(set) var errorMessage: String?
     /// Nil until the server has said whether this account may add podcasts.
     private(set) var canAdd: Bool?
-    private(set) var adding: [Int: Adding] = [:]
-    /// Feeds read so far, by the podcast's directory id. The server reads feeds for admins only.
-    private(set) var feeds: [Int: PodcastFeed] = [:]
+    private(set) var adding: [FoundPodcast.ID: Adding] = [:]
+    /// Feeds read so far, by podcast. The server reads feeds for admins only.
+    private(set) var feeds: [FoundPodcast.ID: PodcastFeed] = [:]
     /// The podcasts whose feed is being read, and what went wrong for those it failed for.
-    private(set) var loadingFeeds: Set<Int> = []
-    private(set) var feedErrors: [Int: String] = [:]
+    private(set) var loadingFeeds: Set<FoundPodcast.ID> = []
+    private(set) var feedErrors: [FoundPodcast.ID: String] = [:]
     /// The podcasts the server has, by feed and by directory id.
     private var byFeed: [String: LibraryItem] = [:]
     private var byDirectoryID: [String: LibraryItem] = [:]
@@ -40,7 +41,7 @@ final class PodcastSearchModel {
 
     /// The server's own podcast for one the directory found, if it has it.
     func libraryItem(for podcast: FoundPodcast) -> LibraryItem? {
-        byDirectoryID[String(podcast.id)] ?? podcast.feedUrl.flatMap { byFeed[$0] }
+        podcast.itunesId.flatMap { byDirectoryID[String($0)] } ?? podcast.feedUrl.flatMap { byFeed[$0] }
     }
 
     /// What the server already has, and whether this account may add to it.
@@ -56,7 +57,7 @@ final class PodcastSearchModel {
         }
     }
 
-    /// Results for an older query are dropped.
+    /// Results for an older query are dropped. A feed's address finds that feed's podcast.
     func search(_ query: String) async {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else {
@@ -66,7 +67,12 @@ final class PodcastSearchModel {
             return
         }
         do {
-            let found = try await client.findPodcasts(query, country: country)
+            let found: [FoundPodcast]
+            if let address = Self.feedAddress(query) {
+                found = try await podcasts(inFeedAt: address)
+            } else {
+                found = try await client.findPodcasts(query, country: country)
+            }
             try Task.checkCancellation()
             results = found
             searchedFor = query
@@ -76,6 +82,33 @@ final class PodcastSearchModel {
             guard !Task.isCancelled else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// What was typed, when it is a feed's address: http or https, as the server's web app takes one.
+    static func feedAddress(_ query: String) -> String? {
+        guard let url = URL(string: query), ["http", "https"].contains(url.scheme?.lowercased()),
+              url.host()?.isEmpty == false
+        else { return nil }
+        return query
+    }
+
+    /// The podcast of the feed at `address`, read by the server; its feed is kept for the
+    /// podcast's page. Nothing for a feed without a title, which can't be added.
+    private func podcasts(inFeedAt address: String) async throws -> [FoundPodcast] {
+        // The server reads feeds for its admins only.
+        guard canAdd != false else {
+            throw SearchRefusal(errorDescription: "Only an admin of this server can add a podcast by its feed's address.")
+        }
+        let feed: PodcastFeed
+        do {
+            feed = try await client.podcastFeed(address)
+        } catch CabsError.server(status: 404, _) {
+            // The server's answer for a feed it couldn't fetch or make sense of.
+            throw SearchRefusal(errorDescription: "Your server couldn't read a podcast feed at this address.")
+        }
+        guard let podcast = FoundPodcast(feed: feed, address: address) else { return [] }
+        feeds[podcast.id] = feed
+        return [podcast]
     }
 
     /// The podcast's feed, for its page: its episodes and its own description. Nothing for
@@ -134,10 +167,15 @@ final class PodcastSearchModel {
             }
             // Only now: the podcast's page opens on this, and finds the episode on its way.
             byFeed[feedURL] = item
-            byDirectoryID[String(podcast.id)] = item
+            if let id = podcast.itunesId { byDirectoryID[String(id)] = item }
             adding[podcast.id] = nil
         } catch {
             adding[podcast.id] = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
+}
+
+/// Why a search wasn't done, in words to show.
+private struct SearchRefusal: LocalizedError {
+    let errorDescription: String?
 }

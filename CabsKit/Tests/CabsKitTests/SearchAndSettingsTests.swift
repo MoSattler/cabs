@@ -3,7 +3,7 @@ import Testing
 @testable import CabsKit
 
 /// What the server answers in the podcast search tests: an admin's view, nothing subscribed
-/// yet, and a feed with two episodes.
+/// yet, and a feed with two episodes, at any address but a missing or an untitled one.
 enum PodcastStub {
     static let search = StubServer.json([
         [
@@ -18,14 +18,19 @@ enum PodcastStub {
         ["id": "lib1", "name": "Audiobooks", "mediaType": "book", "folders": [["id": "f1", "fullPath": "/audiobooks"]]],
         ["id": "lib2", "name": "Podcasts", "mediaType": "podcast", "folders": [["id": "f2", "fullPath": "/podcasts"]]],
     ]])
-    static let feed = StubServer.json(["podcast": [
-        "metadata": ["language": "en", "type": "serial", "link": "https://example.com", "description": "<p>A history of revolutions.</p>", "descriptionPlain": "A history of revolutions."],
+    /// The server says where it read the feed.
+    static func feed(at address: String?) -> Data { StubServer.json(["podcast": [
+        "metadata": [
+            "title": address?.contains("untitled") == true ? "" : "Revolutions", "author": "Mike Duncan",
+            "image": "https://cdn.example.com/art.jpg", "categories": ["History"], "feedUrl": address ?? "", "explicit": "yes",
+            "language": "en", "type": "serial", "link": "https://example.com", "description": "<p>A history of revolutions.</p>", "descriptionPlain": "A history of revolutions.",
+        ],
         "episodes": [
             ["title": "Older", "publishedAt": 1_000_000, "duration": "12:34", "season": "1", "episode": "1", "descriptionPlain": " The first one. ", "subtitle": "", "enclosure": ["url": "https://example.com/1.mp3"]],
             ["title": "Newest", "publishedAt": 2_000_000, "durationSeconds": 90, "duration": "", "season": "", "episode": "", "enclosure": ["url": "https://example.com/2.mp3"]],
             ["title": "", "publishedAt": 3_000_000],
         ],
-    ]])
+    ]]) }
 
     static func server(type: String = "admin", create: Int = 200, feedDown: Flag = Flag()) -> StubServer {
         StubServer { request in
@@ -34,7 +39,14 @@ enum PodcastStub {
             case ("GET", "/api/libraries"): (200, libraries)
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)
-            case ("POST", "/api/podcasts/feed"): feedDown.isSet ? (502, Data()) : (200, feed)
+            case ("POST", "/api/podcasts/feed"):
+                if feedDown.isSet {
+                    (502, Data())
+                } else if let address = request.jsonBody?["rssFeed"] as? String, address.contains("missing") {
+                    (404, Data("Podcast RSS feed request failed or invalid response data".utf8))
+                } else {
+                    (200, feed(at: request.jsonBody?["rssFeed"] as? String))
+                }
             case ("POST", "/api/podcasts"): (create, create == 200 ? try Fixture.data("podcast-expanded") : Data((create == 400 ? "Invalid podcast path" : "Podcast already exists").utf8))
             case ("POST", _): (200, Data())
             default: (404, Data())
@@ -143,6 +155,63 @@ enum PodcastStub {
         await model.loadFeed(of: podcast)
         #expect(model.feeds[podcast.id] != nil)
         #expect(model.feedErrors[podcast.id] == nil)
+    }
+
+    /// A feed's address, a private one too, is read by the server, as its web app does when one
+    /// is entered in its search; the podcast is added from the feed alone.
+    @Test func findsAndAddsAPodcastByItsFeedsAddress() async throws {
+        let server = PodcastStub.server()
+        let model = Self.model(server)
+        await model.load()
+        let address = "https://example.com/private.xml?token=secret"
+        await model.search(" \(address) ")
+        #expect(server.requests(to: "/api/search/podcast").isEmpty, "the directory isn't asked")
+        #expect(server.requests(to: "/api/podcasts/feed").first?.jsonBody?["rssFeed"] as? String == address)
+        let podcast = try #require(model.results.first)
+        #expect(model.results.count == 1 && model.searchedFor == address)
+        #expect(podcast.title == "Revolutions" && podcast.artistName == "Mike Duncan" && podcast.descriptionPlain == "A history of revolutions.")
+        #expect(podcast.artwork == nil, "the feed's picture can be anywhere: only the server fetches it")
+        #expect(!model.isInLibrary(podcast))
+
+        await model.loadFeed(of: podcast)
+        await model.add(podcast)
+        #expect(server.requests(to: "/api/podcasts/feed").count == 1, "the feed is read once")
+        #expect(model.adding[podcast.id] == nil && model.isInLibrary(podcast))
+        let media = try #require(server.requests(to: "/api/podcasts").first?.jsonBody?["media"] as? [String: Any])
+        let metadata = try #require(media["metadata"] as? [String: Any])
+        #expect(metadata["title"] as? String == "Revolutions" && metadata["author"] as? String == "Mike Duncan")
+        #expect(metadata["feedUrl"] as? String == address)
+        #expect(metadata["imageUrl"] as? String == "https://cdn.example.com/art.jpg")
+        #expect(metadata["genres"] as? [String] == ["History"] && metadata["explicit"] as? Bool == true)
+        #expect(metadata["itunesId"] as? String == "" && metadata["itunesArtistId"] as? String == "" && metadata["itunesPageUrl"] as? String == "")
+        #expect(metadata["description"] as? String == "<p>A history of revolutions.</p>")
+        #expect(metadata["language"] as? String == "en" && metadata["type"] as? String == "serial")
+    }
+
+    /// Only admins have feeds read; a feed the server can't read, or one without a title, finds nothing.
+    @Test func aFeedsAddressNeedsAnAdminAndAFeed() async throws {
+        let readerServer = PodcastStub.server(type: "user")
+        let reader = Self.model(readerServer)
+        await reader.load()
+        await reader.search("https://example.com/feed.xml")
+        #expect(reader.errorMessage == "Only an admin of this server can add a podcast by its feed's address.")
+        #expect(reader.results.isEmpty && readerServer.requests(to: "/api/podcasts/feed").isEmpty)
+
+        let model = Self.model(PodcastStub.server())
+        await model.search("https://example.com/missing.xml")
+        #expect(model.errorMessage == "Your server couldn't read a podcast feed at this address.")
+        #expect(model.results.isEmpty)
+
+        await model.search("https://example.com/untitled.xml")
+        #expect(model.errorMessage == nil && model.results.isEmpty && model.searchedFor == "https://example.com/untitled.xml")
+    }
+
+    @Test(arguments: [
+        ("https://example.com/feed.xml?token=a", true), ("HTTP://example.com/rss", true),
+        ("revolutions", false), ("https://", false), ("ftp://example.com/feed", false), ("example.com/feed.xml", false),
+    ])
+    func feedAddresses(query: String, isAddress: Bool) {
+        #expect((PodcastSearchModel.feedAddress(query) != nil) == isAddress)
     }
 
     @Test(arguments: [("754", 754.0), ("12:34", 754.0), ("1:02:03", 3723.0)])

@@ -1,9 +1,11 @@
 import Foundation
 
-/// A podcast found in the directory. Audiobookshelf asks iTunes and passes the answer on
-/// (`GET /api/search/podcast`), so Cabs itself talks to nobody but the server.
+/// A podcast found in the directory, or by its feed's address. Audiobookshelf asks iTunes and
+/// passes the answer on (`GET /api/search/podcast`), or reads the feed (`POST /api/podcasts/feed`),
+/// so Cabs itself talks to nobody but the server.
 struct FoundPodcast: Decodable, Sendable, Hashable, Identifiable {
-    let id: Int
+    /// The directory's id for it; none for a podcast found by its feed's address.
+    let itunesId: Int?
     let artistId: Int?
     let title: String
     let artistName: String?
@@ -21,11 +23,41 @@ struct FoundPodcast: Decodable, Sendable, Hashable, Identifiable {
     let pageUrl: String?
     let explicit: Bool?
 
+    /// What tells it from the others found: the directory's id, or else the feed's address.
+    var id: String { itunesId.map(String.init) ?? feedUrl ?? title }
+
+    /// The artwork Cabs shows: only the directory's, which is on Apple's servers. A feed's own
+    /// picture can be anywhere, so only the server fetches it, when the podcast is added.
+    var artwork: String? { itunesId == nil ? nil : cover }
+
+    private enum CodingKeys: String, CodingKey {
+        case itunesId = "id"
+        case artistId, title, artistName, description, descriptionPlain, releaseDate, genres, cover, trackCount, feedUrl, pageUrl, explicit
+    }
+
     /// "History · 400 episodes".
     var details: String {
         let genre = genres?.first { $0 != "Podcasts" }
         let count = trackCount.map { "\($0) episode\($0 == 1 ? "" : "s")" }
         return [genre, count].compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+extension FoundPodcast {
+    /// The podcast of the feed read at `address`, made from the feed alone, as the server's web
+    /// app does when an address is entered in its search. Nil for a feed without a title: the
+    /// server keeps a podcast in a folder named after it.
+    init?(feed: PodcastFeed, address: String) {
+        let metadata = feed.metadata
+        guard let title = metadata.title?.nonEmpty else { return nil }
+        self.init(
+            itunesId: nil, artistId: nil, title: title, artistName: metadata.author,
+            description: metadata.description, descriptionPlain: metadata.descriptionPlain, releaseDate: nil,
+            genres: metadata.categories, cover: metadata.image, trackCount: nil,
+            // The server's: the address it read the feed at, upgraded to https if it was sent there.
+            feedUrl: metadata.feedUrl?.nonEmpty ?? address, pageUrl: nil,
+            explicit: ["yes", "true", "explicit"].contains(metadata.explicit?.lowercased())
+        )
     }
 }
 
@@ -74,6 +106,15 @@ enum JSONValue: Codable, Sendable, Hashable {
 /// A podcast's feed as the server reads it (`POST /api/podcasts/feed`).
 struct PodcastFeed: Decodable, Sendable, Equatable {
     struct Metadata: Decodable, Sendable, Equatable {
+        let title: String?
+        let author: String?
+        /// The feed's picture and its categories.
+        let image: String?
+        let categories: [String]?
+        /// The address the server read it at.
+        let feedUrl: String?
+        /// As the feed has it: "yes", "true", "clean"…
+        let explicit: String?
         let language: String?
         let type: String?
         /// The podcast's own website.
@@ -277,7 +318,7 @@ extension APIClient {
             media: .init(metadata: .init(
                 title: found.title, author: found.artistName ?? "", description: found.description?.nonEmpty ?? feed.metadata.description ?? "",
                 releaseDate: found.releaseDate ?? "", genres: found.genres ?? [], feedUrl: found.feedUrl ?? "",
-                imageUrl: found.cover ?? "", itunesPageUrl: found.pageUrl ?? "", itunesId: String(found.id),
+                imageUrl: found.cover ?? "", itunesPageUrl: found.pageUrl ?? "", itunesId: found.itunesId.map(String.init) ?? "",
                 itunesArtistId: found.artistId.map(String.init) ?? "", language: feed.metadata.language ?? "",
                 explicit: found.explicit ?? false, type: feed.metadata.type ?? "episodic"
             ))

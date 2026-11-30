@@ -60,7 +60,7 @@ public final class ProgressOutbox {
     func remember(_ progress: [ProgressKey: MediaProgress], for keys: some Sequence<ProgressKey>) {
         var changed = false
         for key in keys where pending[key] == nil {
-            let time = progress[key].map { $0.isFinished ? 0 : $0.currentTime }
+            let time = progress[key]?.resumeTime
             if known[key] != time {
                 known[key] = time
                 changed = true

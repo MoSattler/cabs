@@ -136,6 +136,8 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
     public var isInProgress: Bool { !isFinished && currentTime > 0 && hideFromContinueListening != true }
     public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
     public var remaining: Double { max(duration - currentTime, 0) }
+    /// Where listening picks up: something heard to the end starts over, as it does on the server.
+    public var resumeTime: Double { isFinished ? 0 : currentTime }
 }
 
 /// Progress is per book, or per episode of a podcast.

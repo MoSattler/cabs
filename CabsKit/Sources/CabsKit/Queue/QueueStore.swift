@@ -11,6 +11,14 @@ public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
     /// The show for an episode, the author for a book.
     var subtitle: String? { episode == nil ? item.author : item.title }
     var duration: Double? { episode?.length ?? item.media.duration }
+
+    /// Seconds left from where listening picks up (`MediaProgress.resumeTime`), so something
+    /// heard to the end has all of it left. The server's length goes first; nil when neither
+    /// it nor this entry knows one.
+    func remaining(after saved: MediaProgress?) -> Double? {
+        guard let length = [saved?.duration, duration].compactMap(\.self).first(where: { $0 > 0 }) else { return nil }
+        return max(length - (saved?.resumeTime ?? 0), 0)
+    }
     /// Where it comes from, next to its length: an episode's date ("Yesterday"), a book's author.
     var origin: String? { episode.map { $0.publishedDate.map { Format.relativeDay($0) } } ?? subtitle }
 

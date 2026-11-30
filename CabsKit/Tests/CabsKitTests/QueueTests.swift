@@ -55,6 +55,19 @@ import Testing
         #expect(titles(queue) == ["Moby-Dick"])
     }
 
+    /// Queuing a book heard to the end starts it over, so all of it is left, not "0s".
+    @Test func timeLeftCountsSomethingFinishedAsStartingOver() throws {
+        let entry = MediaEntry(item: books[0], episode: nil) // 135 s
+        let finished = try Fixture.progress(itemID: books[0].id, duration: 135, currentTime: 135, isFinished: true)
+        #expect(entry.remaining(after: finished) == 135)
+        let halfway = try Fixture.progress(itemID: books[0].id, duration: 135, currentTime: 35, isFinished: false)
+        #expect(entry.remaining(after: halfway) == 100)
+        // Marked finished without being heard: the server records no length.
+        let unheard = try Fixture.progress(itemID: books[0].id, duration: 0, currentTime: 0, isFinished: true)
+        #expect(entry.remaining(after: unheard) == 135)
+        #expect(entry.remaining(after: nil) == 135)
+    }
+
     @Test func whatIsInProgressJoinsAtTheTop() {
         let queue = QueueStore(fileURL: nil)
         queue.add(books[0], at: .last) // loaded in the player
@@ -103,6 +116,13 @@ extension Fixture {
     /// A finished-progress record for `itemID`.
     static func decode(_ type: MediaProgress.Type, _ name: String, replacing itemID: String) throws -> MediaProgress {
         let json = #"{"id":"progress-\#(itemID)","libraryItemId":"\#(itemID)","episodeId":null,"duration":50,"progress":1,"currentTime":50,"isFinished":true}"#
+        return try JSONDecoder().decode(MediaProgress.self, from: Data(json.utf8))
+    }
+
+    /// A progress record for `itemID` as the server sends it.
+    static func progress(itemID: String, duration: Double, currentTime: Double, isFinished: Bool) throws -> MediaProgress {
+        let fraction = isFinished ? 1 : (duration > 0 ? currentTime / duration : 0)
+        let json = #"{"id":"progress-\#(itemID)","libraryItemId":"\#(itemID)","episodeId":null,"duration":\#(duration),"progress":\#(fraction),"currentTime":\#(currentTime),"isFinished":\#(isFinished)}"#
         return try JSONDecoder().decode(MediaProgress.self, from: Data(json.utf8))
     }
 }

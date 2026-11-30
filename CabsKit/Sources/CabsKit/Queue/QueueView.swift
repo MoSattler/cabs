@@ -126,13 +126,12 @@ struct QueueView: View {
     /// Seconds left: live for what's loaded, else from the server's saved progress.
     private func remaining(_ entry: MediaEntry) -> Double? {
         if player.currentKey == entry.id { return max(player.duration - player.currentTime, 0) }
-        if let saved = progress[entry.id] { return saved.remaining }
-        return entry.duration
+        return entry.remaining(after: progress[entry.id])
     }
 
     private func fraction(_ entry: MediaEntry) -> Double? {
         if player.currentKey == entry.id, player.duration > 0 { return player.currentTime / player.duration }
-        guard let saved = progress[entry.id], saved.currentTime > 0 else { return nil }
+        guard let saved = progress[entry.id], saved.resumeTime > 0 else { return nil }
         return saved.progress
     }
 

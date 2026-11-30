@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/MoSattler/cabs/compare/v1.1.1...v1.2.0) (2026-11-30)
+
+
+### Features
+
+* Cabs keeps a diagnostic log on your iPhone, so a problem can be traced afterwards. It stays on the phone unless you share a diagnostic report yourself ([2735639](https://github.com/MoSattler/cabs/commit/27356390c24bcefecb4eb3f78e5db816be020977))
+* Settings › Share diagnostic log sends Cabs' log as a text file, by Mail, Messages, AirDrop or to Files ([4ac94fd](https://github.com/MoSattler/cabs/commit/4ac94fd9f93fadc98dea3207f97edb5cc22f08ed))
+
+
+### Bug Fixes
+
+* The player's scrubber spans the whole book or episode, as in Castro, with time heard and time left, instead of only the current chapter ([6dcb922](https://github.com/MoSattler/cabs/commit/6dcb922daa15cc44212a8361e4bb132b20172012))
+* While audio is still loading, a turning ring around play/pause shows it, as in Castro, instead of looking stuck ([b5f99ee](https://github.com/MoSattler/cabs/commit/b5f99ee6896caf883d42a322d90f8ab40446c1f0))
+
 ## [1.1.1](https://github.com/MoSattler/cabs/compare/v1.1.0...v1.1.1) (2026-11-30)
 
 

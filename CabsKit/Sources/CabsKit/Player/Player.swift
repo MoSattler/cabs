@@ -370,8 +370,15 @@ public final class Player {
 
     func seek(to time: Double) async {
         guard let timeline else { return }
+        Self.logMove(from: currentTime, to: timeline.clamp(time))
+        await scrub(to: time)
+    }
+
+    /// One step of a drag on the scrubber: a seek the log leaves out, as the scrubber logs the
+    /// whole drag as one move.
+    func scrub(to time: Double) async {
+        guard let timeline else { return }
         let target = timeline.clamp(time)
-        Logger.playback.notice("Moved from \(Log.seconds(self.currentTime), privacy: .public) to \(Log.seconds(target), privacy: .public)")
         let (track, offset) = timeline.locate(target)
         currentTime = target
         if let current = avPlayer.currentItem, trackOfItem[ObjectIdentifier(current)] == track {
@@ -382,6 +389,10 @@ public final class Player {
         }
         aimSleepTimer(at: currentTime)
         updateNowPlaying()
+    }
+
+    static func logMove(from start: Double, to target: Double) {
+        Logger.playback.notice("Moved from \(Log.seconds(start), privacy: .public) to \(Log.seconds(target), privacy: .public)")
     }
 
     func setRate(_ rate: Float) {

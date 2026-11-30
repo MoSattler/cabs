@@ -97,6 +97,18 @@ why the list in `Playback.swift` is written by hand and not taken from
 Open: a downloaded Ogg file could be played exactly with the precise-timing option, since
 reading a local file is quick. Cabs doesn't offer Ogg downloads yet.
 
+## Where SwiftUI's `Slider` differs from its documentation
+
+`Slider(value:in:onEditingChanged:)` says `onEditingChanged` is called when editing begins and
+ends. On iOS 27.2 (iPhone and simulator) a quick flick sometimes gets no call that it ended, and
+from then on the slider calls it neither for the start nor for the end of later drags; their values
+still arrive through the binding. Seen 2026-11-30 on an iPhone (screen recordings with the
+diagnostic log: two flicks to the right sent nothing) and reproduced in the iPhone 18 Pro
+simulator: one start logged, then three drags with no end and no new start. Cabs' scrubber waited
+for the end before seeking, so it showed the place dragged to while the audio played on.
+
+Cabs no longer waits for it: every value is a seek, one at a time (`Scrubbing`).
+
 ## Proposed upstream reports
 
 Not filed. Each claim was checked three ways: against a running 2.38.0, against the server source
@@ -161,3 +173,18 @@ was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 >
 > **Suggestion:** have the segment request wait (up to a limit) until the segment has been
 > written, so players that don't retry 404s can play transcodes.
+
+### C. Apple Feedback (SwiftUI, iOS 27.2)
+
+Not filed. Seen only in Cabs' player (a `Slider` in a sheet, its value bound to state that
+playback updates twice a second); not yet reduced to a small project.
+
+> **Slider stops calling onEditingChanged after a quick flick**
+>
+> **Steps:** a `Slider(value:in:onEditingChanged:)` in a sheet. Drag the thumb and let go
+> while still moving, so it glides on; then drag again right away.
+>
+> **Result:** the first drag gets `onEditingChanged(true)` but never `false`. Later drags get
+> neither, though their values still reach the binding.
+>
+> **Expected:** each drag begins with `true` and ends with `false`, as documented.

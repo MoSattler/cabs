@@ -402,9 +402,8 @@ struct PlayerView: View {
         let length = max(timeline.duration, 1)
         return VStack(spacing: 6) {
             Slider(
-                value: Binding(get: { min(max(time, 0), length) }, set: { seek(to: scrub.changed(to: $0)) }),
-                in: 0...length,
-                onEditingChanged: { seek(to: scrub.editing($0)) }
+                value: Binding(get: { min(max(time, 0), length) }, set: { go(to: scrub.changed(to: $0, playerAt: player.currentTime)) }),
+                in: 0...length
             )
             .tint(Theme.accent)
             .accessibilityLabel("Position")
@@ -424,12 +423,18 @@ struct PlayerView: View {
         }
     }
 
-    /// Sends the player where the scrubber says, if it says anywhere.
-    private func seek(to target: Double?) {
+    /// Sends the player where the scrubber says, if it says anywhere, and on to wherever the
+    /// scrubber has moved meanwhile. The whole run is one move in the log.
+    private func go(to target: Double?) {
         guard let target else { return }
         Task {
-            await player.seek(to: target)
-            scrub.arrived(at: target)
+            await player.scrub(to: target)
+            let start = scrub.start
+            if let next = scrub.arrived(at: target) {
+                go(to: next)
+            } else if let start {
+                Player.logMove(from: start, to: target)
+            }
         }
     }
 

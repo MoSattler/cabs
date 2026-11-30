@@ -394,29 +394,27 @@ struct PlayerView: View {
         }
     }
 
-    /// Scrubs within the current chapter (the whole item when there are none).
+    /// Scrubs over the whole book or episode, as in Castro: time heard on the left, time left
+    /// on the right.
     private func scrubber(timeline: Timeline, time: Double) -> some View {
-        let chapter = timeline.chapter(at: time)
-        let range = chapter.map { $0.start...max($0.end, $0.start + 1) } ?? 0...max(timeline.duration, 1)
+        let length = max(timeline.duration, 1)
         return VStack(spacing: 6) {
             Slider(
-                value: Binding(get: { min(max(time, range.lowerBound), range.upperBound) }, set: { seek(to: scrub.changed(to: $0)) }),
-                in: range,
+                value: Binding(get: { min(max(time, 0), length) }, set: { seek(to: scrub.changed(to: $0)) }),
+                in: 0...length,
                 onEditingChanged: { seek(to: scrub.editing($0)) }
             )
             .tint(Theme.accent)
-            .accessibilityLabel(chapter == nil ? "Position" : "Position in chapter")
+            .accessibilityLabel("Position")
             .accessibilityAdjustableAction { direction in
                 // VoiceOver's swipe up/down: skip like the buttons do, instead of scrubbing.
                 Task { await player.skip(by: direction == .increment ? player.skipForwardSeconds : -player.skipBackSeconds) }
             }
-            .accessibilityValue("\(Format.clock(time - range.lowerBound)) of \(Format.clock(range.upperBound - range.lowerBound))")
+            .accessibilityValue("\(Format.clock(time)) of \(Format.clock(timeline.duration))")
             HStack {
-                Text(Format.clock(time - range.lowerBound))
+                Text(Format.clock(time))
                 Spacer()
-                Text("\(Format.percent(timeline.duration > 0 ? time / timeline.duration : 0)) · \(Format.duration(max(timeline.duration - time, 0))) left")
-                Spacer()
-                Text("−" + Format.clock(range.upperBound - time))
+                Text("−" + Format.clock(max(timeline.duration - time, 0)))
             }
             .font(.caption.weight(.medium).monospacedDigit())
             .foregroundStyle(Theme.secondary)

@@ -20,8 +20,9 @@
 		<key>com.mosattler.cabs</key>
 		<string>Cabs App Store</string>
 	</dict>
-	<!-- Xcode raises the build number when this version already has a build, so a rerun can upload again. -->
+	<!-- Xcode keeps the archive's build number, the run's attempt, which the What to Test step looks the build up by.
+	     A rerun has the next attempt, so it uploads the version again as a new build. -->
 	<key>manageAppVersionAndBuildNumber</key>
-	<true/>
+	<false/>
 </dict>
 </plist>

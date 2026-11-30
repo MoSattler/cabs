@@ -1,6 +1,7 @@
 # Releases Cabs (CONTRIBUTING.md › Release). release-please keeps a release PR open from the Conventional Commits
 # on main. Merging it tags the version and publishes a GitHub release, and the testflight job then builds
-# that version and uploads it to App Store Connect, where TestFlight gives it to the Me group.
+# that version and uploads it to App Store Connect, where TestFlight gives it to the Me group with the version's
+# release notes under What to Test.
 name: Release
 
 on:
@@ -37,12 +38,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Built unsigned, so this step needs no credentials. Exporting signs it.
+      # Built unsigned, so this step needs no credentials. Exporting signs it. The build number is the run's attempt,
+      # so a rerun uploads the version as a new build, and the What to Test step knows which build is this run's.
       - name: Archive
         run: >-
           xcodebuild archive -project Cabs.xcodeproj -scheme Cabs -configuration Release
           -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Cabs.xcarchive"
-          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_ATTEMPT"
 
       # From GitHub's "Sign Xcode applications" guide, with the profile where Xcode 16 and later keep profiles.
       - name: Install the signing certificate and profile
@@ -75,3 +77,13 @@ jobs:
             -exportOptionsPlist Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      # TestFlight shows a build's What to Test notes. These are the version's, from CHANGELOG.md.
+      - name: Fill in What to Test
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: >-
+          swift scripts/what-to-test.swift
+          "$RUNNER_TEMP/Cabs.xcarchive/Products/Applications/Cabs.app/Info.plist" CHANGELOG.md

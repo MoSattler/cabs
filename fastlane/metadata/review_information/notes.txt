@@ -1,8 +1,22 @@
-Cabs is a client for Audiobookshelf, an open-source, self-hosted audiobook and podcast server. It has no content or accounts of its own: users sign in to their own server.
+1. Screen recording
+Attached. Recorded on an iPhone running the latest iOS, starting with launching the app. It shows signing in to the demo server, the Inbox, adding items to the Queue, playing, the player, the library and podcast search. Cabs has no account registration, account deletion, user-generated content or paid content, so none of these appear.
 
+2. Purpose and audience
+Cabs is a client for Audiobookshelf, an open-source, self-hosted audiobook and podcast server. It is for people who keep their audiobooks and podcasts on their own Audiobookshelf server, or on one run by family or friends, and want to listen on iPhone. New books and podcast episodes land in an Inbox, and the listener chooses what goes into one Queue of books and episodes, which plays in order and downloads for offline listening. Progress is saved to the server, so it carries over to the Audiobookshelf web app and other devices.
+
+3. Setup
 Demo server: https://audiobooks.dev (the public Audiobookshelf demo, with public-domain books only)
 Account: the user name and password in Sign-In Information
+On the first screen, enter the server address, then the user name and password. New items appear in the Inbox; tap one to play it or add it to the Queue. The Library tab lists every book and podcast on the server.
+Cabs has no accounts of its own. Accounts are created by whoever runs the server, so there is no sign-up or account deletion in the app.
 
-On the first screen, enter the server address, then the user name and password. New items appear in the Inbox; tap one to play it or add it to the Queue.
+4. External services
+Cabs connects only to the Audiobookshelf server the user signs in to. Podcast search goes through that server, which asks the iTunes Search API; artwork in search results loads from Apple's servers. There are no analytics, ads, payment processors, AI services or third-party sign-in providers. Single sign-on, where offered, is the server's own.
+
+5. Regions
+Cabs works the same in every region. Its content comes from the user's server, not from the app.
+
+6. Regulated industries and third-party material
+Not applicable. Cabs provides no content of its own and is not in a regulated industry. The demo server holds public-domain material only.
 
 App Transport Security: NSAllowsArbitraryLoads is set because many self-hosted servers run on a home network or a custom domain without https. The sign-in screen warns before a password is sent over http.

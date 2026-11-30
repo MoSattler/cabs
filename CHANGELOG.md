@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/MoSattler/cabs/compare/v1.2.0...v1.3.0) (2026-11-30)
+
+
+### Features
+
+* A Download over cellular switch in Settings, and a download that waits says why: no Wi-Fi, no connection or Low Data Mode ([cf0ab89](https://github.com/MoSattler/cabs/commit/cf0ab894ca092ea3e20132bd02c521f6793bf670))
+
 ## [1.2.0](https://github.com/MoSattler/cabs/compare/v1.1.1...v1.2.0) (2026-11-30)
 
 

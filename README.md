@@ -16,7 +16,7 @@ New episodes and books land in your Inbox. You pick what goes in the Queue, and 
 [Install](#install) · [Features](#features) · [Website](https://mosattler.github.io/cabs/) · [Contributing](CONTRIBUTING.md)
 
 <img src="docs/screenshots/inbox.webp" width="31%" alt="The Inbox: new podcast episodes and books, each with its length, date and a short description">
-<img src="docs/screenshots/player.webp" width="31%" alt="The player: Moby-Dick at chapter 28, Ahab, with skip buttons, the chapter's time and the sleep timer and speed">
+<img src="docs/screenshots/player.webp" width="31%" alt="The player: Moby-Dick at chapter 28, Ahab, with skip buttons, the time heard and left in the whole book, and the sleep timer and speed">
 <img src="docs/screenshots/queue.webp" width="31%" alt="The Queue: Moby-Dick, three podcast episodes and Pride and Prejudice in one list, with the mini player at the bottom">
 
 </div>
@@ -44,7 +44,7 @@ Nothing plays until you choose it. If you know Castro, you already know Cabs.
 <img src="docs/screenshots/inbox-actions.webp" width="24%" alt="An Inbox row opened to show its buttons: Play, Play Next, Play Last and Archive">
 <img src="docs/screenshots/podcast.webp" width="24%" alt="A podcast's page with its artwork, Show Settings and its episodes">
 <img src="docs/screenshots/chapters.webp" width="24%" alt="The chapters of Moby-Dick: the ones heard are ticked, and the current one shows the time left">
-<img src="docs/screenshots/library.webp" width="24%" alt="The Library: every book and podcast on the server from A to Z">
+<img src="docs/screenshots/library.webp" width="24%" alt="The Library's books from A to Z, with search, a letter index and a switch to the podcasts">
 </p>
 
 ## Install

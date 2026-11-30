@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import os
 
 /// Plays one book or episode at a time, through an Audiobookshelf playback session when the
 /// server can be reached, from downloaded files when they're there, or both.
@@ -146,7 +147,8 @@ public final class Player {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let finished = (note.object as AnyObject?).map(ObjectIdentifier.init)
                 let failed = name == AVPlayerItem.failedToPlayToEndTimeNotification
-                MainActor.assumeIsolated { self?.itemEnded(finished, failed: failed) }
+                let error = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? any Error)?.logDescription
+                MainActor.assumeIsolated { self?.itemEnded(finished, failed: failed, error: error) }
             }
         }
         nowPlaying.connect(self)
@@ -244,6 +246,7 @@ public final class Player {
                 start = min(show.skipIntro, max(duration - 1, 0))
             }
             startTime = start
+            Logger.playback.notice("Playing \(key.logID, privacy: .public) from \(local != nil ? "the download" : "the server", privacy: .public) at \(Int(start)) s")
             await load(at: start)
             aimSleepTimer(at: currentTime) // a running sleep timer carries on into what was loaded
             if paused {
@@ -254,6 +257,7 @@ public final class Player {
             nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
             loadChapterArt(for: key)
         } catch {
+            Logger.playback.error("Couldn't play \(key.logID, privacy: .public): \(error.logDescription, privacy: .public)")
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -470,7 +474,8 @@ public final class Player {
             // An item that can't be loaded fails, and the queue then drops it without a word.
             statusObservations.append(item.observe(\.status) { [weak self] item, _ in
                 guard item.status == .failed else { return }
-                Task { @MainActor in self?.itemEnded(id, failed: true) }
+                let error = item.error?.logDescription
+                Task { @MainActor in self?.itemEnded(id, failed: true, error: error) }
             })
             avPlayer.insert(item, after: nil)
         }
@@ -487,7 +492,7 @@ public final class Player {
             currentTime = timeline.clamp(timeline.tracks[track].startOffset + seconds)
         }
         if current.status == .failed {
-            itemEnded(ObjectIdentifier(current), failed: true)
+            itemEnded(ObjectIdentifier(current), failed: true, error: current.error?.logDescription)
             return
         }
         // Pauses from outside (calls, unplugged headphones) arrive as audio session
@@ -498,10 +503,12 @@ public final class Player {
         if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
 
-    private func itemEnded(_ id: ObjectIdentifier?, failed: Bool) {
+    /// `error` is what AVFoundation said about a failure, for the log.
+    private func itemEnded(_ id: ObjectIdentifier?, failed: Bool, error: String? = nil) {
         guard let id, let position = trackOfItem[id], let timeline else { return }
         if failed {
             guard trackOfItem[id] != nil, errorMessage == nil else { return }
+            Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed: \(error ?? "no reason given", privacy: .public)")
             pause()
             trackOfItem = [:] // nothing playable is queued any more; pressing play loads it again
             errorMessage = "Playback stopped: the server didn't send the audio. Try again."

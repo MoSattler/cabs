@@ -85,6 +85,18 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "x-refresh-token") == "refresh-1")
         #expect(store.load() == nil)
     }
+
+    /// The log gets the path alone: no server address, no query, and no playback session id,
+    /// which until the session closes is all it takes to fetch its audio.
+    @Test func loggedPathLeavesOutAddressQueryAndSessionID() {
+        let base = URL(string: "https://abs.example.com/audiobookshelf")!
+
+        #expect(loggedPath(of: base.appending(path: "api/items/li_1").appending(queryItems: [URLQueryItem(name: "q", value: "secret")]))
+            == "/audiobookshelf/api/items/li_1")
+        #expect(loggedPath(of: base.appending(path: "api/session/ps_1/sync")) == "/audiobookshelf/api/session/…/sync")
+        #expect(loggedPath(of: base.appending(path: "public/session/ps_1/track/1")) == "/audiobookshelf/public/session/…/track/1")
+        #expect(loggedPath(of: nil) == "")
+    }
 }
 
 /// The device holds access-1/refresh-1 but the server only accepts access-2, which it issues

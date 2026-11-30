@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// Listening the server hasn't heard about: done with no connection, or whose sync failed.
 /// Each book or episode has at most one such session waiting. It is sent with
@@ -97,7 +98,9 @@ public final class ProgressOutbox {
                 try await client.syncLocalSession(session, key: key, deviceID: deviceID)
             } catch CabsError.server(status: 500, _) {
                 // Documented answer when the server no longer has the book or episode.
+                Logger.playback.notice("Dropped listening on \(key.logID, privacy: .public): the server no longer has it")
             } catch {
+                Logger.playback.notice("Listening on \(key.logID, privacy: .public) not sent yet: \(error.logDescription, privacy: .public)")
                 continue
             }
             if pending[key] == session {

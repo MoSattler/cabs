@@ -42,9 +42,11 @@ struct MiniPlayer: View {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 22))
                             .frame(width: 44, height: 44)
+                            .overlay { if player.isBuffering { BufferingRing(lineWidth: 2.5).padding(3) } }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                    .accessibilityValue(player.isBuffering ? "Loading" : "")
 
                     Button {
                         Task { await player.skip(by: player.skipForwardSeconds) }
@@ -442,9 +444,11 @@ struct PlayerView: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 52))
                     .frame(width: 84, height: 84)
+                    .overlay { if player.isBuffering { BufferingRing(lineWidth: 3.5) } }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .accessibilityValue(player.isBuffering ? "Loading" : "")
             Spacer()
             transportButton("goforward.\(Int(player.skipForwardSeconds))", "Forward \(Int(player.skipForwardSeconds)) seconds", size: 38) {
                 await player.skip(by: player.skipForwardSeconds)
@@ -633,5 +637,21 @@ private struct ChapterList: View {
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
+    }
+}
+
+/// A turning ring around play/pause while the audio is still on its way, as in Castro.
+private struct BufferingRing: View {
+    let lineWidth: CGFloat
+    @State private var isTurning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.3)
+            .stroke(Theme.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            .rotationEffect(.degrees(isTurning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: isTurning)
+            .onAppear { isTurning = true }
+            .accessibilityHidden(true)
     }
 }

@@ -25,6 +25,33 @@ extension DownloadManager {
 }
 
 @MainActor
+@Suite struct DownloadStateTests {
+    /// Off Wi-Fi an unfinished download says it is waiting, as in Castro; a finished one is
+    /// still downloaded.
+    @Test func unfinishedDownloadsWaitForWiFi() throws {
+        let books = try Fixture.decode(ItemsPage.self, "items-page").results
+        let waiting = MediaEntry(item: books[0], episode: nil), done = MediaEntry(item: books[1], episode: nil)
+        func download(_ entry: MediaEntry, isDone: Bool) -> DownloadManager.Download {
+            let track = DownloadManager.Download.Track(index: 1, startOffset: 0, duration: 60, path: "api/items/\(entry.item.id)/file/1/download", fileName: "1.mp3", size: 100, isDone: isDone)
+            return DownloadManager.Download(entry: entry, chapters: [], duration: 60, folder: entry.item.id, tracks: [track])
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try JSONEncoder().encode([download(waiting, isDone: false), download(done, isDone: true)]).write(to: root.appending(path: "downloads.json"))
+        let server = StubServer { _ in (200, Data()) }
+        // Checked without suspending, before the manager's look for orphaned downloads runs.
+        let downloads = DownloadManager.forTests(APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), root: root)
+
+        downloads.isWaitingForWiFi = false
+        #expect(downloads.state(of: waiting.id) == .downloading(fraction: 0))
+        downloads.isWaitingForWiFi = true
+        #expect(downloads.state(of: waiting.id) == .waitingForWiFi)
+        #expect(downloads.state(of: done.id) == .done)
+    }
+}
+
+@MainActor
 @Suite struct ProgressOutboxTests {
     let key = ProgressKey(itemID: "item1")
 

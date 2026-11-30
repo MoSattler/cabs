@@ -23,6 +23,10 @@ struct DownloadStatus: View {
             .background(Theme.raised, in: .rect(cornerRadius: 14))
             .accessibilityElement()
             .accessibilityLabel("Downloading, \(Format.percent(fraction))")
+        case .waitingForWiFi:
+            icon("wifi", tint: Theme.secondary)
+                .accessibilityElement()
+                .accessibilityLabel("Waiting for Wi-Fi")
         case .failed:
             Button { Task { await player.downloads.retry(key) } } label: { icon("exclamationmark.arrow.circlepath", tint: Theme.accent) }
                 .buttonStyle(.plain)

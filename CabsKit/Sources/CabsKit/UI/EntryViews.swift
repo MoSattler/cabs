@@ -57,6 +57,7 @@ struct EntryCover: View {
                 switch download {
                 case .done: corner("arrow.down").accessibilityLabel("Downloaded")
                 case .failed: corner("exclamationmark").accessibilityLabel("Download failed")
+                case .waitingForWiFi: corner("wifi").accessibilityLabel("Waiting for Wi-Fi")
                 case .none, .downloading: EmptyView()
                 }
             }

@@ -199,8 +199,10 @@ private struct QueueRow: View {
         EntryCover(entry: entry, client: client, download: download, mark: isLoaded ? (isPlaying ? .playing : .paused) : nil, side: Self.coverSide)
     }
 
-    /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet started.
+    /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet
+    /// started, and as in Castro "Waiting for Wi-Fi" for one that can't be downloaded yet.
     private var detail: String {
+        if download == .waitingForWiFi { return "Waiting for Wi-Fi" }
         let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
         return [time, isLoaded && isPlaying ? "Playing" : entry.origin].compactMap(\.self).joined(separator: " • ")
     }

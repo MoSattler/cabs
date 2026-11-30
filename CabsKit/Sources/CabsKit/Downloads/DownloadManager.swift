@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 
 /// Keeps what is in the Queue on the device for offline listening, and nothing else: every audio
@@ -37,6 +38,9 @@ public final class DownloadManager {
     public enum State: Equatable {
         case none
         case downloading(fraction: Double)
+        /// Not finished, and the phone is on mobile data, a hotspot, in Low Data Mode or offline,
+        /// where downloads don't run (see `start`). They go on by themselves on Wi-Fi.
+        case waitingForWiFi
         case failed
         case done
     }
@@ -50,6 +54,9 @@ public final class DownloadManager {
     /// (no permission, or a format that only streams); not asked about again this launch.
     private var considering: Set<ProgressKey> = []
     private var unavailable: Set<ProgressKey> = []
+    /// Whether the network is one downloads don't use, followed with `NWPathMonitor`.
+    var isWaitingForWiFi = false
+    private let pathMonitor = NWPathMonitor()
 
     private let client: APIClient
     private let root: URL
@@ -70,9 +77,18 @@ public final class DownloadManager {
             downloads = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         }
         delegate.manager = self
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let waiting = path.status != .satisfied || path.isExpensive || path.isConstrained
+            MainActor.assumeIsolated { self?.isWaitingForWiFi = waiting }
+        }
+        pathMonitor.start(queue: .main)
         // Only downloads from an earlier launch can be orphans; ones added from now on are not.
         let unfinished = downloads.values.filter { !$0.isComplete }.map(\.id)
         Task { await markOrphansFailed(among: unfinished) }
+    }
+
+    deinit {
+        pathMonitor.cancel()
     }
 
     public static func backgroundConfiguration(userID: String) -> URLSessionConfiguration {
@@ -90,6 +106,7 @@ public final class DownloadManager {
         guard let download = downloads[key] else { return .none }
         if download.isComplete { return .done }
         if download.failed { return .failed }
+        if isWaitingForWiFi { return .waitingForWiFi }
         let expected = download.bytes
         let got = download.tracks.filter(\.isDone).compactMap(\.size).reduce(0, +) + (received[key]?.values.reduce(0, +) ?? 0)
         return .downloading(fraction: expected > 0 ? min(Double(got) / Double(expected), 1) : 0)

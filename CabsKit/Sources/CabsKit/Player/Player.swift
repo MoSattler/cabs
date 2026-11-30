@@ -71,6 +71,9 @@ public final class Player {
     private(set) var timeline: Timeline?
     /// Whether the person wants it playing; the audio may still be buffering.
     private(set) var isPlaying = false
+    /// Wanted playing, while AVPlayer waits for audio to arrive (streaming over a slow connection).
+    var isBuffering: Bool { isPlaying && isWaitingForAudio }
+    private var isWaitingForAudio = false
     private(set) var isLoading = false
     private(set) var currentTime: Double = 0
     private(set) var rate: Float = Preferences.defaultRate
@@ -100,6 +103,7 @@ public final class Player {
     private var trackOfItem: [ObjectIdentifier: Int] = [:]
     private var statusObservations: [NSKeyValueObservation] = []
     private var timeObserver: Any?
+    private var waitingObservation: NSKeyValueObservation?
     private var lastTick: Date?
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
@@ -130,6 +134,10 @@ public final class Player {
         #if os(iOS)
         announce = { [announcer] in await announcer.say($0) }
         #endif
+        waitingObservation = avPlayer.observe(\.timeControlStatus) { [weak self] player, _ in
+            let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            Task { @MainActor in self?.isWaitingForAudio = waiting }
+        }
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -148,7 +156,9 @@ public final class Player {
                 let finished = (note.object as AnyObject?).map(ObjectIdentifier.init)
                 let failed = name == AVPlayerItem.failedToPlayToEndTimeNotification
                 let error = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? any Error)?.logDescription
-                MainActor.assumeIsolated { self?.itemEnded(finished, failed: failed, error: error) }
+                // How far into the file it got, and how long AVPlayer takes the file to be.
+                let end = (note.object as? AVPlayerItem).map { (reached: $0.currentTime().seconds, length: $0.duration.seconds) }
+                MainActor.assumeIsolated { self?.itemEnded(finished, failed: failed, end: end, error: error) }
             }
         }
         nowPlaying.connect(self)
@@ -503,12 +513,20 @@ public final class Player {
         if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
 
-    /// `error` is what AVFoundation said about a failure, for the log.
-    private func itemEnded(_ id: ObjectIdentifier?, failed: Bool, error: String? = nil) {
+    /// `end` is where AVPlayer was in the file when it said the file ended, and the file's
+    /// length as AVPlayer knows it. `error` is what AVFoundation said about a failure, for the log.
+    private func itemEnded(_ id: ObjectIdentifier?, failed: Bool, end: (reached: Double, length: Double)? = nil, error: String? = nil) {
         guard let id, let position = trackOfItem[id], let timeline else { return }
-        if failed {
+        // A file that ends far short of its length was cut off on its way, not heard to the end:
+        // it stops where it got to, as when it fails, rather than counting as finished.
+        let cutOff = end.map { Self.endedEarly(reached: $0.reached, length: timeline.tracks[position].duration, ownLength: $0.length) } ?? false
+        if failed || cutOff {
             guard trackOfItem[id] != nil, errorMessage == nil else { return }
-            Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed: \(error ?? "no reason given", privacy: .public)")
+            let at = end.map { " at \(Int($0.reached)) of \(Int(timeline.tracks[position].duration)) s" } ?? ""
+            Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) \(failed ? "failed" : "cut off", privacy: .public)\(at, privacy: .public): \(error ?? "no reason given", privacy: .public)")
+            if cutOff, let end {
+                currentTime = timeline.clamp(timeline.tracks[position].startOffset + end.reached)
+            }
             pause()
             trackOfItem = [:] // nothing playable is queued any more; pressing play loads it again
             errorMessage = "Playback stopped: the server didn't send the audio. Try again."
@@ -543,6 +561,15 @@ public final class Player {
                 }
             }
         }
+    }
+
+    /// Whether a file AVPlayer says has ended stopped well before its end: short of the length
+    /// the server gives it, and short of AVPlayer's own length for it. The margin allows for
+    /// lengths that are estimates.
+    nonisolated static func endedEarly(reached: Double, length: Double, ownLength: Double) -> Bool {
+        let margin = max(30, length * 0.02)
+        guard reached.isFinite, reached < length - margin else { return false }
+        return !ownLength.isFinite || reached < ownLength - margin
     }
 
     private func checkSleepTimer() {

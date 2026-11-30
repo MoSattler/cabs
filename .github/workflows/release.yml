@@ -1,4 +1,4 @@
-# Releases Cabs (README.md › Release). release-please keeps a release PR open from the Conventional Commits
+# Releases Cabs (CONTRIBUTING.md › Release). release-please keeps a release PR open from the Conventional Commits
 # on main. Merging it tags the version and publishes a GitHub release, and the testflight job then builds
 # that version and uploads it to App Store Connect, where TestFlight gives it to the Me group.
 name: Release

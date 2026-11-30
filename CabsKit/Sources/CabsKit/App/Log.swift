@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// What Cabs did, for finding out later why something went wrong. Written to Apple's unified
 /// log, which stays on the device: iOS keeps and trims it, and nothing is sent anywhere. Read it
-/// in Console on a Mac, from a sysdiagnose (README, "Logs"), or share it from Settings
+/// in Console on a Mac, from a sysdiagnose (CONTRIBUTING.md, "Logs"), or share it from Settings
 /// (`DiagnosticLog`).
 ///
 /// The log can leave the phone, so only what isn't personal is marked public: paths with ids,

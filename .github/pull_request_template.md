@@ -4,7 +4,7 @@
 
 <!-- Required. Before: main. After: this branch. Same screen, same data.
 If nothing visible changes, write "No visible change" instead of the table.
-Uploading them: README › Pull requests. -->
+Uploading them: CONTRIBUTING.md › Pull requests. -->
 
 | Before | After |
 |---|---|

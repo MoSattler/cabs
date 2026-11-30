@@ -1,0 +1,136 @@
+# Contributing to Cabs
+
+Cabs is a SwiftUI app for iOS 17 and newer. The plan is in [docs/PLAN.md](docs/PLAN.md), how Cabs follows the official Audiobookshelf docs (and where they differ from the server) in [docs/UPSTREAM.md](docs/UPSTREAM.md), and the design in the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Cabs.xcodeproj`, `Cabs/` | iOS app target (iOS 17+). Only the `@main` entry point lives here. |
+| `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
+| `Config/` | `Info.plist` (keys Xcode can't generate: App Transport Security), `Version.xcconfig` (the app's version, which release-please sets) and `ExportOptions.plist` (how a release is signed and uploaded). |
+| `.github/workflows/release.yml`, `release-please-config.json` | Releases: see [Release](#release). |
+| `design/` | Claude Design canvas source. |
+| `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
+| `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
+| `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
+
+## Run
+
+Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run the **Cabs** scheme.
+
+## Test
+
+```bash
+swift test --package-path CabsKit
+```
+
+Live tests against a real server (the dev server comes with five sample books, one of them in a format the server has to convert, two podcasts and some listening progress; the audio is silence):
+
+```bash
+ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
+```
+
+```bash
+ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password swift test --package-path CabsKit
+```
+
+`SSO=1` also starts a stand-in OpenID Connect provider and turns on SSO, so the SSO test runs too:
+
+```bash
+SSO=1 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
+```
+
+```bash
+scripts/dev-server.sh stop
+```
+
+SSO on a real server: an admin adds `cabs://oauth` under Settings › Authentication › Allowed Mobile Redirect URIs.
+
+On the iPhone simulator: the end-to-end UI test (`CabsUITests`) and the package tests, against the dev server:
+
+```bash
+TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=root TEST_RUNNER_ABS_TEST_PASSWORD=cabs-dev-password xcodebuild test -project Cabs.xcodeproj -scheme Cabs -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+## Logs
+
+Cabs writes to Apple's unified log on the device, subsystem `com.mosattler.cabs`, categories `network`, `playback` and `downloads`: every request to the server (method, path, status, time), token renewals and sign-outs, what is played and from where, and why playback, a download or sending listening failed. Nothing is sent anywhere, and there is nothing to switch on. Tokens, the server's address, titles and search terms are never written, nor a playback session's id (the key to its audio).
+
+Failures, refusals, playback starts and token renewals stay on disk until iOS trims them. Successful requests are info messages, kept in memory only for a while, so collect the log soon after a problem.
+
+In the app: Settings › Share diagnostic log sends a text file of what Cabs logged since it last started, by Mail, Messages, AirDrop or to Files. Anything older is only in a sysdiagnose.
+
+Live, with the iPhone connected to the Mac: open Console on the Mac, pick the iPhone, turn on Action › Include Info Messages, and search for `subsystem:com.mosattler.cabs`.
+
+Afterwards, from the Mac, take a sysdiagnose of the iPhone (a few minutes) and read Cabs' part of it:
+
+```bash
+xcrun devicectl device sysdiagnose --device "<iPhone name>" --destination ~/Desktop/sysdiagnose
+```
+
+```bash
+log show --info --predicate 'subsystem == "com.mosattler.cabs"' ~/Desktop/sysdiagnose/<unpacked folder>/system_logs.logarchive
+```
+
+Without a Mac at hand: press both volume buttons and the side button for a second, wait about ten minutes, then share it from Settings › Privacy & Security › Analytics & Improvements › Analytics Data › `sysdiagnose_…`.
+
+## Pull requests
+
+Every PR shows screenshots before (`main`) and after (the branch), side by side: same screen, same data. The [template](.github/pull_request_template.md) has the table. If nothing visible changes, the PR says "No visible change".
+
+Take them in the iPhone simulator with the dev server's sample data (`xcrun simctl io booted screenshot after.png`). The images go on the `pr-screenshots` branch, which is never merged, so they stay out of `main`:
+
+```bash
+git fetch origin pr-screenshots && git worktree add /tmp/pr-screenshots pr-screenshots
+```
+
+(The first time, when the branch doesn't exist yet: `git worktree add --orphan -b pr-screenshots /tmp/pr-screenshots`.) Copy the images to `/tmp/pr-screenshots/<branch>/`, then:
+
+```bash
+git -C /tmp/pr-screenshots add -A && git -C /tmp/pr-screenshots commit -m "Screenshots" && git -C /tmp/pr-screenshots push -u origin pr-screenshots && git worktree remove /tmp/pr-screenshots
+```
+
+They show at `https://raw.githubusercontent.com/MoSattler/cabs/pr-screenshots/<branch>/<file>`.
+
+## Release
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.
+
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog: a `feat:` raises the minor version, a `fix:` the patch. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. If a step fails, fix the cause and re-run the failed job.
+
+Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, only on `main` and only after your approval. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
+
+Setup, once. The certificate and profile expire after a year, so each year redo steps 1 and 2 and their three secrets.
+
+1. In Xcode › Settings › Accounts › Manage Certificates, add an Apple Distribution certificate for GitHub, then Control-click it and export it as `Cabs.p12` with a password.
+2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/profiles/list), add an App Store Connect profile for `com.mosattler.cabs` with that certificate, name it `Cabs App Store` and download it.
+3. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Developer role and download it. This one doesn't expire.
+4. In TestFlight, make Me an internal group with automatic distribution on.
+5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets from the folder with the downloaded files:
+
+   ```bash
+   base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store --repo MoSattler/cabs
+   ```
+
+   ```bash
+   gh secret set DIST_CERT_PASSWORD --env app-store --repo MoSattler/cabs
+   ```
+
+   ```bash
+   base64 -i Cabs_App_Store.mobileprovision | gh secret set APP_STORE_PROFILE --env app-store --repo MoSattler/cabs
+   ```
+
+   ```bash
+   gh secret set ASC_KEY --env app-store --repo MoSattler/cabs < AuthKey_KEYID.p8
+   ```
+
+   ```bash
+   gh secret set ASC_KEY_ID --env app-store --repo MoSattler/cabs
+   ```
+
+   ```bash
+   gh secret set ASC_ISSUER_ID --env app-store --repo MoSattler/cabs
+   ```
+
+   The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.

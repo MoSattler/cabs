@@ -1,136 +1,81 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="96" alt="">
+
 # Cabs
 
-An iOS client for [Audiobookshelf](https://www.audiobookshelf.org) built around a Castro-style Inbox → Queue triage model. See [docs/PLAN.md](docs/PLAN.md), [docs/UPSTREAM.md](docs/UPSTREAM.md) (how Cabs follows the official docs, and where they differ from the server) and the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
+**Your [Audiobookshelf](https://www.audiobookshelf.org) books and podcasts, in one queue.**
 
-## Layout
+An iPhone app for your own Audiobookshelf server.<br>
+New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.
 
-| Path | What |
-|---|---|
-| `Cabs.xcodeproj`, `Cabs/` | iOS app target (iOS 17+). Only the `@main` entry point lives here. |
-| `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
-| `Config/` | `Info.plist` (keys Xcode can't generate: App Transport Security), `Version.xcconfig` (the app's version, which release-please sets) and `ExportOptions.plist` (how a release is signed and uploaded). |
-| `.github/workflows/release.yml`, `release-please-config.json` | Releases: see [Release](#release). |
-| `design/` | Claude Design canvas source. |
-| `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
-| `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
-| `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
+[![Latest release](https://img.shields.io/github/v/release/MoSattler/cabs?color=f4a72a&labelColor=16181c)](https://github.com/MoSattler/cabs/releases/latest)
+![iOS 17 or newer](https://img.shields.io/badge/iOS-17%2B-f4a72a?labelColor=16181c)
+[![MIT License](https://img.shields.io/github/license/MoSattler/cabs?color=f4a72a&labelColor=16181c)](LICENSE)
 
-## Run
+[Install](#install) · [Features](#features) · [Website](https://mosattler.github.io/cabs/) · [Contributing](CONTRIBUTING.md)
 
-Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run the **Cabs** scheme.
+<img src="docs/screenshots/inbox.webp" width="31%" alt="The Inbox: new podcast episodes and books, each with its length, date and a short description">
+<img src="docs/screenshots/queue.webp" width="31%" alt="The Queue: Moby-Dick, three podcast episodes and Pride and Prejudice in one list, with the mini player at the bottom">
+<img src="docs/screenshots/player.webp" width="31%" alt="The player: Moby-Dick at chapter 28, Ahab, with skip buttons, the chapter's time and the sleep timer and speed">
 
-## Test
+</div>
 
-```bash
-swift test --package-path CabsKit
-```
+> [!IMPORTANT]
+> Cabs is early software. Expect rough edges.
+>
+> Bug reports and ideas are very welcome: please [open an issue](https://github.com/MoSattler/cabs/issues/new). To help with code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Live tests against a real server (the dev server comes with five sample books, one of them in a format the server has to convert, two podcasts and some listening progress; the audio is silence):
+## Features
 
-```bash
-ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
-```
+Nothing plays until you choose it. If you know Castro, you already know Cabs.
 
-```bash
-ABS_TEST_URL=http://localhost:13378 ABS_TEST_USERNAME=root ABS_TEST_PASSWORD=cabs-dev-password swift test --package-path CabsKit
-```
+- **Inbox.** New podcast episodes and newly added books land here. Play one now, play it next, add it to the end of the Queue, or archive it.
+- **One Queue.** What you want to hear, in the order you want. Books and episodes share one list, and you drag to reorder. When something finishes, it leaves the Queue and the next one starts.
+- **Downloads that look after themselves.** Everything in the Queue downloads on Wi‑Fi, or over cellular if you allow it, so it plays offline. Finish it, and the download is deleted.
+- **A player for long listens.** Chapters, bookmarks, a sleep timer and speeds from 0.8× to 2.2×. Control it from the Lock Screen, and play to AirPlay speakers.
+- **Find and follow podcasts.** Search for a show, or paste its feed's address (private feeds too), and subscribe. Your server fetches new episodes, and they land in your Inbox.
+- **Settings for each show.** Send a show's new episodes to the Inbox, straight to the Queue, or skip them. Give each show its own speed and skip its intro.
+- **Your whole library.** Your podcasts and your books, each in an A–Z list with search and a letter index.
+- **Progress that follows you.** Where you are is saved to your server, so you can carry on in the Audiobookshelf web app or on another device.
+- **Only your server.** No extra account, no ads, no tracking. Cabs talks to your own server and nothing else, apart from artwork in the podcast search. Sign in with a password or single sign-on; the sign-in stays in the Keychain.
 
-`SSO=1` also starts a stand-in OpenID Connect provider and turns on SSO, so the SSO test runs too:
+<p align="center">
+<img src="docs/screenshots/inbox-actions.webp" width="24%" alt="An Inbox row opened to show its buttons: Play, Play Next, Play Last and Archive">
+<img src="docs/screenshots/podcast.webp" width="24%" alt="A podcast's page with its artwork, Show Settings and its episodes">
+<img src="docs/screenshots/chapters.webp" width="24%" alt="The chapters of Moby-Dick: the ones heard are ticked, and the current one shows the time left">
+<img src="docs/screenshots/library.webp" width="24%" alt="The Library: every book and podcast on the server from A to Z">
+</p>
 
-```bash
-SSO=1 ACCESS_TOKEN_EXPIRY=2 scripts/dev-server.sh start
-```
+## Install
 
-```bash
-scripts/dev-server.sh stop
-```
+You need:
 
-SSO on a real server: an admin adds `cabs://oauth` under Settings › Authentication › Allowed Mobile Redirect URIs.
+- an iPhone with iOS 17 or newer
+- an Audiobookshelf server, version 2.26 or newer, that your iPhone can reach, and an account on it
 
-On the iPhone simulator: the end-to-end UI test (`CabsUITests`) and the package tests, against the dev server:
-
-```bash
-TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=root TEST_RUNNER_ABS_TEST_PASSWORD=cabs-dev-password xcodebuild test -project Cabs.xcodeproj -scheme Cabs -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
-```
-
-## Logs
-
-Cabs writes to Apple's unified log on the device, subsystem `com.mosattler.cabs`, categories `network`, `playback` and `downloads`: every request to the server (method, path, status, time), token renewals and sign-outs, what is played and from where, and why playback, a download or sending listening failed. Nothing is sent anywhere, and there is nothing to switch on. Tokens, the server's address, titles and search terms are never written, nor a playback session's id (the key to its audio).
-
-Failures, refusals, playback starts and token renewals stay on disk until iOS trims them. Successful requests are info messages, kept in memory only for a while, so collect the log soon after a problem.
-
-In the app: Settings › Share diagnostic log sends a text file of what Cabs logged since it last started, by Mail, Messages, AirDrop or to Files. Anything older is only in a sysdiagnose.
-
-Live, with the iPhone connected to the Mac: open Console on the Mac, pick the iPhone, turn on Action › Include Info Messages, and search for `subsystem:com.mosattler.cabs`.
-
-Afterwards, from the Mac, take a sysdiagnose of the iPhone (a few minutes) and read Cabs' part of it:
+Cabs isn't on the App Store yet. Until it is, build it with Xcode 16 or newer on a Mac:
 
 ```bash
-xcrun devicectl device sysdiagnose --device "<iPhone name>" --destination ~/Desktop/sysdiagnose
+git clone https://github.com/MoSattler/cabs.git
 ```
 
-```bash
-log show --info --predicate 'subsystem == "com.mosattler.cabs"' ~/Desktop/sysdiagnose/<unpacked folder>/system_logs.logarchive
-```
+Open `Cabs.xcodeproj`. Under Signing & Capabilities, pick your team and a bundle identifier of your own. Then run the **Cabs** scheme on your iPhone.
 
-Without a Mac at hand: press both volume buttons and the side button for a second, wait about ten minutes, then share it from Settings › Privacy & Security › Analytics & Improvements › Analytics Data › `sysdiagnose_…`.
+**Single sign-on**: a server admin adds `cabs://oauth` under Settings › Authentication › Allowed Mobile Redirect URIs in Audiobookshelf. Cabs then offers your server's single sign-on button.
 
-## Pull requests
+More answers, such as what to do when Cabs can't find your server, are on the [support page](https://mosattler.github.io/cabs/support/).
 
-Every PR shows screenshots before (`main`) and after (the branch), side by side: same screen, same data. The [template](.github/pull_request_template.md) has the table. If nothing visible changes, the PR says "No visible change".
+## Something not working?
 
-Take them in the iPhone simulator with the dev server's sample data (`xcrun simctl io booted screenshot after.png`). The images go on the `pr-screenshots` branch, which is never merged, so they stay out of `main`:
+In Cabs, open Settings (the gear in the Library) and tap **Share diagnostic log**. It saves what Cabs did since it last started as a text file you can attach to an [issue](https://github.com/MoSattler/cabs/issues/new). It never contains your password, sign-in, server address or titles, and it stays on your iPhone until you share it.
 
-```bash
-git fetch origin pr-screenshots && git worktree add /tmp/pr-screenshots pr-screenshots
-```
+## Contributing
 
-(The first time, when the branch doesn't exist yet: `git worktree add --orphan -b pr-screenshots /tmp/pr-screenshots`.) Copy the images to `/tmp/pr-screenshots/<branch>/`, then:
+Cabs is built with SwiftUI. Everything except the app's entry point lives in the `CabsKit` Swift package, which also builds for macOS, so most tests run without a simulator. A throwaway Audiobookshelf server with sample books and podcasts comes with it.
 
-```bash
-git -C /tmp/pr-screenshots add -A && git -C /tmp/pr-screenshots commit -m "Screenshots" && git -C /tmp/pr-screenshots push -u origin pr-screenshots && git worktree remove /tmp/pr-screenshots
-```
+How to build, test, read the logs, open a pull request and release: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-They show at `https://raw.githubusercontent.com/MoSattler/cabs/pr-screenshots/<branch>/<file>`.
+## License
 
-## Release
-
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.
-
-[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog: a `feat:` raises the minor version, a `fix:` the patch. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. If a step fails, fix the cause and re-run the failed job.
-
-Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, only on `main` and only after your approval. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
-
-Setup, once. The certificate and profile expire after a year, so each year redo steps 1 and 2 and their three secrets.
-
-1. In Xcode › Settings › Accounts › Manage Certificates, add an Apple Distribution certificate for GitHub, then Control-click it and export it as `Cabs.p12` with a password.
-2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/profiles/list), add an App Store Connect profile for `com.mosattler.cabs` with that certificate, name it `Cabs App Store` and download it.
-3. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Developer role and download it. This one doesn't expire.
-4. In TestFlight, make Me an internal group with automatic distribution on.
-5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets from the folder with the downloaded files:
-
-   ```bash
-   base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store --repo MoSattler/cabs
-   ```
-
-   ```bash
-   gh secret set DIST_CERT_PASSWORD --env app-store --repo MoSattler/cabs
-   ```
-
-   ```bash
-   base64 -i Cabs_App_Store.mobileprovision | gh secret set APP_STORE_PROFILE --env app-store --repo MoSattler/cabs
-   ```
-
-   ```bash
-   gh secret set ASC_KEY --env app-store --repo MoSattler/cabs < AuthKey_KEYID.p8
-   ```
-
-   ```bash
-   gh secret set ASC_KEY_ID --env app-store --repo MoSattler/cabs
-   ```
-
-   ```bash
-   gh secret set ASC_ISSUER_ID --env app-store --repo MoSattler/cabs
-   ```
-
-   The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.
+[MIT](LICENSE)

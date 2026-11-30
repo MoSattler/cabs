@@ -47,7 +47,9 @@ start)
   curl -fsS -X POST "$url/init" -H 'Content-Type: application/json' \
     -d "{\"newRoot\":{\"username\":\"$username\",\"password\":\"$password\"}}" >/dev/null
 
-  docker exec -i "$name" sh -s < "$(dirname "$0")/seed-media.sh"
+  # Copied in rather than piped to sh: ffmpeg reads stdin, and would eat the rest of the script.
+  docker cp "$(dirname "$0")/seed-media.sh" "$name:/tmp/seed-media.sh"
+  docker exec "$name" sh /tmp/seed-media.sh
 
   # api METHOD PATH [JSON]: signs in afresh each time, since access tokens may expire within seconds.
   api() {

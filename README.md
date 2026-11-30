@@ -75,6 +75,24 @@ log show --info --predicate 'subsystem == "com.mosattler.cabs"' ~/Desktop/sysdia
 
 Without a Mac at hand: press both volume buttons and the side button for a second, wait about ten minutes, then share it from Settings › Privacy & Security › Analytics & Improvements › Analytics Data › `sysdiagnose_…`.
 
+## Pull requests
+
+Every PR shows screenshots before (`main`) and after (the branch), side by side: same screen, same data. The [template](.github/pull_request_template.md) has the table. If nothing visible changes, the PR says "No visible change".
+
+Take them in the iPhone simulator with the dev server's sample data (`xcrun simctl io booted screenshot after.png`). The images go on the `pr-screenshots` branch, which is never merged, so they stay out of `main`:
+
+```bash
+git fetch origin pr-screenshots && git worktree add /tmp/pr-screenshots pr-screenshots
+```
+
+(The first time, when the branch doesn't exist yet: `git worktree add --orphan -b pr-screenshots /tmp/pr-screenshots`.) Copy the images to `/tmp/pr-screenshots/<branch>/`, then:
+
+```bash
+git -C /tmp/pr-screenshots add -A && git -C /tmp/pr-screenshots commit -m "Screenshots" && git -C /tmp/pr-screenshots push -u origin pr-screenshots && git worktree remove /tmp/pr-screenshots
+```
+
+They show at `https://raw.githubusercontent.com/MoSattler/cabs/pr-screenshots/<branch>/<file>`.
+
 ## Release
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/MoSattler/cabs/compare/v1.1.0...v1.1.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* A download waiting for Wi-Fi says so in the Queue, as in Castro, instead of sitting at 0% ([4180b03](https://github.com/MoSattler/cabs/commit/4180b03c3f83f0fd809bc9e8cf00f969275f0856))
+* After "End of chapter" stops at the end of an episode, the next episode stays silent instead of playing while shown as paused ([6829c67](https://github.com/MoSattler/cabs/commit/6829c67e7737aa96e27f4bd1361b3227a8115f6b))
+
 ## [1.1.0](https://github.com/MoSattler/cabs/compare/v1.0.0...v1.1.0) (2026-11-29)
 
 

@@ -295,12 +295,17 @@ extension LiveServerTests {
 
         let first = Task { await player.play(moby) }
         while !player.isLoading { await Task.yield() } // the first request is under way
-        await player.play(study)
+        #expect(player.loadingKey?.itemID == moby.id)
+        let second = Task { await player.play(study) }
+        while player.loadingKey?.itemID != study.id { await Task.yield() }
         await first.value
+        // Still loading: the newer request, not the one that just ended, says when it is done.
+        #expect(player.loadingKey?.itemID == study.id)
+        await second.value
 
         #expect(player.loaded?.key.itemID == study.id)
         #expect(player.isPlaying)
-        #expect(!player.isLoading)
+        #expect(player.loadingKey == nil)
         #expect(player.queue.entries.map(\.title) == ["A Study in Scarlet", "Moby-Dick"])
         await player.stop()
     }

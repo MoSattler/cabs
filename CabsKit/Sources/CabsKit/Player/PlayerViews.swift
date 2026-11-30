@@ -42,11 +42,11 @@ struct MiniPlayer: View {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 22))
                             .frame(width: 44, height: 44)
-                            .overlay { if player.isBuffering { BufferingRing(lineWidth: 2.5).padding(3) } }
+                            .overlay { if player.isAwaitingAudio { BufferingRing(lineWidth: 2.5).padding(3) } }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-                    .accessibilityValue(player.isBuffering ? "Loading" : "")
+                    .accessibilityValue(player.isAwaitingAudio ? "Loading" : "")
 
                     Button {
                         Task { await player.skip(by: player.skipForwardSeconds) }
@@ -99,9 +99,11 @@ struct MiniPlayer: View {
                     Image(systemName: "play.fill")
                         .font(.system(size: 22))
                         .frame(width: 44, height: 44)
+                        .overlay { if player.loadingKey == first.id { BufferingRing(lineWidth: 2.5).padding(3) } }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Play")
+                .accessibilityValue(player.loadingKey == first.id ? "Loading" : "")
             }
             .modifier(MiniPlayerChrome(isAccessory: isAccessory, bottom: 8))
         }
@@ -442,11 +444,11 @@ struct PlayerView: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 52))
                     .frame(width: 84, height: 84)
-                    .overlay { if player.isBuffering { BufferingRing(lineWidth: 3.5) } }
+                    .overlay { if player.isAwaitingAudio { BufferingRing(lineWidth: 3.5) } }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-            .accessibilityValue(player.isBuffering ? "Loading" : "")
+            .accessibilityValue(player.isAwaitingAudio ? "Loading" : "")
             Spacer()
             transportButton("goforward.\(Int(player.skipForwardSeconds))", "Forward \(Int(player.skipForwardSeconds)) seconds", size: 38) {
                 await player.skip(by: player.skipForwardSeconds)
@@ -635,30 +637,5 @@ private struct ChapterList: View {
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
-    }
-}
-
-/// A turning ring around play/pause while the audio is still on its way, as in Castro.
-///
-/// AVPlayer waits a moment at every start and seek, even in a download (about 0.15 s on a
-/// Mac), so the ring shows only once a wait has lasted half a second.
-private struct BufferingRing: View {
-    let lineWidth: CGFloat
-    @State private var isShown = false
-    @State private var isTurning = false
-
-    var body: some View {
-        Circle()
-            .trim(from: 0, to: 0.3)
-            .stroke(Theme.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-            .rotationEffect(.degrees(isTurning ? 360 : 0))
-            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: isTurning)
-            .opacity(isShown ? 1 : 0)
-            .task {
-                guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return } // gone sooner
-                isShown = true
-                isTurning = true
-            }
-            .accessibilityHidden(true)
     }
 }

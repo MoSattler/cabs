@@ -93,7 +93,7 @@ struct QueueView: View {
         let pauses = isLoaded && player.isPlaying
         return [
             // The buttons stay open: the same one pauses again.
-            .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+            .init(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill", isLoading: player.loadingKey == entry.id) {
                 if isLoaded {
                     player.togglePlayPause()
                 } else {

@@ -523,7 +523,7 @@ struct EntryActions {
     func all(afterChange: @escaping () -> Void = {}) -> [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
-        let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill") {
+        let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill", isLoading: player.loadingKey == entry.id) {
             if isLoaded {
                 player.togglePlayPause()
             } else {

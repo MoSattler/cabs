@@ -7,11 +7,14 @@ struct RowActionBar: View {
         /// What the button does, for VoiceOver: "Play", "Remove from Queue".
         let id: String
         let symbol: String
+        /// Play, while what it plays is still on its way.
+        let isLoading: Bool
         let run: () -> Void
 
-        init(_ title: String, _ symbol: String, run: @escaping () -> Void) {
+        init(_ title: String, _ symbol: String, isLoading: Bool = false, run: @escaping () -> Void) {
             id = title
             self.symbol = symbol
+            self.isLoading = isLoading
             self.run = run
         }
     }
@@ -31,9 +34,11 @@ struct RowActionBar: View {
                         .frame(width: 52, height: 52)
                         .background(Theme.raised, in: .circle)
                         .overlay(Circle().strokeBorder(Theme.hairline))
+                        .overlay { if action.isLoading { BufferingRing(lineWidth: 2.5) } }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.id)
+                .accessibilityValue(action.isLoading ? "Loading" : "")
                 .scaleEffect(appeared ? 1 : 0.2)
                 .opacity(appeared ? 1 : 0)
                 .animation(.spring(duration: 0.25, bounce: 0.25).delay(0.1 + Double(index) * 0.045), value: appeared)

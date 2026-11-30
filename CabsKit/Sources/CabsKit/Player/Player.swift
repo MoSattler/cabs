@@ -74,7 +74,12 @@ public final class Player {
     /// Wanted playing, while AVPlayer waits for audio to arrive (streaming over a slow connection).
     var isBuffering: Bool { isPlaying && isWaitingForAudio }
     private var isWaitingForAudio = false
-    private(set) var isLoading = false
+    /// The book or episode the latest play request is for, until it has loaded: the server
+    /// may take a while to open its session, even for a download.
+    private(set) var loadingKey: ProgressKey?
+    var isLoading: Bool { loadingKey != nil }
+    /// What the turning ring around play/pause shows: a play request or the audio on its way.
+    var isAwaitingAudio: Bool { isLoading || isBuffering }
     private(set) var currentTime: Double = 0
     private(set) var rate: Float = Preferences.defaultRate
     private(set) var sleepTimer: SleepTimer = .off
@@ -179,21 +184,21 @@ public final class Player {
     /// starting.
     func play(_ item: LibraryItem, episode: Episode? = nil, paused: Bool = false) async {
         queue.moveToTop(item, episode: episode)
-        await request { [self] in await begin(item, episode: episode, paused: paused) }
+        await request(ProgressKey(itemID: item.id, episodeID: episode?.id)) { [self] in await begin(item, episode: episode, paused: paused) }
     }
 
-    /// Runs `load` after the loads asked for before it, unless a newer request overtook it
-    /// before it started.
-    private func request(_ load: @escaping @MainActor () async -> Void) async {
+    /// Runs `load` for `key` after the loads asked for before it, unless a newer request
+    /// overtook it before it started. `key` shows as loading until the newest request is done.
+    private func request(_ key: ProgressKey, _ load: @escaping @MainActor () async -> Void) async {
         playRequest += 1
         let request = playRequest
         let previous = playTask
-        isLoading = true
+        loadingKey = key
         let task = Task {
             await previous?.value
             guard request == playRequest else { return }
             await load()
-            isLoading = false
+            if request == playRequest { loadingKey = nil }
         }
         playTask = task
         await task.value
@@ -546,7 +551,7 @@ public final class Player {
         }
         guard let next = queue.entries.first else { return }
         Task {
-            await request { [self] in
+            await request(next.id) { [self] in
                 await begin(next.item, episode: next.episode, paused: true)
                 guard currentKey == next.id else { return } // it couldn't be loaded
                 // The sleep timer runs on into it, unless it has run out by now.

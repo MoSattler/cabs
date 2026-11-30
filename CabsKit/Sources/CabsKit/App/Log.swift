@@ -56,6 +56,13 @@ private extension OSLogEntryLog.Level {
     }
 }
 
+enum Log {
+    /// "15 s", or "unknown" for a time AVPlayer doesn't know (NaN or infinite).
+    static func seconds(_ value: Double) -> String {
+        value.isFinite ? "\(Int(value)) s" : "unknown"
+    }
+}
+
 extension ProgressKey {
     /// "item" or "item/episode".
     var logID: String { [itemID, episodeID].compactMap(\.self).joined(separator: "/") }

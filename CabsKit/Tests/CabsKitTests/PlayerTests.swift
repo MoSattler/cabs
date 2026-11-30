@@ -29,19 +29,6 @@ import Testing
         #expect(timeline.previousChapterStart(before: 46) == 0)
         #expect(timeline.previousChapterStart(before: 1) == 0)
     }
-
-    /// On 30 November a 3 h 38 min episode streamed over mobile data counted as finished after
-    /// 15 seconds of listening. An end that far short of the file's length is a cut-off stream.
-    @Test func anEndFarShortOfTheLengthIsACutOff() {
-        let episode = 13077.6
-        #expect(Player.endedEarly(reached: 15, length: episode, ownLength: episode))
-        #expect(Player.endedEarly(reached: 15, length: episode, ownLength: .nan), "AVPlayer didn't know the length")
-        #expect(!Player.endedEarly(reached: episode, length: episode, ownLength: episode), "heard to the end")
-        #expect(!Player.endedEarly(reached: episode - 100, length: episode, ownLength: episode), "within 2 % of a long file's length")
-        #expect(!Player.endedEarly(reached: 1780, length: 1789, ownLength: 1780), "within 30 s")
-        // The server's length is an estimate that is too long, and AVPlayer reached the end it knows.
-        #expect(!Player.endedEarly(reached: 1500, length: 1789, ownLength: 1500))
-    }
 }
 
 @Suite struct PlaybackEndpointTests {

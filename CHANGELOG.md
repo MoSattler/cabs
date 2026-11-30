@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/MoSattler/cabs/compare/v1.3.1...v1.3.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* A finished book or episode added to the Queue again shows its full length instead of 0s ([994fb25](https://github.com/MoSattler/cabs/commit/994fb25b182988df6d7c50f2c53ae29fa750031e))
+
 ## [1.3.1](https://github.com/MoSattler/cabs/compare/v1.3.0...v1.3.1) (2026-11-30)
 
 

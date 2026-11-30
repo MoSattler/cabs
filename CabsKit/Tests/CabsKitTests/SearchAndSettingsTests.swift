@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Testing
 @testable import CabsKit
 
@@ -358,5 +359,20 @@ extension LiveServerTests {
         #expect(About.version(["CFBundleShortVersionString": "0.2.0"]) == "0.2.0")
         #expect(About.version(["CFBundleVersion": "5"]) == nil)
         #expect(About.version(nil) == nil)
+    }
+}
+
+/// Settings › Share diagnostic log sends what Cabs logged since it started, as text, with
+/// private values still redacted.
+@Suite struct DiagnosticLogTests {
+    @Test func textHoldsThisLaunchsEntries() throws {
+        let marker = UUID().uuidString, secret = "secret-\(UUID().uuidString)"
+        Logger.network.error("GET /api/\(marker, privacy: .public) failed for \(secret)")
+
+        let text = try DiagnosticLog.text()
+
+        #expect(text.hasPrefix("Cabs "))
+        #expect(text.contains("network error: GET /api/\(marker) failed for "))
+        #expect(!text.contains(secret))
     }
 }

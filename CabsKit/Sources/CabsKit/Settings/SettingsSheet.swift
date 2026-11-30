@@ -91,6 +91,11 @@ struct SettingsSheet: View {
                     Divider().overlay(Theme.hairline)
                     link("Support", About.support)
                     Divider().overlay(Theme.hairline)
+                    ShareLink(item: DiagnosticLog(), preview: SharePreview("Cabs log")) {
+                        action("Share diagnostic log", systemImage: "square.and.arrow.up")
+                    }
+                    .foregroundStyle(Theme.text)
+                    Divider().overlay(Theme.hairline)
                     link("Privacy policy", About.privacy)
                     Divider().overlay(Theme.hairline)
                     link("Source code on GitHub", About.source)
@@ -147,19 +152,22 @@ struct SettingsSheet: View {
     }
 
     private func link(_ label: String, _ destination: URL) -> some View {
-        Link(destination: destination) {
-            HStack {
-                Text(label)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+        Link(destination: destination) { action(label, systemImage: "arrow.up.right") }
+            .foregroundStyle(Theme.text)
+    }
+
+    /// A tappable row: its label, and a symbol at the end saying what the tap does.
+    private func action(_ label: String, systemImage: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Image(systemName: systemImage)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.tertiary)
+                .accessibilityHidden(true)
         }
-        .foregroundStyle(Theme.text)
+        .font(.subheadline)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 }

@@ -59,6 +59,8 @@ Cabs writes to Apple's unified log on the device, subsystem `com.mosattler.cabs`
 
 Failures, refusals, playback starts and token renewals stay on disk until iOS trims them. Successful requests are info messages, kept in memory only for a while, so collect the log soon after a problem.
 
+In the app: Settings › Share diagnostic log sends a text file of what Cabs logged since it last started, by Mail, Messages, AirDrop or to Files. Anything older is only in a sysdiagnose.
+
 Live, with the iPhone connected to the Mac: open Console on the Mac, pick the iPhone, turn on Action › Include Info Messages, and search for `subsystem:com.mosattler.cabs`.
 
 Afterwards, from the Mac, take a sysdiagnose of the iPhone (a few minutes) and read Cabs' part of it:

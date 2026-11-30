@@ -200,9 +200,9 @@ private struct QueueRow: View {
     }
 
     /// "21m remaining • Yesterday" for an episode, "7h 02m • Jane Austen" for a book not yet
-    /// started, and as in Castro "Waiting for Wi-Fi" for one that can't be downloaded yet.
+    /// started, and as in Castro why one isn't downloading yet ("Waiting for Wi-Fi").
     private var detail: String {
-        if download == .waitingForWiFi { return "Waiting for Wi-Fi" }
+        if case .waiting(let wait) = download { return wait.label }
         let time = remaining.map { Format.duration($0) + (fraction != nil ? " remaining" : "") }
         return [time, isLoaded && isPlaying ? "Playing" : entry.origin].compactMap(\.self).joined(separator: " • ")
     }

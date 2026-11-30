@@ -23,10 +23,10 @@ struct DownloadStatus: View {
             .background(Theme.raised, in: .rect(cornerRadius: 14))
             .accessibilityElement()
             .accessibilityLabel("Downloading, \(Format.percent(fraction))")
-        case .waitingForWiFi:
-            icon("wifi", tint: Theme.secondary)
+        case .waiting(let wait):
+            icon(wait.symbol, tint: Theme.secondary)
                 .accessibilityElement()
-                .accessibilityLabel("Waiting for Wi-Fi")
+                .accessibilityLabel(wait.label)
         case .failed:
             Button { Task { await player.downloads.retry(key) } } label: { icon("exclamationmark.arrow.circlepath", tint: Theme.accent) }
                 .buttonStyle(.plain)
@@ -47,22 +47,49 @@ struct DownloadStatus: View {
     }
 }
 
-/// What is on the device, with sizes: for the account sheet, and for playing without the server.
+/// What a waiting download says, and its symbol, as Castro's "Waiting for Wi-Fi".
+extension DownloadManager.Wait {
+    var label: String {
+        switch self {
+        case .wifi: "Waiting for Wi-Fi"
+        case .connection: "Waiting for a connection"
+        case .lowDataMode: "Paused for Low Data Mode"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .wifi: "wifi"
+        case .connection: "wifi.slash"
+        case .lowDataMode: "hourglass"
+        }
+    }
+}
+
+/// Whether downloads may use mobile data, and what is on the device, with sizes: for the
+/// account sheet, and for playing without the server.
 struct DownloadsSection: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        let downloads = player.downloads.completed
+        @Bindable var manager = player.downloads
+        let downloads = manager.completed
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Downloads").font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !downloads.isEmpty {
-                    Text(ByteCountFormatter.string(fromByteCount: player.downloads.totalBytes, countStyle: .file))
+                    Text(ByteCountFormatter.string(fromByteCount: manager.totalBytes, countStyle: .file))
                         .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                 }
             }
+            Toggle("Download over cellular", isOn: $manager.overCellular)
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondary)
+                .frame(minHeight: 48)
+                .padding(.horizontal, 14)
+                .background(Theme.surface, in: .rect(cornerRadius: 14))
             if downloads.isEmpty {
                 Text("What is in the Queue is kept on this device, for listening without a connection.")
                     .font(.subheadline)

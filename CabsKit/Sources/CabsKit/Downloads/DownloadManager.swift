@@ -39,11 +39,30 @@ public final class DownloadManager {
     public enum State: Equatable {
         case none
         case downloading(fraction: Double)
-        /// Not finished, and the phone is on mobile data, a hotspot, in Low Data Mode or offline,
-        /// where downloads don't run (see `start`). They go on by themselves on Wi-Fi.
-        case waitingForWiFi
+        /// Not finished, and the phone is on a network downloads don't use (see `start`). They
+        /// go on by themselves on one they do.
+        case waiting(Wait)
         case failed
         case done
+    }
+
+    /// Why unfinished downloads don't run on the network the phone is on.
+    public enum Wait: Equatable, Sendable {
+        /// Mobile data, a hotspot or no connection, while downloads are on Wi-Fi only.
+        case wifi
+        /// No connection, while downloads may use mobile data too.
+        case connection
+        /// Low Data Mode, which holds downloads on any network.
+        case lowDataMode
+    }
+
+    /// What `NWPathMonitor` last said about the network.
+    struct Network: Equatable {
+        var isOnline = true
+        /// Mobile data or a personal hotspot.
+        var isExpensive = false
+        /// Low Data Mode.
+        var isConstrained = false
     }
 
     /// Called when the system has delivered all background download events (set by the app delegate).
@@ -55,18 +74,37 @@ public final class DownloadManager {
     /// (no permission, or a format that only streams); not asked about again this launch.
     private var considering: Set<ProgressKey> = []
     private var unavailable: Set<ProgressKey> = []
-    /// Whether the network is one downloads don't use, followed with `NWPathMonitor`.
-    var isWaitingForWiFi = false
+    /// The network, followed with `NWPathMonitor`.
+    var network = Network()
     private let pathMonitor = NWPathMonitor()
+
+    /// Whether downloads may use mobile data and personal hotspots as well as Wi-Fi (Settings).
+    /// Low Data Mode holds them either way. Kept for this device, all accounts.
+    public var overCellular: Bool {
+        didSet {
+            guard overCellular != oldValue else { return }
+            defaults.set(overCellular, forKey: Preferences.downloadOverCellularKey)
+            Logger.downloads.notice("Downloads over cellular \(self.overCellular ? "on" : "off", privacy: .public)")
+            askingAgain = Task { [previous = askingAgain] in
+                await previous?.value
+                await askAgainForFilesOnOtherNetworks()
+            }
+        }
+    }
+    /// The latest pass of `askAgainForFilesOnOtherNetworks`; one runs at a time.
+    private var askingAgain: Task<Void, Never>?
+    private let defaults: UserDefaults
 
     private let client: APIClient
     private let root: URL
     private let delegate: Delegate
     private let session: URLSession
 
-    public init(client: APIClient, root: URL, configuration: URLSessionConfiguration) {
+    public init(client: APIClient, root: URL, configuration: URLSessionConfiguration, defaults: UserDefaults = .standard) {
         self.client = client
         self.root = root
+        self.defaults = defaults
+        overCellular = defaults.bool(forKey: Preferences.downloadOverCellularKey)
         delegate = Delegate(root: root)
         session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -79,8 +117,8 @@ public final class DownloadManager {
         }
         delegate.manager = self
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            let waiting = path.status != .satisfied || path.isExpensive || path.isConstrained
-            MainActor.assumeIsolated { self?.isWaitingForWiFi = waiting }
+            let network = Network(isOnline: path.status == .satisfied, isExpensive: path.isExpensive, isConstrained: path.isConstrained)
+            MainActor.assumeIsolated { self?.network = network }
         }
         pathMonitor.start(queue: .main)
         // Only downloads from an earlier launch can be orphans; ones added from now on are not.
@@ -107,10 +145,19 @@ public final class DownloadManager {
         guard let download = downloads[key] else { return .none }
         if download.isComplete { return .done }
         if download.failed { return .failed }
-        if isWaitingForWiFi { return .waitingForWiFi }
+        if let wait = Self.wait(on: network, overCellular: overCellular) { return .waiting(wait) }
         let expected = download.bytes
         let got = download.tracks.filter(\.isDone).compactMap(\.size).reduce(0, +) + (received[key]?.values.reduce(0, +) ?? 0)
         return .downloading(fraction: expected > 0 ? min(Double(got) / Double(expected), 1) : 0)
+    }
+
+    /// What keeps unfinished downloads from running on `network`, given the networks `start`
+    /// lets them use; nil when nothing does.
+    nonisolated static func wait(on network: Network, overCellular: Bool) -> Wait? {
+        if !network.isOnline { return overCellular ? .connection : .wifi }
+        if network.isExpensive && !overCellular { return .wifi }
+        if network.isConstrained { return .lowDataMode }
+        return nil
     }
 
     var keys: [ProgressKey] { Array(downloads.keys) }
@@ -229,8 +276,9 @@ public final class DownloadManager {
     private func start(_ track: Download.Track, of download: Download) async -> Bool {
         do {
             var request = try await client.authorizedRequest(track.path)
-            // Downloads start by themselves: not over cellular or a hotspot, nor in Low Data Mode.
-            request.allowsExpensiveNetworkAccess = false
+            // Downloads start by themselves: on Wi-Fi, or on mobile data and hotspots too if
+            // Settings allows it, and never in Low Data Mode.
+            request.allowsExpensiveNetworkAccess = overCellular
             request.allowsConstrainedNetworkAccess = false
             guard downloads[download.id] != nil else { return false } // removed meanwhile
             let task = session.downloadTask(with: request)
@@ -242,6 +290,22 @@ public final class DownloadManager {
             downloads[download.id]?.failed = true
             save()
             return false
+        }
+    }
+
+    /// A file's request fixes the networks it may use, so after `overCellular` changes, each
+    /// file still on its way is asked for again; one partway through starts over.
+    private func askAgainForFilesOnOtherNetworks() async {
+        let stale = await session.allTasks.filter {
+            ($0.state == .running || $0.state == .suspended) && $0.originalRequest?.allowsExpensiveNetworkAccess != overCellular
+        }
+        for task in stale { task.cancel() }
+        for target in stale.compactMap({ Target($0.taskDescription) }) {
+            guard let download = downloads[target.key], !download.failed,
+                  let track = download.tracks.first(where: { $0.index == target.index }), !track.isDone
+            else { continue }
+            received[target.key]?[target.index] = nil
+            _ = await start(track, of: download)
         }
     }
 

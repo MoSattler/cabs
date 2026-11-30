@@ -43,12 +43,100 @@ extension DownloadManager {
         // Checked without suspending, before the manager's look for orphaned downloads runs.
         let downloads = DownloadManager.forTests(APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), root: root)
 
-        downloads.isWaitingForWiFi = false
+        downloads.network = .init()
         #expect(downloads.state(of: waiting.id) == .downloading(fraction: 0))
-        downloads.isWaitingForWiFi = true
-        #expect(downloads.state(of: waiting.id) == .waitingForWiFi)
+        downloads.network = .init(isExpensive: true)
+        #expect(downloads.state(of: waiting.id) == .waiting(.wifi))
         #expect(downloads.state(of: done.id) == .done)
     }
+
+    /// Downloads use Wi-Fi, mobile data and hotspots too when Settings allows it, and never
+    /// Low Data Mode; a waiting one says what it waits for.
+    @Test func whatHoldsDownloadsBack() {
+        typealias Network = DownloadManager.Network
+        let wifi = Network(), cellular = Network(isExpensive: true), offline = Network(isOnline: false)
+        let lowDataWiFi = Network(isConstrained: true), lowDataCellular = Network(isExpensive: true, isConstrained: true)
+        func wait(_ network: Network, overCellular: Bool) -> DownloadManager.Wait? {
+            DownloadManager.wait(on: network, overCellular: overCellular)
+        }
+
+        #expect(wait(wifi, overCellular: false) == nil)
+        #expect(wait(cellular, overCellular: false) == .wifi)
+        #expect(wait(offline, overCellular: false) == .wifi)
+        #expect(wait(lowDataWiFi, overCellular: false) == .lowDataMode)
+        #expect(wait(lowDataCellular, overCellular: false) == .wifi)
+
+        #expect(wait(wifi, overCellular: true) == nil)
+        #expect(wait(cellular, overCellular: true) == nil)
+        #expect(wait(offline, overCellular: true) == .connection)
+        #expect(wait(lowDataWiFi, overCellular: true) == .lowDataMode)
+        #expect(wait(lowDataCellular, overCellular: true) == .lowDataMode)
+    }
+
+    /// A file's request fixes the networks it may use, so switching downloads over cellular on
+    /// asks again for each file on its way, now on mobile data too, and switching it off asks
+    /// for them on Wi-Fi only. The choice is kept.
+    @Test func switchingCellularAsksAgainForFilesOnTheirWay() async throws {
+        let book = try Fixture.decode(LibraryItem.self, "book-expanded")
+        let item = try Fixture.data("book-expanded")
+        let server = StubServer { request in
+            switch request.url?.path() {
+            case "/api/authorize": return (200, StubServer.json(["user": ["permissions": ["download": true]]]))
+            case "/api/items/\(book.id)": return (200, item)
+            default: return (404, Data())
+            }
+        }
+        let suite = "cabs-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HeldFiles.self]
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let downloads = DownloadManager(client: client, root: root, configuration: configuration, defaults: defaults)
+        defer {
+            downloads.stop()
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        func held(onMobileData: Bool) async throws -> Bool {
+            try await HeldFiles.wait { $0.count == 3 && $0.allSatisfy { $0.allowsExpensiveNetworkAccess == onMobileData } }
+        }
+
+        try await downloads.download(book)
+        #expect(try await held(onMobileData: false))
+
+        downloads.overCellular = true
+        #expect(try await held(onMobileData: true))
+        #expect(Set(HeldFiles.requests.compactMap { $0.url?.path() }).count == 3, "each file once")
+        #expect(HeldFiles.requests.allSatisfy { !$0.allowsConstrainedNetworkAccess }, "never in Low Data Mode")
+        #expect(defaults.bool(forKey: Preferences.downloadOverCellularKey))
+        #expect(DownloadManager(client: client, root: root, configuration: .ephemeral, defaults: defaults).overCellular)
+
+        downloads.overCellular = false
+        #expect(try await held(onMobileData: false))
+    }
+}
+
+/// Stands in for the network: holds each request it gets, unanswered, until it is cancelled,
+/// as a download waiting for its network would be.
+final class HeldFiles: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var held: [ObjectIdentifier: URLRequest] = [:]
+
+    static var requests: [URLRequest] { lock.withLock { Array(held.values) } }
+
+    /// Whether the held requests come to satisfy `condition` within five seconds.
+    static func wait(for condition: @Sendable ([URLRequest]) -> Bool) async throws -> Bool {
+        for _ in 0..<100 where !condition(requests) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return condition(requests)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.lock.withLock { Self.held[ObjectIdentifier(self)] = request } }
+    override func stopLoading() { Self.lock.withLock { Self.held[ObjectIdentifier(self)] = nil } }
 }
 
 @MainActor

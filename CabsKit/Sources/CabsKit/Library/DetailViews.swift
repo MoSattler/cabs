@@ -668,7 +668,7 @@ struct EpisodeDetailView: View {
         switch player.downloads.state(of: entry.id) {
         case .done: statuses.append(("Downloaded", "arrow.down.circle"))
         case .downloading(let fraction): statuses.append(("Downloading " + Format.percent(fraction), "arrow.down.circle"))
-        case .waitingForWiFi: statuses.append(("Waiting for Wi-Fi", "wifi"))
+        case .waiting(let wait): statuses.append((wait.label, wait.symbol))
         case .failed: statuses.append(("Download failed", "exclamationmark.circle"))
         case .none: break
         }

@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Listening preferences, kept in UserDefaults (this device, all accounts).
+/// Preferences, kept in UserDefaults (this device, all accounts).
 enum Preferences {
     static let skipBackKey = "skipBackSeconds"
     static let skipForwardKey = "skipForwardSeconds"
     static let defaultRateKey = "defaultRate"
+    /// Read and written by `DownloadManager.overCellular`.
+    static let downloadOverCellularKey = "downloadOverCellular"
 
     /// Lengths with a matching SF Symbol (gobackward.N / goforward.N).
     static let skipChoices: [Double] = [10, 15, 30, 45, 60]

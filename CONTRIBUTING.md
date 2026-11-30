@@ -13,7 +13,7 @@ Cabs is a SwiftUI app for iOS 17 and newer. The plan is in [docs/PLAN.md](docs/P
 | `design/` | Claude Design canvas source. |
 | `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
 | `CabsUITests/` | End-to-end UI test of the iPhone app against the dev server. |
-| `scripts/` | A throwaway Audiobookshelf server for tests, and the app icon generator (`make-icon.swift`). |
+| `scripts/` | A throwaway Audiobookshelf server for tests, one with the website's sample library (`screenshot-server.py`), and the app icon generator (`make-icon.swift`). |
 
 ## Run
 
@@ -92,6 +92,28 @@ git -C /tmp/pr-screenshots add -A && git -C /tmp/pr-screenshots commit -m "Scree
 ```
 
 They show at `https://raw.githubusercontent.com/MoSattler/cabs/pr-screenshots/<branch>/<file>`.
+
+## Website screenshots
+
+The website and the README show the screens in `docs/screenshots`, taken with a richer sample library than the dev server's: public-domain books and made-up podcasts, with covers and real lengths. Its server (`http://localhost:13380`, user `root`, password `cabs-screenshots-password`) takes about four minutes to fill:
+
+```bash
+scripts/screenshot-server.py start
+```
+
+On an iPhone 18 Pro simulator in dark mode, with the status bar at 09:41, sign in to it:
+
+```bash
+xcrun simctl status_bar booted override --time 09:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+```
+
+The Inbox only takes in what arrives after that, so then:
+
+```bash
+scripts/screenshot-server.py arrive
+```
+
+Play Moby-Dick from the mini player, so it plays in every screen. Save each screen (`xcrun simctl io booted screenshot screen.png`) as WebP at half size, 603×1311 (`sips -Z 1311 screen.png && cwebp -q 80 screen.png -o screen.webp`), and stop the server with `scripts/screenshot-server.py stop`.
 
 ## Release
 

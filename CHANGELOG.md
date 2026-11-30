@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.1](https://github.com/MoSattler/cabs/compare/v1.3.0...v1.3.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* Play shows a turning ring while the server opens the listening session, in the Queue, on a podcast's episodes and in the mini player, so a slow server no longer looks like a missed tap ([a6d8344](https://github.com/MoSattler/cabs/commit/a6d83448553873fb8ce2b0b077ec8af8446a7817))
+* The scrubber no longer freezes after a quick flick while the audio plays on elsewhere: every place it shows is played ([222365e](https://github.com/MoSattler/cabs/commit/222365ec0ee7814f65ac5a250f7f68a8a89a3230))
+
 ## [1.3.0](https://github.com/MoSattler/cabs/compare/v1.2.0...v1.3.0) (2026-11-30)
 
 

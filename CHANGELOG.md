@@ -11,14 +11,8 @@
 
 ### Bug Fixes
 
-* A stream that stops partway no longer marks the episode as played and takes it off the Queue; it stops where it got to, and Play carries on from there ([a05fda4](https://github.com/MoSattler/cabs/commit/a05fda457c84c65496a864101686847b278841b1))
 * The player's scrubber spans the whole book or episode, as in Castro, with time heard and time left, instead of only the current chapter ([6dcb922](https://github.com/MoSattler/cabs/commit/6dcb922daa15cc44212a8361e4bb132b20172012))
 * While audio is still loading, a turning ring around play/pause shows it, as in Castro, instead of looking stuck ([b5f99ee](https://github.com/MoSattler/cabs/commit/b5f99ee6896caf883d42a322d90f8ab40446c1f0))
-
-
-### Reverts
-
-* The check that took a file ending far short of its length for a cut-off stream, since it also stopped some MP3 episodes at their real end ([543c9cd](https://github.com/MoSattler/cabs/commit/543c9cd8236a919adaf737c5cb3aba59109034f9))
 
 ## [1.1.1](https://github.com/MoSattler/cabs/compare/v1.1.0...v1.1.1) (2026-11-30)
 

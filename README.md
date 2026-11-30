@@ -16,8 +16,8 @@ New episodes and books land in your Inbox. You pick what goes in the Queue, and 
 [Install](#install) · [Features](#features) · [Website](https://mosattler.github.io/cabs/) · [Contributing](CONTRIBUTING.md)
 
 <img src="docs/screenshots/inbox.webp" width="31%" alt="The Inbox: new podcast episodes and books, each with its length, date and a short description">
-<img src="docs/screenshots/queue.webp" width="31%" alt="The Queue: Moby-Dick, three podcast episodes and Pride and Prejudice in one list, with the mini player at the bottom">
 <img src="docs/screenshots/player.webp" width="31%" alt="The player: Moby-Dick at chapter 28, Ahab, with skip buttons, the chapter's time and the sleep timer and speed">
+<img src="docs/screenshots/queue.webp" width="31%" alt="The Queue: Moby-Dick, three podcast episodes and Pride and Prejudice in one list, with the mini player at the bottom">
 
 </div>
 

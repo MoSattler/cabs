@@ -508,6 +508,8 @@ public final class Player {
             return
         }
         guard position == timeline.tracks.count - 1 else { return } // AVQueuePlayer moves to the next file by itself
+        // Its queue has run out, but it keeps its rate and would play whatever is loaded next.
+        avPlayer.pause()
         countListening()
         currentTime = timeline.duration
         isPlaying = false

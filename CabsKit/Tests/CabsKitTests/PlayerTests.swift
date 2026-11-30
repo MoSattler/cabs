@@ -262,6 +262,11 @@ extension LiveServerTests {
         #expect(player.currentKey == nextKey)
         #expect(!player.isPlaying, "the next episode waits")
         #expect(player.sleepTimer == .off)
+        // Silent too, not only shown as paused.
+        let waiting = player.avPlayer.currentTime().seconds
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(player.avPlayer.rate == 0)
+        #expect(abs(player.avPlayer.currentTime().seconds - waiting) < 0.1, "the audio played on: \(waiting) → \(player.avPlayer.currentTime().seconds)")
 
         player.resume()
         #expect(player.sleepTimer == .endOfChapter, "Play right after extends the timer")

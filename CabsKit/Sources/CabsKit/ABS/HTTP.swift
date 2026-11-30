@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Sends one HTTP request. Production code uses `URLSession.transport`; tests pass a fake.
 public typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -53,14 +54,36 @@ extension URLRequest {
     }
 }
 
+/// Every request to the server goes through here, and each one is logged: method, path (no
+/// address, no query) and what came back.
 func send(_ request: URLRequest, using transport: HTTPTransport) async throws -> HTTPResponse {
+    let method = request.httpMethod ?? "GET", path = loggedPath(of: request.url)
+    let started = ContinuousClock.now
     let data: Data
     let response: URLResponse
     do {
         (data, response) = try await transport(request)
     } catch let error as URLError {
+        Logger.network.error("\(method, privacy: .public) \(path, privacy: .public) failed: \(error.logDescription, privacy: .public)")
         throw CabsError.network(error.localizedDescription)
     }
     guard let http = response as? HTTPURLResponse else { throw CabsError.unexpectedResponse }
-    return HTTPResponse(status: http.statusCode, data: data)
+    let milliseconds = (ContinuousClock.now - started) / .milliseconds(1)
+    let result = HTTPResponse(status: http.statusCode, data: data)
+    if result.isSuccess {
+        Logger.network.info("\(method, privacy: .public) \(path, privacy: .public) \(result.status) in \(Int(milliseconds)) ms")
+    } else {
+        Logger.network.notice("\(method, privacy: .public) \(path, privacy: .public) \(result.status) in \(Int(milliseconds)) ms\(result.reason.map { ": \($0)" } ?? "", privacy: .public)")
+    }
+    return result
+}
+
+/// The request's path for the log, with any playback session's id left out: until the session
+/// is closed, its id is all it takes to fetch its audio (`/public/session/:id/track/:index`).
+func loggedPath(of url: URL?) -> String {
+    var parts = (url?.path() ?? "").split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    for index in parts.indices.dropFirst() where parts[index - 1] == "session" {
+        parts[index] = "…"
+    }
+    return parts.joined(separator: "/")
 }

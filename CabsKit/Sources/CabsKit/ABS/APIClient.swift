@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Authenticated calls for one signed-in session.
 ///
@@ -208,6 +209,7 @@ public actor APIClient {
         do {
             let fresh = try await task.value
             credentials = fresh
+            Logger.network.notice("Access token renewed")
             // If the keychain write fails, this launch keeps working; the next launch signs in again.
             try? store.save(fresh)
             return fresh
@@ -218,6 +220,7 @@ public actor APIClient {
     }
 
     private func expire() {
+        Logger.network.error("Session expired: signed out")
         store.clear()
         onSessionExpired()
     }

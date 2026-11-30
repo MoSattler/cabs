@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Observation
+import os
 
 /// Keeps what is in the Queue on the device for offline listening, and nothing else: every audio
 /// file plus the chapter list, in Application Support/Cabs/Downloads/<user id>/ (left out of
@@ -144,10 +145,12 @@ public final class DownloadManager {
             for entry in missing {
                 do {
                     try await download(entry.item, episode: entry.episode)
-                } catch CabsError.downloadNotAllowed, CabsError.formatNotDownloadable {
+                } catch let error as CabsError where error == .downloadNotAllowed || error == .formatNotDownloadable {
+                    Logger.downloads.notice("Not downloading \(entry.id.logID, privacy: .public): \(error.logDescription, privacy: .public)")
                     unavailable.insert(entry.id)
                 } catch {
                     // No connection, say: the next change to the Queue tries again.
+                    Logger.downloads.error("Couldn't download \(entry.id.logID, privacy: .public): \(error.logDescription, privacy: .public)")
                 }
                 considering.remove(entry.id)
             }
@@ -235,6 +238,7 @@ public final class DownloadManager {
             task.resume()
             return true
         } catch {
+            Logger.downloads.error("Couldn't ask for file \(track.index) of \(download.id.logID, privacy: .public): \(error.logDescription, privacy: .public)")
             downloads[download.id]?.failed = true
             save()
             return false
@@ -347,6 +351,9 @@ private final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked S
         } else {
             moved = false
         }
+        if !moved {
+            Logger.downloads.error("File \(target.index) of \(target.key.logID, privacy: .public) not kept: status \(status)")
+        }
         Task { @MainActor [weak self] in
             if moved {
                 self?.manager?.finished(target)
@@ -365,6 +372,7 @@ private final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let error, let target = Target(task.taskDescription), (error as? URLError)?.code != .cancelled else { return }
+        Logger.downloads.error("File \(target.index) of \(target.key.logID, privacy: .public) failed: \(error.logDescription, privacy: .public)")
         Task { @MainActor [weak self] in self?.manager?.failed(target) }
     }
 

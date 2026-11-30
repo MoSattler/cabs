@@ -53,6 +53,26 @@ On the iPhone simulator: the end-to-end UI test (`CabsUITests`) and the package 
 TEST_RUNNER_ABS_TEST_URL=http://localhost:13378 TEST_RUNNER_ABS_TEST_USERNAME=root TEST_RUNNER_ABS_TEST_PASSWORD=cabs-dev-password xcodebuild test -project Cabs.xcodeproj -scheme Cabs -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
+## Logs
+
+Cabs writes to Apple's unified log on the device, subsystem `com.mosattler.cabs`, categories `network`, `playback` and `downloads`: every request to the server (method, path, status, time), token renewals and sign-outs, what is played and from where, and why playback, a download or sending listening failed. Nothing is sent anywhere, and there is nothing to switch on. Tokens, the server's address, titles and search terms are never written, nor a playback session's id (the key to its audio).
+
+Failures, refusals, playback starts and token renewals stay on disk until iOS trims them. Successful requests are info messages, kept in memory only for a while, so collect the log soon after a problem.
+
+Live, with the iPhone connected to the Mac: open Console on the Mac, pick the iPhone, turn on Action › Include Info Messages, and search for `subsystem:com.mosattler.cabs`.
+
+Afterwards, from the Mac, take a sysdiagnose of the iPhone (a few minutes) and read Cabs' part of it:
+
+```bash
+xcrun devicectl device sysdiagnose --device "<iPhone name>" --destination ~/Desktop/sysdiagnose
+```
+
+```bash
+log show --info --predicate 'subsystem == "com.mosattler.cabs"' ~/Desktop/sysdiagnose/<unpacked folder>/system_logs.logarchive
+```
+
+Without a Mac at hand: press both volume buttons and the side button for a second, wait about ten minutes, then share it from Settings › Privacy & Security › Analytics & Improvements › Analytics Data › `sysdiagnose_…`.
+
 ## Release
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org). `feat:` and `fix:` commits make a release and go into its changelog, so write their subjects for the people who use Cabs. `docs:`, `test:`, `refactor:`, `chore:` and `ci:` don't make a release.

@@ -1,0 +1,56 @@
+# Publishes a version on AltStore PAL (CONTRIBUTING.md › AltStore PAL). Run it by hand once Apple has approved the version
+# for the App Store, with the alternative distribution package (ADP) ID App Store Connect then shows for it. Reading that
+# ID takes a stronger App Store Connect role than release.yml's key has, so it's typed in rather than looked up.
+# scripts/altstore-pal.py attaches Apple's package to the version's GitHub release and adds the version to
+# docs/altstore-pal.json, which the website serves to AltStore PAL.
+name: AltStore PAL
+
+on:
+  workflow_dispatch:
+    inputs:
+      adp_id:
+        description: Alternative Distribution Package ID (App Store Connect › Cabs › Distribution, next to the version)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency: altstore-pal
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      # The release's assets, and the source on main.
+      contents: write
+      # A push with this job's token doesn't rebuild the website, so the job asks for it.
+      pages: write
+    timeout-minutes: 30
+    steps:
+      # The checkout keeps its token, which pushes the source. The tags give the version's project, which the source's
+      # permissions come from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Publish the version
+        env:
+          ADP_ID: ${{ inputs.adp_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/altstore-pal.py "$ADP_ID"
+
+      - name: Push the source
+        run: |
+          git diff --quiet && exit 0
+          version="$(jq -r '.apps[0].versions[0].version' docs/altstore-pal.json)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -am "chore: publish $version on AltStore PAL"
+          git pull --quiet --rebase origin main
+          git push --quiet origin HEAD:main
+
+      - name: Rebuild the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --silent -X POST "repos/$GITHUB_REPOSITORY/pages/builds"

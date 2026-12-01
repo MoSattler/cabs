@@ -156,3 +156,26 @@ Setup, once. The certificate and profile expire after a year, so each year redo 
    ```
 
    The key ID is in the key's file name, and the issuer ID is above the list of keys. Then delete the downloaded files.
+
+## AltStore PAL
+
+Cabs is also on [AltStore PAL](https://faq.altstore.io/developers/distribute-with-altstore-pal), the alternative app marketplace in the EU, Japan and Brazil. Its source is [`docs/altstore-pal.json`](docs/altstore-pal.json), which the website serves at https://mosattler.github.io/cabs/altstore-pal.json. AltStore PAL installs the package Apple makes for each version it approves for the App Store, which also notarizes it, so there's no separate review.
+
+Once Apple approves a version, copy its Alternative Distribution Package ID from [App Store Connect](https://appstoreconnect.apple.com/apps) › Cabs › Distribution, next to the version, and run [`altstore-pal.yml`](.github/workflows/altstore-pal.yml) with it:
+
+```bash
+gh workflow run altstore-pal.yml --repo MoSattler/cabs -f adp_id=ADP_ID
+```
+
+[`scripts/altstore-pal.py`](scripts/altstore-pal.py) waits for AltStore to process the package, attaches its files unchanged to the version's GitHub release and adds the version to the source, newest first. The listing comes from `fastlane/metadata/en-US`, and the permissions AltStore checks before installing come from the tagged project. The workflow pushes the source to `main` and rebuilds the website. Reading the package ID takes the Account Holder, Admin, App Manager or Marketing role, more than the release key's Developer role, so it's typed in.
+
+Setup, once, as Account Holder:
+
+1. In [App Store Connect](https://appstoreconnect.apple.com), click your name › Edit Profile and copy the Developer ID.
+2. Register it with AltStore, with an email address AltStore can reach you at. The answer has a token.
+
+   ```bash
+   curl -H "Content-Type: application/json" -d '{"developerID": "DEVELOPER_ID", "email": "EMAIL"}' https://api.altstore.io/register
+   ```
+
+3. In App Store Connect › Users and Access › Integrations › Marketplace, add a marketplace with the token, select Cabs, and choose Yes, send notifications, so Apple tells AltStore about each new package.

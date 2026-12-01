@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Inbox tab: new books and episodes, laid out after Castro's. Tap one to open its actions:
-/// Play, Play Next, Play Last, Archive. Every triage can be undone for a few seconds.
+/// Play, Play Next, Play Last, Mark as Played, Archive. Every triage can be undone for a few seconds.
 struct InboxView: View {
     let client: APIClient
     let refresh: () async -> Void
@@ -80,13 +80,14 @@ struct InboxView: View {
         }
     }
 
-    enum Action { case play, playNext, playLast, archive }
+    enum Action { case play, playNext, playLast, markPlayed, archive }
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         [
             .init("Play", "play.fill") { act(.play, on: entry) },
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") { act(.playNext, on: entry) },
             .init("Play Last", "text.line.last.and.arrowtriangle.forward") { act(.playLast, on: entry) },
+            .init("Mark as Played", "checkmark") { act(.markPlayed, on: entry) },
             .init("Archive", "xmark") { act(.archive, on: entry) },
         ]
     }
@@ -103,6 +104,9 @@ struct InboxView: View {
                 inbox.queue(entry, at: .next, in: player.queue, playing: player.currentKey)
             case .playLast:
                 inbox.queue(entry, at: .last, in: player.queue, playing: player.currentKey)
+            case .markPlayed:
+                inbox.remove(entry.id)
+                player.markPlayed(entry.id)
             case .archive:
                 inbox.archive(entry)
             }

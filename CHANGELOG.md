@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/MoSattler/cabs/compare/v1.4.0...v1.5.0) (2026-12-01)
+
+
+### Features
+
+* Mark a book or episode in the Inbox as played, next to Archive ([469f0b4](https://github.com/MoSattler/cabs/commit/469f0b414709a76539ec56f19a1a8f7efcabc7c2))
+* Mark a book or episode in the Inbox as played, next to Archive ([bf13ed9](https://github.com/MoSattler/cabs/commit/bf13ed966fc3774465eddcfb1104e2f497cb8e28))
+
 ## [1.4.0](https://github.com/MoSattler/cabs/compare/v1.3.2...v1.4.0) (2026-12-01)
 
 

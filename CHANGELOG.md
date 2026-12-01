@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/MoSattler/cabs/compare/v1.3.2...v1.4.0) (2026-12-01)
+
+
+### Features
+
+* Mark an episode as played from its podcast's page or its own screen without queuing or downloading it ([cae4fe1](https://github.com/MoSattler/cabs/commit/cae4fe1f0a54ce6e8d39b0b851c6d0d34b1ba15b))
+
 ## [1.3.2](https://github.com/MoSattler/cabs/compare/v1.3.1...v1.3.2) (2026-11-30)
 
 

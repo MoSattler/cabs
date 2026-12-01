@@ -121,7 +121,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 [release-please](https://github.com/googleapis/release-please) keeps a release PR open with the next version and its changelog: a `feat:` raises the minor version, a `fix:` the patch. Merging it sets `Config/Version.xcconfig`, updates `CHANGELOG.md`, tags the version and publishes a GitHub release. Then [`release.yml`](.github/workflows/release.yml) builds that version, signs it and uploads it to App Store Connect, and TestFlight gives it to the Me group. [`scripts/what-to-test.swift`](scripts/what-to-test.swift) puts the version's notes from `CHANGELOG.md` in the build's What to Test, which TestFlight shows with it. If a step fails, fix the cause and re-run the failed job. The build number is the run's attempt, so a rerun uploads the version again as the next build.
 
-Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, only on `main` and only after your approval. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
+Everything the workflow signs and uploads with lives in the `app-store` environment's secrets, which only that job can read, and only on `main`. There is no approval step, so merging a release PR uploads it. A distribution certificate can't be limited to one app, but the profile next to it covers only Cabs, and an App Store build can't be installed until it's uploaded. The key has the Developer role, which can upload builds but can't submit them for App Review.
 
 Setup, once. The certificate and profile expire after a year, so each year redo steps 1 and 2 and their three secrets.
 
@@ -129,7 +129,7 @@ Setup, once. The certificate and profile expire after a year, so each year redo 
 2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/profiles/list), add an App Store Connect profile for `com.mosattler.cabs` with that certificate, name it `Cabs App Store` and download it.
 3. In App Store Connect › Users and Access › Integrations › App Store Connect API, generate a team key with the Developer role and download it. This one doesn't expire.
 4. In TestFlight, make Me an internal group with automatic distribution on.
-5. In the repository's Settings › Environments, create an environment named `app-store`, limit its deployment branches to `main` and add yourself as a required reviewer. Then add its secrets from the folder with the downloaded files:
+5. In the repository's Settings › Environments, create an environment named `app-store`, and limit its deployment branches to `main`. Then add its secrets from the folder with the downloaded files:
 
    ```bash
    base64 -i Cabs.p12 | gh secret set DIST_CERT_P12 --env app-store --repo MoSattler/cabs

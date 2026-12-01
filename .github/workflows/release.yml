@@ -27,8 +27,7 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: xcode-27
-    # The signing certificate and the App Store Connect key live in this environment, which only main can use,
-    # after an approval.
+    # The signing certificate and the App Store Connect key live in this environment, which only main can use.
     environment: app-store
     permissions:
       contents: read

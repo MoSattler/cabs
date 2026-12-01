@@ -72,9 +72,10 @@ import Testing
         #expect(titles(inbox.entries) == ["Ep. 87: Why Bridges Hum"])
     }
 
-    /// On a podcast's page, an episode waiting in the Inbox is offered what the Inbox offers:
-    /// archive it. Marking as played is for what is in the Queue.
-    @Test func onlyWhatIsQueuedCanBeMarkedPlayed() throws {
+    /// On a podcast's page, an episode the server has can be marked as played, queued or not,
+    /// unless it was heard to the end. One waiting in the Inbox can also be archived, as the
+    /// Inbox does.
+    @Test func whatTheServerHasCanBeMarkedPlayed() throws {
         let server = StubServer { _ in (404, Data()) }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let player = Player.forTests(client)
@@ -84,15 +85,38 @@ import Testing
         let waiting = try #require(inbox.entries.first)
         let other = MediaEntry(item: show, episode: show.media.episodes![1])
 
-        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last"])
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played"])
+        #expect(EntryActions(entry: other, player: player, inbox: inbox, isPlayed: true).all().map(\.id) == ["Play", "Play Next", "Play Last"])
         player.queue.add(show, episode: other.episode, at: .last)
         #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Mark as Played", "Remove from Queue"])
         let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all()
-        #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Archive"])
+        #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played", "Archive"])
 
         actions.last?.run()
         #expect(inbox.entries.isEmpty)
         #expect(server.requests.isEmpty, "archiving stays on the device")
+    }
+
+    /// Marked as played outside the Queue, an episode waiting in the Inbox leaves it, and the
+    /// server is told it is finished.
+    @Test func markingPlayedOutsideTheQueueTellsTheServer() async throws {
+        let server = StubServer { _ in (200, Data("{}".utf8)) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let player = Player.forTests(client)
+        let inbox = InboxStore(fileURL: nil, shows: ShowSettingsStore(fileURL: nil))
+        inbox.file([], progress: [:], queue: player.queue)
+        inbox.file([episode(0, at: 10)], progress: [:], queue: player.queue)
+        let waiting = try #require(inbox.entries.first)
+        let episodeID = try #require(waiting.episode?.id)
+
+        await withCheckedContinuation { changed in
+            let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all { changed.resume() }
+            actions.first { $0.id == "Mark as Played" }!.run()
+            #expect(inbox.entries.isEmpty)
+        }
+        let request = try #require(server.requests(to: "/api/me/progress/\(show.id)/\(episodeID)").first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.jsonBody?["isFinished"] as? Bool == true)
     }
 
     @Test func triageAndUndo() throws {

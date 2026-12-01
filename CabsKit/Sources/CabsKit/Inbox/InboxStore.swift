@@ -105,7 +105,7 @@ public final class InboxStore {
         save()
     }
 
-    /// Played straight from the Inbox: it's in the Queue now.
+    /// Played straight from the Inbox (it's in the Queue now), or marked as played elsewhere.
     func remove(_ id: ProgressKey) {
         entries.removeAll { $0.id == id }
         save()

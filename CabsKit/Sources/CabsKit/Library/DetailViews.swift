@@ -486,7 +486,7 @@ struct PodcastDetailView: View {
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         // The row of buttons stays open after a tap; it closes when the entry is tapped again.
-        EntryActions(entry: entry, player: player, inbox: inbox).all {
+        EntryActions(entry: entry, player: player, inbox: inbox, isPlayed: progress[entry.id]?.isFinished == true).all {
             progress[entry.id] = nil
             Task { await load() }
         }
@@ -511,12 +511,16 @@ private extension Array {
 }
 
 /// What can be done with an episode from its podcast's list or its own screen. In the Queue:
-/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, and Archive if it waits in the Inbox.
+/// Play, Mark as Played, Remove. Not in it: Play, Play Next, Play Last, Mark as Played unless it
+/// was heard to the end, and Archive if it waits in the Inbox. Marking as played tells the
+/// server, so it doesn't matter whether the episode is on this device.
 @MainActor
 struct EntryActions {
     let entry: MediaEntry
     let player: Player
     let inbox: InboxStore
+    /// Heard to the end, as the server last said: there is nothing left to mark.
+    var isPlayed = false
 
     /// `afterChange` runs once the server has heard of a change to where the entry stands:
     /// marked as played, or queued again after having been played.
@@ -531,6 +535,8 @@ struct EntryActions {
             }
         }
         let markPlayed = RowActionBar.Action("Mark as Played", "checkmark") {
+            // Finished, it has nothing left to wait for in the Inbox.
+            inbox.remove(entry.id)
             Task {
                 await player.markPlayed(entry.id).value
                 afterChange()
@@ -541,8 +547,8 @@ struct EntryActions {
                 player.removeFromQueue(entry.id)
             }]
         }
-        // Outside the Queue there is nothing to tick off: it can be played or queued, and,
-        // if it is waiting in the Inbox, taken out of it unheard as the Inbox does.
+        // Outside the Queue it can be played, queued or ticked off, and, if it is waiting in
+        // the Inbox, taken out of it unheard as the Inbox does.
         let archive = inbox.entries.first { $0.id == entry.id }.map { waiting in
             RowActionBar.Action("Archive", "xmark") { inbox.archive(waiting) }
         }
@@ -560,7 +566,7 @@ struct EntryActions {
                     afterChange()
                 }
             },
-        ] + [archive].compactMap(\.self)
+        ] + [isPlayed ? nil : markPlayed, archive].compactMap(\.self)
     }
 }
 
@@ -637,7 +643,7 @@ struct EpisodeDetailView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
-            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox).all { Task { await load() } })
+            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox, isPlayed: progress?.isFinished == true).all { Task { await load() } })
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
         }

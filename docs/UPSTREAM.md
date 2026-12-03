@@ -133,7 +133,7 @@ was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 |---|---|
 | A. Documentation | The differences are real, but they are gaps in a reference that says itself it is out of date. Not bugs, and of little use as an issue. The exception is the third point of item 4, which is server behaviour and can be reported alone. |
 | B. HLS 404 | Real, and reproducible without Cabs. Intended for hls.js, which retries; it breaks players that use the platform's HLS support whenever the first segment is slow. |
-| D. Download list cached | Real, and reproducible with curl. Item 9. Also affects the web app's Download Queue page. Not fixed on `master` (2026-12-03). Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03. The closest earlier report, [#5787](https://github.com/advplyr/audiobookshelf/issues/5787) (fixed by #5788), is a different cache race: a response cached while the cache was being cleared. Here nothing clears it. |
+| D. Download list cached | Real, and reproducible with curl. Item 9. Also affects the web app's Download Queue page. Not fixed on `master` (2026-12-03). Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03, fix proposed in [#5803](https://github.com/advplyr/audiobookshelf/pull/5803). The closest earlier report, [#5787](https://github.com/advplyr/audiobookshelf/issues/5787) (fixed by #5788), is a different cache race: a response cached while the cache was being cleared. Here nothing clears it. |
 
 ### A. Documentation (advplyr/audiobookshelf; the API docs repository has issues turned off)
 
@@ -206,7 +206,7 @@ playback updates twice a second); not yet reduced to a small project.
 
 ### D. Server behaviour (advplyr/audiobookshelf)
 
-Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03, with the control run and the web app's Download Queue page added. The draft below is what it grew from.
+Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03, fixed by [#5803](https://github.com/advplyr/audiobookshelf/pull/5803) (not yet merged), with the control run and the web app's Download Queue page added. The draft below is what it grew from.
 
 > **`GET /api/libraries/:id/episode-downloads` is served from the API cache, so it misses downloads in progress**
 >

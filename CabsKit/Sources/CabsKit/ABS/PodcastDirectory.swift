@@ -346,7 +346,8 @@ extension APIClient {
     /// The episodes of the podcast the server is fetching or about to, each by what tells it
     /// from the others of its feed (`FeedEpisode.key`). From the library's download queue
     /// ("Get a Library's Podcast Episode Downloads"), which, unlike the podcast's own,
-    /// includes the episode being fetched right now.
+    /// includes the episode being fetched right now. The server may answer from its cache, as
+    /// things stood before a download began (docs/UPSTREAM.md, item 9).
     func episodeDownloads(of podcast: LibraryItem) async throws -> [String] {
         struct Payload: Decodable {
             struct Download: Decodable {

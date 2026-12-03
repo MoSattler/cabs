@@ -75,6 +75,20 @@ Checked against Audiobookshelf 2.38.0.
    | 3 h Opus | 1:00:00 | about 2.6 s | failed 10 of 10 |
 
    Cabs reports the failure; playing again works once the segment exists.
+9. **`GET /api/libraries/<id>/episode-downloads`** is documented as the download in progress
+   and the queue. The server answers it from its response cache (`ApiCacheManager`, mounted on
+   every `GET /api/libraries/…`), which is cleared only when the database changes. Asking for a
+   download (`POST /api/podcasts/<id>/download-episodes`), starting it or failing it doesn't
+   change the database, so for as long as the download runs the answer can be the one from
+   before it began: nothing downloading. Measured on 2.38.0 in Docker: an 8 second download,
+   polled every second, was never listed. The episode being added clears the cache, so the
+   list catches up once a download succeeds, never when one fails.
+
+   Cabs therefore takes an episode's absence from the list as no sign the server is done. What
+   it asked for counts as failed only once the list has shown it and then lost it without the
+   episode arriving, or after 10 minutes without it arriving ("Your server hasn't fetched this
+   episode yet."). Up to 1.5.0 it read the stale list as "done": the episode was reported as
+   failed, and when it arrived it went to the Inbox instead of the Queue.
 
 ## Why Cabs has the server convert Ogg and Opus
 
@@ -112,13 +126,14 @@ Cabs no longer waits for it: every value is a seek, one at a time (`Scrubbing`).
 ## Proposed upstream reports
 
 Not filed. Each claim was checked three ways: against a running 2.38.0, against the server source
-at tag `v2.38.0`, and against the full source of the API reference. No existing report of either
+at tag `v2.38.0`, and against the full source of the API reference. No existing report of any
 was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 
 | Report | Verdict |
 |---|---|
 | A. Documentation | The differences are real, but they are gaps in a reference that says itself it is out of date. Not bugs, and of little use as an issue. The exception is the third point of item 4, which is server behaviour and can be reported alone. |
 | B. HLS 404 | Real, and reproducible without Cabs. Intended for hls.js, which retries; it breaks players that use the platform's HLS support whenever the first segment is slow. |
+| D. Download list cached | Real, and reproducible with curl. Item 9. No existing report found (searched 2026-12-03). |
 
 ### A. Documentation (advplyr/audiobookshelf; the API docs repository has issues turned off)
 
@@ -188,3 +203,22 @@ playback updates twice a second); not yet reduced to a small project.
 > neither, though their values still reach the binding.
 >
 > **Expected:** each drag begins with `true` and ends with `false`, as documented.
+
+### D. Server behaviour (advplyr/audiobookshelf)
+
+> **`GET /api/libraries/:id/episode-downloads` is served from the API cache, so it misses downloads in progress**
+>
+> **Steps:** 2.38.0 in Docker. Call `GET /api/libraries/<podcast library>/episode-downloads`
+> (`{"queue":[]}`). Then `POST /api/podcasts/<podcast>/download-episodes` with an episode from
+> its feed that takes a few seconds to download, and call the first request again every second.
+>
+> **Result:** `{"queue":[]}` for the whole download; `currentDownload` never appears. The
+> response is current again only after the episode has been added.
+>
+> **Cause:** `ApiRouter` puts `apiCacheManager.middleware` on every `GET /^\/libraries/`, and
+> `ApiCacheManager` clears its entries on database hooks. The download queue lives in
+> `PodcastManager` memory; queueing, starting or failing a download writes nothing to the
+> database, so the cached answer stays.
+>
+> **Expected:** the endpoint reflects `PodcastManager.getDownloadQueueDetails` at the time of
+> the request, e.g. by leaving `/libraries/:id/episode-downloads` out of the cache.

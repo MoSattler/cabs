@@ -42,15 +42,19 @@ import Testing
         #expect(feed[4].key == "g5" && feedEpisode("No id", url: "https://example.com/6.mp3?x=1").key == "https://example.com/6.mp3")
     }
 
-    /// The stub's server: `arrived` set means the download is done and the episode is there.
-    private func server(arrived: Flag, failing: Flag = Flag()) -> StubServer {
+    /// The stub's server: until `arrived` is set it is downloading the episode with feed id
+    /// `fetching`; once it is set the download is over and episode 88 is there. `stale` lists
+    /// nothing all along, as the server does when it answers from its cache.
+    private func server(arrived: Flag, failing: Flag = Flag(), fetching: String = "feed-88", stale: Bool = false) -> StubServer {
         let item = show
         return StubServer { request in
             switch (request.httpMethod ?? "GET", request.url!.path()) {
             case ("POST", "/api/podcasts/\(item.id)/download-episodes"):
                 return failing.isSet ? (403, Data()) : (200, Data())
             case ("GET", "/api/libraries/\(item.libraryId)/episode-downloads"):
-                let busy: [String: Any] = arrived.isSet ? ["queue": []] : ["currentDownload": ["libraryItemId": item.id], "queue": []]
+                let busy: [String: Any] = arrived.isSet || stale
+                    ? ["queue": []]
+                    : ["currentDownload": ["libraryItemId": item.id, "guid": fetching], "queue": []]
                 return (200, StubServer.json(busy))
             case ("GET", "/api/items/\(item.id)"):
                 // Episode 88 is the one being fetched: on the server only once it has arrived.
@@ -99,6 +103,25 @@ import Testing
         #expect(sent.first?["guid"] as? String == "feed-88", "the episode goes to the server as the feed has it")
     }
 
+    @Test func waitsForTheEpisodeWhenTheServersListLeavesItOut() async throws {
+        // The server's list predates the request and says nothing is downloading.
+        let arrived = Flag()
+        let server = server(arrived: arrived, stale: true)
+        let (fetcher, player) = fetcher(server)
+        let wanted = feedEpisode("Ep. 88: The Sound of a Dead Mall", guid: "feed-88", url: "https://example.com/88.mp3")
+
+        let fetching = Task { await fetcher.fetch(wanted, of: show, then: .queue(.last)) }
+        let downloads = "/api/libraries/\(show.libraryId)/episode-downloads"
+        for _ in 0..<100 where server.requests(to: downloads).count < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.requests(to: downloads).count >= 4)
+        #expect(fetcher.state(of: wanted, in: show.id) == .fetching, "an empty list is no sign the server is done")
+
+        arrived.set()
+        await fetching.value
+        #expect(fetcher.state(of: wanted, in: show.id) == nil)
+        #expect(player.queue.entries.map(\.title) == ["Ep. 88: The Sound of a Dead Mall"])
+    }
+
     @Test func followsWhatTheServerFetchesByItself() async throws {
         // Just subscribed: the server is fetching the newest episode, unasked.
         let arrived = Flag()
@@ -131,14 +154,22 @@ import Testing
     }
 
     @Test func saysWhenTheServerCouldNotGetIt() async throws {
-        // The server is done, and the episode is not among its episodes.
+        // The server lists the download, then is done without the episode among its episodes.
         let arrived = Flag()
-        arrived.set()
-        let (fetcher, player) = fetcher(server(arrived: arrived))
+        let (fetcher, player) = fetcher(server(arrived: arrived, fetching: "feed-x"))
         let lost = feedEpisode("Never arrives", guid: "feed-x", url: "https://example.com/x.mp3")
-        await fetcher.fetch(lost, of: show, then: .queue(.next))
+        let fetching = Task { await fetcher.fetch(lost, of: show, then: .queue(.next)) }
+        for _ in 0..<100 where fetcher.incoming[show.id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        arrived.set()
+        await fetching.value
         #expect(fetcher.state(of: lost, in: show.id) == .failed("Your server couldn't download this episode."))
         #expect(player.queue.entries.isEmpty)
+
+        // The list never shows it, and it doesn't come.
+        let (waiting, _) = self.fetcher(server(arrived: Flag(), stale: true))
+        waiting.patience = .milliseconds(100)
+        await waiting.fetch(lost, of: show, then: .queue(.next))
+        #expect(waiting.state(of: lost, in: show.id) == .failed("Your server hasn't fetched this episode yet."))
 
         // The server refuses to download at all (not an admin).
         let failing = Flag()

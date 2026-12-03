@@ -133,7 +133,7 @@ was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 |---|---|
 | A. Documentation | The differences are real, but they are gaps in a reference that says itself it is out of date. Not bugs, and of little use as an issue. The exception is the third point of item 4, which is server behaviour and can be reported alone. |
 | B. HLS 404 | Real, and reproducible without Cabs. Intended for hls.js, which retries; it breaks players that use the platform's HLS support whenever the first segment is slow. |
-| D. Download list cached | Real, and reproducible with curl. Item 9. No existing report found (searched 2026-12-03). |
+| D. Download list cached | Real, and reproducible with curl. Item 9. Also affects the web app's Download Queue page. Not fixed on `master` (2026-12-03); not reported. The closest, [#5787](https://github.com/advplyr/audiobookshelf/issues/5787) (fixed by #5788), is a different cache race: a response cached while the cache was being cleared. Here nothing clears it. |
 
 ### A. Documentation (advplyr/audiobookshelf; the API docs repository has issues turned off)
 
@@ -213,7 +213,13 @@ playback updates twice a second); not yet reduced to a small project.
 > its feed that takes a few seconds to download, and call the first request again every second.
 >
 > **Result:** `{"queue":[]}` for the whole download; `currentDownload` never appears. The
-> response is current again only after the episode has been added.
+> response is current again only after the episode has been added. Asked at the same moments,
+> a URL the cache hasn't seen (the same path with any query string) does list the download.
+>
+> **Affects:** the web app's Download Queue page (`pages/library/_library/podcast/download-queue.vue`)
+> reads this endpoint when it opens and relies on socket events after that. Opened once while
+> idle, then again during a download, it shows nothing downloading. Third-party clients that
+> poll the endpoint never see downloads in progress.
 >
 > **Cause:** `ApiRouter` puts `apiCacheManager.middleware` on every `GET /^\/libraries/`, and
 > `ApiCacheManager` clears its entries on database hooks. The download queue lives in

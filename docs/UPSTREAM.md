@@ -87,7 +87,7 @@ Checked against Audiobookshelf 2.38.0.
    Cabs therefore takes an episode's absence from the list as no sign the server is done. What
    it asked for counts as failed only once the list has shown it and then lost it without the
    episode arriving, or after 10 minutes without it arriving ("Your server hasn't fetched this
-   episode yet."). Up to 1.5.0 it read the stale list as "done": the episode was reported as
+   episode yet."). Reported as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802). Up to 1.5.0 it read the stale list as "done": the episode was reported as
    failed, and when it arrived it went to the Inbox instead of the Queue.
 
 ## Why Cabs has the server convert Ogg and Opus
@@ -125,7 +125,7 @@ Cabs no longer waits for it: every value is a seek, one at a time (`Scrubbing`).
 
 ## Proposed upstream reports
 
-Not filed. Each claim was checked three ways: against a running 2.38.0, against the server source
+Not filed, except D. Each claim was checked three ways: against a running 2.38.0, against the server source
 at tag `v2.38.0`, and against the full source of the API reference. No existing report of any
 was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 
@@ -133,7 +133,7 @@ was found in `advplyr/audiobookshelf` or `advplyr/audiobookshelf-app`.
 |---|---|
 | A. Documentation | The differences are real, but they are gaps in a reference that says itself it is out of date. Not bugs, and of little use as an issue. The exception is the third point of item 4, which is server behaviour and can be reported alone. |
 | B. HLS 404 | Real, and reproducible without Cabs. Intended for hls.js, which retries; it breaks players that use the platform's HLS support whenever the first segment is slow. |
-| D. Download list cached | Real, and reproducible with curl. Item 9. Also affects the web app's Download Queue page. Not fixed on `master` (2026-12-03); not reported. The closest, [#5787](https://github.com/advplyr/audiobookshelf/issues/5787) (fixed by #5788), is a different cache race: a response cached while the cache was being cleared. Here nothing clears it. |
+| D. Download list cached | Real, and reproducible with curl. Item 9. Also affects the web app's Download Queue page. Not fixed on `master` (2026-12-03). Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03. The closest earlier report, [#5787](https://github.com/advplyr/audiobookshelf/issues/5787) (fixed by #5788), is a different cache race: a response cached while the cache was being cleared. Here nothing clears it. |
 
 ### A. Documentation (advplyr/audiobookshelf; the API docs repository has issues turned off)
 
@@ -205,6 +205,8 @@ playback updates twice a second); not yet reduced to a small project.
 > **Expected:** each drag begins with `true` and ends with `false`, as documented.
 
 ### D. Server behaviour (advplyr/audiobookshelf)
+
+Filed as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802) on 2026-12-03, with the control run and the web app's Download Queue page added. The draft below is what it grew from.
 
 > **`GET /api/libraries/:id/episode-downloads` is served from the API cache, so it misses downloads in progress**
 >

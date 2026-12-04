@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Inbox tab: new books and episodes, laid out after Castro's. Tap one to open its actions:
-/// Play, Play Next, Play Last, Mark as Played, Archive. Every triage can be undone for a few seconds.
+/// Play, Play Next, Play Last, Mark as Played, Archive. Each takes it out of the Inbox and opens
+/// the next one's actions. Every triage can be undone for a few seconds.
 struct InboxView: View {
     let client: APIClient
     let refresh: () async -> Void
@@ -93,6 +94,11 @@ struct InboxView: View {
     }
 
     private func act(_ action: Action, on entry: MediaEntry) {
+        // Triaging the open entry opens the one below it once it has gone.
+        let entries = inbox.visibleEntries(hiding: player.queue)
+        let next = expanded == entry.id
+            ? entries.firstIndex(of: entry).flatMap { entries.indices.contains($0 + 1) ? entries[$0 + 1].id : nil }
+            : nil
         // The entry and its actions leave the list together, in one movement.
         withAnimation(.snappy(duration: 0.25)) {
             expanded = nil
@@ -110,6 +116,10 @@ struct InboxView: View {
             case .archive:
                 inbox.archive(entry)
             }
+        } completion: {
+            // Unless another entry was tapped meanwhile.
+            guard let next, expanded == nil else { return }
+            withAnimation(.snappy(duration: 0.25)) { expanded = next }
         }
     }
 

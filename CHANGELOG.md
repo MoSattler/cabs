@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0](https://github.com/MoSattler/cabs/compare/v1.5.0...v1.6.0) (2026-12-05)
+
+
+### Features
+
+* Open the next item's actions in the Inbox once you've triaged the one above it ([dd6dad4](https://github.com/MoSattler/cabs/commit/dd6dad4ffeb96e1810ad3dcf06dee11374f1830c))
+
+
+### Bug Fixes
+
+* Put an episode you queue from a podcast's page in the Queue once your server has it, not the Inbox ([e233535](https://github.com/MoSattler/cabs/commit/e2335351c16bd3ac0119add2fbf35c8cd30f97d2))
+* Show books and podcasts added to or removed from your server when you come back to Cabs ([#28](https://github.com/MoSattler/cabs/issues/28)) ([73a8dc1](https://github.com/MoSattler/cabs/commit/73a8dc1536d80d7193abfdd52699395adf5df33e))
+
 ## [1.5.0](https://github.com/MoSattler/cabs/compare/v1.4.0...v1.5.0) (2026-12-01)
 
 

@@ -12,6 +12,7 @@ struct LibraryView: View {
     /// Podcasts until something else is chosen; kept between launches.
     @AppStorage("libraryKind") private var kind = LibraryModel.Kind.podcasts
     @Environment(Player.self) private var player
+    @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel, client: APIClient) {
         self.app = app
@@ -26,6 +27,9 @@ struct LibraryView: View {
                 .refreshable { await model.load() }
                 .task {
                     if !model.hasLoaded { await model.load() }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, model.hasLoaded { Task { await model.load() } }
                 }
                 .navigationTitle("Library")
                 #if os(iOS)

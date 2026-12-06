@@ -5,6 +5,8 @@ import SwiftUI
 struct LibraryView: View {
     let app: AppModel
     let client: APIClient
+    /// The tab's screens, kept by the tabs so the others can open a podcast here.
+    let path: Binding<NavigationPath>
 
     @State private var model: LibraryModel
     @State private var query = ""
@@ -14,14 +16,15 @@ struct LibraryView: View {
     @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel, client: APIClient) {
+    init(app: AppModel, client: APIClient, path: Binding<NavigationPath>) {
         self.app = app
         self.client = client
+        self.path = path
         _model = State(initialValue: LibraryModel(client: client))
     }
 
     var body: some View {
-        TabStack(client: client) {
+        TabStack(client: client, path: path) {
             content
                 .background(Theme.background)
                 .refreshable { await model.load() }

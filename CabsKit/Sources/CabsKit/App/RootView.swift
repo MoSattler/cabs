@@ -35,6 +35,7 @@ struct MainTabView: View {
     /// Counts the times the player finished opening or closing.
     @State private var playerSettled = 0
     @State private var tab = Tab.queue
+    @State private var libraryPath = NavigationPath()
 
     enum Tab { case queue, inbox, library, search }
     @Environment(\.scenePhase) private var scenePhase
@@ -45,22 +46,25 @@ struct MainTabView: View {
         TabView(selection: $tab) {
             QueueView(client: client, sync: session.syncQueue) { tab = .library }
                 .miniPlayerInset(client: client) { showsPlayer = true }
+                .environment(\.openInLibrary, openInLibrary)
                 .tabItem { Label("Queue", systemImage: Theme.queueSymbol) }
                 .tag(Tab.queue)
 
             InboxView(client: client, refresh: session.refresh)
                 .miniPlayerInset(client: client) { showsPlayer = true }
+                .environment(\.openInLibrary, openInLibrary)
                 .tabItem { Label("Inbox", systemImage: "tray") }
                 .tag(Tab.inbox)
                 .badge(session.inbox.visibleEntries(hiding: session.queue).count)
 
-            LibraryView(app: app, client: client)
+            LibraryView(app: app, client: client, path: $libraryPath)
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .tabItem { Label("Library", systemImage: "books.vertical") }
                 .tag(Tab.library)
 
             SearchView(client: client)
                 .miniPlayerInset(client: client) { showsPlayer = true }
+                .environment(\.openInLibrary, openInLibrary)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
         }
@@ -101,5 +105,11 @@ struct MainTabView: View {
         } message: {
             Text(player.errorMessage ?? "")
         }
+    }
+
+    /// A podcast opened from another tab: the Library shows it on top of its list.
+    private func openInLibrary(_ podcast: LibraryItem) {
+        libraryPath = NavigationPath([podcast])
+        tab = .library
     }
 }

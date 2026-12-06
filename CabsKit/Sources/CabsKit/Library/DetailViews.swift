@@ -579,9 +579,23 @@ struct EpisodeDetailView: View {
 
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
+    @Environment(\.openInLibrary) private var openInLibrary
     @State private var progress: MediaProgress?
 
     private var entry: MediaEntry { MediaEntry(item: podcast, episode: episode) }
+
+    private var podcastRow: some View {
+        HStack(spacing: 14) {
+            CoverView(item: podcast, client: client, pixelWidth: 200, cornerRadius: 6)
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(podcast.title).font(.headline)
+                if let author = podcast.author {
+                    Text(author).font(.subheadline).foregroundStyle(Theme.secondary)
+                }
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -620,19 +634,14 @@ struct EpisodeDetailView: View {
                         }
                     }
                 }
-                NavigationLink(value: podcast) {
-                    HStack(spacing: 14) {
-                        CoverView(item: podcast, client: client, pixelWidth: 200, cornerRadius: 6)
-                            .frame(width: 44, height: 44)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(podcast.title).font(.headline)
-                            if let author = podcast.author {
-                                Text(author).font(.subheadline).foregroundStyle(Theme.secondary)
-                            }
-                        }
-                    }
+                // The podcast lives in the Library: from another tab it opens there.
+                if let openInLibrary {
+                    Button { openInLibrary(podcast) } label: { podcastRow }
+                        .buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: podcast) { podcastRow }
+                        .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 DescriptionText(plain: nil, html: episode.description, links: true)
                     .font(.body)
                     .lineSpacing(4)

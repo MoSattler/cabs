@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/MoSattler/cabs/compare/v1.6.0...v1.7.0) (2026-12-06)
+
+
+### Features
+
+* Open a podcast from an episode in the Library, not in the tab you came from ([#29](https://github.com/MoSattler/cabs/issues/29)) ([70d05d8](https://github.com/MoSattler/cabs/commit/70d05d83493834e66230dd87187329368af8b79a))
+
 ## [1.6.0](https://github.com/MoSattler/cabs/compare/v1.5.0...v1.6.0) (2026-12-05)
 
 

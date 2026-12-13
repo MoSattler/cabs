@@ -16,7 +16,15 @@ Cabs connects only to the Audiobookshelf server the user signs in to. Podcast se
 5. Regions
 Cabs works the same in every region. Its content comes from the user's server, not from the app.
 
-6. Regulated industries and third-party material
-Not applicable. Cabs provides no content of its own and is not in a regulated industry. The demo server holds public-domain material only.
+6. Third-party content and rights (Guideline 5.2.3)
+Cabs provides no content, catalogue or streaming service of its own and is not in a regulated industry. It does not access any commercial audio or video service. Everything it lists and plays is a file on the user's own Audiobookshelf server, put there by whoever runs it.
+Downloads come only from that server, for offline listening. They stay inside the app, cannot be exported or shared, and are deleted when the item is finished.
+Subscribing to a podcast tells the server to follow the public RSS feed its publisher provides for podcast apps. Cabs does not host, alter or redistribute any podcast.
+Audiobookshelf is published under the GPL-3.0 licence, and its API is public and documented for third-party clients: https://github.com/advplyr/audiobookshelf and https://api.audiobookshelf.org
+Cabs contains no Audiobookshelf code. Its own source is public under the MIT licence: https://github.com/MoSattler/cabs
+The demo server holds public-domain material only.
+
+7. Business model (Guideline 2.1(b))
+Cabs is free, with no in-app purchases, subscriptions or ads. Nothing is paid for inside or outside the app, and Audiobookshelf is free software.
 
 App Transport Security: NSAllowsArbitraryLoads is set because many self-hosted servers run on a home network or a custom domain without https. The sign-in screen warns before a password is sent over http.

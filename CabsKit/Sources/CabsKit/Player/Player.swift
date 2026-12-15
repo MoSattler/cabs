@@ -118,6 +118,8 @@ public final class Player {
     private var sleepExtension = SleepExtension()
     /// Says a sentence to the listener; nothing where there is no speech (tests, the Mac).
     var announce: (String) async -> Void = { _ in }
+    /// Called after an entry the server no longer has was dropped (the session clears the Inbox).
+    var onDrop: (ProgressKey) -> Void = { _ in }
     #if os(iOS)
     private let announcer = Announcer()
     #endif
@@ -272,6 +274,11 @@ public final class Player {
             nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
             loadChapterArt(for: key)
         } catch {
+            // A 404 can also mean a book without audio, so the server is asked whether it is gone.
+            if case CabsError.server(status: 404, _) = error, (try? await client.exists(key)) == false {
+                await drop(key)
+                return
+            }
             Logger.playback.error("Couldn't play \(key.logID, privacy: .public): \(error.logDescription, privacy: .public)")
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -433,6 +440,16 @@ public final class Player {
             guard let progress = try? await client.mediaProgress()[key], progress.isInProgress else { return }
             try? await client.removeFromContinueListening(progressID: progress.id)
         }
+    }
+
+    /// Drops an entry the server no longer has: it stops if it is the one loaded here, and leaves
+    /// the Queue, and with it the device.
+    func drop(_ key: ProgressKey) async {
+        Logger.playback.notice("Dropped \(key.logID, privacy: .public): the server no longer has it")
+        if currentKey == key { await stop() }
+        reopening.remove(key)
+        queue.remove(key)
+        onDrop(key)
     }
 
     /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is

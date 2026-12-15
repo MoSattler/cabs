@@ -92,13 +92,13 @@ Rules that keep it simple:
 - **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
-- **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.
+- **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. What the server no longer has leaves the Queue, the Inbox and the device: each sync asks about every entry, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
 
 ## Inbox rules
 
 - "New" = a book or episode whose `addedAt` (server time) is after the **watermark**: the newest `addedAt` seen at the last check. The first check only sets it, so the Inbox starts empty instead of holding the whole library, and server time avoids clock skew. Each check looks at the newest 50 per library.
-- An item leaves the Inbox when it is queued, archived, started, or finished anywhere.
+- An item leaves the Inbox when it is queued, archived, started, finished anywhere, or removed from the server.
 - Per-show routing applies at detection time: Inbox (default), Queue (append), or Archive.
 - Detection runs on launch and on foreground. A background refresh task (`BGAppRefreshTask`) is still to do.
 - Every triage can be undone for a few seconds.

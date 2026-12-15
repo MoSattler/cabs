@@ -24,6 +24,7 @@ here and reported upstream instead of being patched over in the app.
 | Start a session, sync it, close it | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" |
 | Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
 | Bookmarks | API reference, "Create a Bookmark", "Remove a Bookmark" |
+| Notice a book or episode removed from the server: 404 from `GET /api/items/<item>` or `GET /api/podcasts/<item>/episode/<episode>` | API reference, "Get a Library Item", "Get a Podcast Episode" |
 | Direct-play audio from `/public/session/<session>/track/<index>` | Not in the API reference. Added to the server for players in [#4263](https://github.com/advplyr/audiobookshelf/pull/4263); the official apps use it on servers ≥ 2.22 |
 | Transcoded audio from the track's `contentUrl` (an HLS playlist), played by AVPlayer as is | API reference (`contentUrl`, Stream schema); same as the official iOS app |
 | Downloads from `/api/items/<item>/file/<ino>/download`, after checking `permissions.download` | Not in the API reference; the official apps use it |

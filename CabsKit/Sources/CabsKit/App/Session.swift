@@ -59,6 +59,8 @@ public final class Session: Identifiable {
         fetcher.onArrival = { [weak self] in await self?.refresh() }
         // Everything in the Queue is on the device, as in Castro.
         queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
+        // What the server no longer has leaves the Inbox too.
+        player.onDrop = { [weak self] in self?.inbox.remove($0) }
         keepQueueDownloaded()
     }
 
@@ -71,13 +73,15 @@ public final class Session: Identifiable {
         try? await inbox.refresh(client: client, queue: queue, progress: progress)
     }
 
-    /// Brings the Queue in line with the server, which owns progress: what is finished leaves,
-    /// and what is in progress (started here or anywhere else) is in the Queue. Returns the
-    /// server's progress, or nil when it can't be reached.
+    /// Brings the Queue in line with the server, which owns progress and what exists: what the
+    /// server no longer has leaves the Queue and the Inbox, what is finished leaves, and what is
+    /// in progress (started here or anywhere else) is in the Queue. Returns the server's
+    /// progress, or nil when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
         await player.reopenQueued()
         guard let progress = try? await client.mediaProgress() else { return nil }
+        await dropRemoved()
         queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
         let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
         // The server's list is cut at `limit`, newest first; every unfinished record covers it.
@@ -86,6 +90,25 @@ public final class Session: Identifiable {
             queue.add(inProgress: arrivals, playing: player.currentKey)
         }
         return progress
+    }
+
+    /// Asks the server about every entry of the Queue and the Inbox at once. One it no longer has
+    /// leaves both; one it can't answer for stays.
+    private func dropRemoved() async {
+        let client = self.client
+        let removed = await withTaskGroup(of: ProgressKey?.self) { group in
+            for key in Set(queue.entries.map(\.id) + inbox.entries.map(\.id)) {
+                group.addTask { (try? await client.exists(key)) == false ? key : nil }
+            }
+            var removed: [ProgressKey] = []
+            for await key in group {
+                if let key { removed.append(key) }
+            }
+            return removed
+        }
+        for key in removed {
+            await player.drop(key)
+        }
     }
 
     private func keepQueueDownloaded() {

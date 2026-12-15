@@ -77,6 +77,18 @@ public actor APIClient {
         try await send("api/items/\(id)", query: [URLQueryItem(name: "expanded", value: "1")]).decode(LibraryItem.self)
     }
 
+    /// Whether the book or episode is still on the server ("Get a Library Item", "Get a Podcast
+    /// Episode"): false once it was removed there, which the server answers with a 404.
+    public func exists(_ key: ProgressKey) async throws -> Bool {
+        let path = key.episodeID.map { "api/podcasts/\(key.itemID)/episode/\($0)" } ?? "api/items/\(key.itemID)"
+        do {
+            _ = try await send(path)
+            return true
+        } catch CabsError.server(status: 404, _) {
+            return false
+        }
+    }
+
     /// All of the signed-in user's progress, keyed by book or episode.
     public func mediaProgress() async throws -> [ProgressKey: MediaProgress] {
         let progress = try await send("api/me").decode(MePayload.self).mediaProgress

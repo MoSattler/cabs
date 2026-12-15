@@ -131,10 +131,13 @@ extension Fixture {
 @MainActor
 @Suite struct QueueSyncTests {
     /// An account 60 s into Pride and Prejudice (the "me" fixture). `hidden` is set once that
-    /// book has been removed from Continue Listening.
-    private func server(hidden: Flag = Flag()) -> StubServer {
+    /// book has been removed from Continue Listening. Every book and episode is on the server
+    /// except those with an id in `removed`.
+    private func server(hidden: Flag = Flag(), removed: [String] = []) -> StubServer {
         StubServer { request in
             switch request.url!.path() {
+            case let path where path.hasPrefix("/api/items/") || path.hasPrefix("/api/podcasts/"):
+                return removed.contains { path.hasSuffix("/\($0)") } ? (404, Data()) : (200, Data())
             case "/api/me":
                 var me = try JSONSerialization.jsonObject(with: Fixture.data("me")) as! [String: Any]
                 var progress = me["mediaProgress"] as! [[String: Any]]
@@ -213,6 +216,7 @@ extension Fixture {
             record[0]["isFinished"] = !reopened.isSet
             switch (request.httpMethod ?? "GET", request.url!.path()) {
             case ("GET", "/api/me"): return (200, StubServer.json(["mediaProgress": record]))
+            case ("GET", "/api/items/\(pride.id)"): return (200, Data())
             case (_, "/api/me/progress/\(pride.id)") where down.isSet: return (503, Data())
             case ("GET", "/api/me/progress/\(pride.id)"): return (200, StubServer.json(record[0]))
             case ("PATCH", "/api/me/progress/\(pride.id)"):
@@ -252,6 +256,46 @@ extension Fixture {
         #expect(server.requests.allSatisfy { $0.httpMethod != "PATCH" })
     }
 
+    /// The server owns what exists: what it no longer has leaves the Queue and the Inbox.
+    @Test func whatTheServerNoLongerHasLeaves() async throws {
+        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+        let show = try Fixture.decode(LibraryItem.self, "podcast-expanded")
+        let episodes = try #require(show.media.episodes)
+        let server = server(removed: [moby.id, episodes[0].id])
+        let session = session(server)
+        session.queue.add(moby, at: .last)
+        session.queue.add(show, episode: episodes[1], at: .last)
+        session.inbox.file([], progress: [:], queue: session.queue)
+        session.inbox.file([(MediaEntry(item: show, episode: episodes[0]), 1)], progress: [:], queue: session.queue)
+        #expect(session.inbox.entries.count == 1)
+
+        await session.syncQueue()
+        #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice", episodes[1].title])
+        #expect(session.inbox.entries.isEmpty)
+    }
+
+    /// Playing something the server no longer has takes it off the Queue and the Inbox without a
+    /// word, wherever it was played from. A book that is still there says why it can't play.
+    @Test func playingWhatTheServerNoLongerHasDropsIt() async throws {
+        let books = try Fixture.decode(ItemsPage.self, "items-page").results
+        let study = books[1], moby = books[2]
+        let server = StubServer { request in
+            request.httpMethod == "GET" && request.url!.path() == "/api/items/\(study.id)" ? (200, Data()) : (404, Data())
+        }
+        let session = session(server)
+        session.inbox.file([], progress: [:], queue: session.queue)
+        session.inbox.file([(MediaEntry(item: moby, episode: nil), 1)], progress: [:], queue: session.queue)
+
+        await session.player.play(moby)
+        #expect(session.player.errorMessage == nil)
+        #expect(session.queue.entries.isEmpty)
+        #expect(session.inbox.entries.isEmpty)
+
+        await session.player.play(study)
+        #expect(session.player.errorMessage != nil)
+        #expect(session.queue.entries.map(\.title) == ["A Study in Scarlet"])
+    }
+
     @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
         let server = server()
         let session = session(server)
@@ -289,6 +333,21 @@ extension LiveServerTests {
         await session.syncQueue()
         #expect(session.queue.contains(key), "listened to again: back")
         await session.player.removeFromQueue(key).value
+    }
+
+    /// The server says which books and episodes it no longer has.
+    @Test func theServerSaysWhatIsGone() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        let podcasts = try #require(try await client.libraries().first { $0.mediaType == .podcast })
+        let show = try #require(try await client.allItems(in: podcasts.id).first { $0.title == "Field Notes Radio" })
+        let episode = try #require(try await client.item(show.id).media.episodes?.first)
+
+        #expect(try await client.exists(ProgressKey(itemID: show.id)))
+        #expect(try await client.exists(ProgressKey(itemID: show.id, episodeID: episode.id)))
+        #expect(try await !client.exists(ProgressKey(itemID: show.id, episodeID: "ep_gone")))
+        #expect(try await !client.exists(ProgressKey(itemID: "li_gone")))
+        #expect(try await !client.exists(ProgressKey(itemID: "li_gone", episodeID: episode.id)))
     }
 
     /// An episode heard to the end goes back in the Queue: the server then has it unfinished

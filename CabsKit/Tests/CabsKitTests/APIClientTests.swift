@@ -14,6 +14,25 @@ import Testing
         #expect(server.requests.map(\.bearer) == ["access-1"])
     }
 
+    @Test func onlyA404SaysSomethingIsGone() async throws {
+        let server = StubServer { request in
+            switch request.url!.path() {
+            case "/api/items/li_book", "/api/podcasts/li_show/episode/ep_kept": (200, Data())
+            case "/api/podcasts/li_show/episode/ep_down": (503, Data())
+            default: (404, Data("Not Found".utf8))
+            }
+        }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+
+        #expect(try await client.exists(ProgressKey(itemID: "li_book")))
+        #expect(try await !client.exists(ProgressKey(itemID: "li_gone")))
+        #expect(try await client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_kept")))
+        #expect(try await !client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_gone")))
+        await #expect(throws: CabsError.server(status: 503)) {
+            try await client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_down"))
+        }
+    }
+
     @Test func expiredTokenIsRefreshedAndRequestRetried() async throws {
         let server = RefreshScenario()
         let store = InMemoryCredentialStore(server.stub.credentials())

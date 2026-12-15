@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.1](https://github.com/MoSattler/cabs/compare/v1.7.0...v1.7.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* Take episodes and books off the Queue and Inbox once they're gone from your server ([79a0b38](https://github.com/MoSattler/cabs/commit/79a0b38a80316f139e346f7911656ef75c602b05))
+
+
+### Performance Improvements
+
+* Ask your server once per refresh, not up to three times at launch ([9ccb585](https://github.com/MoSattler/cabs/commit/9ccb58520c335685dca157349cc1aa259d61a7b6)), closes [#33](https://github.com/MoSattler/cabs/issues/33)
+
 ## [1.7.0](https://github.com/MoSattler/cabs/compare/v1.6.0...v1.7.0) (2026-12-06)
 
 

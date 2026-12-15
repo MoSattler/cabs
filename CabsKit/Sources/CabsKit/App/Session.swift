@@ -25,6 +25,10 @@ public final class Session: Identifiable {
     let fetcher: EpisodeFetcher
     /// A stable id for this install, so the server sees one device across launches.
     let deviceID: String
+    /// The refresh and the sync under way. One asked for meanwhile waits for it instead of
+    /// asking the server again.
+    private var refreshing: Task<Void, Never>?
+    private var syncing: Task<[ProgressKey: MediaProgress]?, Never>?
 
     init(client: APIClient, storage: Storage) {
         self.client = client
@@ -55,8 +59,12 @@ public final class Session: Identifiable {
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
         feeds = PodcastFeeds(client: client)
         fetcher = EpisodeFetcher(client: client, player: player)
-        // An episode the server was fetching is there: into the Inbox, without being asked.
-        fetcher.onArrival = { [weak self] in await self?.refresh() }
+        // An episode the server was fetching is there: into the Inbox, without being asked. A
+        // refresh under way may have looked before it arrived, so this one looks again after it.
+        fetcher.onArrival = { [weak self] in
+            await self?.refreshing?.value
+            await self?.refresh()
+        }
         // Everything in the Queue is on the device, as in Castro.
         queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
         // What the server no longer has leaves the Inbox too.
@@ -67,10 +75,16 @@ public final class Session: Identifiable {
     /// On launch and whenever the app comes to the front: sends what was listened to offline,
     /// then looks for new books and episodes. Offline, both simply wait for the next time.
     func refresh() async {
-        await outbox.flush(client: client, deviceID: deviceID)
-        guard let progress = await syncQueue() else { return }
-        outbox.remember(progress, for: downloads.keys)
-        try? await inbox.refresh(client: client, queue: queue, progress: progress)
+        if let refreshing { return await refreshing.value }
+        let run = Task {
+            defer { refreshing = nil }
+            await outbox.flush(client: client, deviceID: deviceID)
+            guard let progress = await syncQueue() else { return }
+            outbox.remember(progress, for: downloads.keys)
+            try? await inbox.refresh(client: client, queue: queue, progress: progress)
+        }
+        refreshing = run
+        await run.value
     }
 
     /// Brings the Queue in line with the server, which owns progress and what exists: what the
@@ -79,17 +93,23 @@ public final class Session: Identifiable {
     /// progress, or nil when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
-        await player.reopenQueued()
-        guard let progress = try? await client.mediaProgress() else { return nil }
-        await dropRemoved()
-        queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
-        let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
-        // The server's list is cut at `limit`, newest first; every unfinished record covers it.
-        if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {
-            let arrivals = items.map { MediaEntry(item: $0, episode: $0.recentEpisode) }.filter { missing.contains($0.id) }
-            queue.add(inProgress: arrivals, playing: player.currentKey)
+        if let syncing { return await syncing.value }
+        let run = Task { () -> [ProgressKey: MediaProgress]? in
+            defer { syncing = nil }
+            await player.reopenQueued()
+            guard let progress = try? await client.mediaProgress() else { return nil }
+            await dropRemoved()
+            queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
+            let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
+            // The server's list is cut at `limit`, newest first; every unfinished record covers it.
+            if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {
+                let arrivals = items.map { MediaEntry(item: $0, episode: $0.recentEpisode) }.filter { missing.contains($0.id) }
+                queue.add(inProgress: arrivals, playing: player.currentKey)
+            }
+            return progress
         }
-        return progress
+        syncing = run
+        return await run.value
     }
 
     /// Asks the server about every entry of the Queue and the Inbox at once. One it no longer has

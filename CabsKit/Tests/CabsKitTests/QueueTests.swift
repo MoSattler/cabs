@@ -256,6 +256,49 @@ extension Fixture {
         #expect(server.requests.allSatisfy { $0.httpMethod != "PATCH" })
     }
 
+    /// A sync or refresh asked for while one runs waits for it instead of asking the server
+    /// again; the next one, once it is done, asks again.
+    @Test func overlappingRefreshesShareOneRun() async throws {
+        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+        let server = server()
+        let session = session(server)
+        session.queue.add(moby, at: .last)
+
+        async let first = session.syncQueue()
+        async let second = session.syncQueue()
+        let (a, b) = await (first, second)
+        #expect(a != nil && a == b)
+        #expect(server.requests(to: "/api/me").count == 1)
+        #expect(server.requests(to: "/api/items/\(moby.id)").count == 1)
+
+        async let third: Void = session.refresh()
+        async let fourth: Void = session.refresh()
+        _ = await (third, fourth)
+        #expect(server.requests(to: "/api/me").count == 2)
+        #expect(server.requests(to: "/api/libraries").count == 1)
+    }
+
+    /// Episodes that arrive on the server while a refresh runs are looked for again after it: the
+    /// running one may have looked at the Inbox before they were there.
+    @Test func anArrivalDuringARefreshLooksAgain() async throws {
+        let server = StubServer { request in
+            switch request.url!.path() {
+            case "/api/me": return (200, try Fixture.data("me"))
+            case "/api/libraries":
+                try await Task.sleep(for: .milliseconds(100))
+                return (200, StubServer.json(["libraries": []]))
+            default: return (404, Data())
+            }
+        }
+        let session = session(server)
+
+        async let first: Void = session.refresh()
+        while server.requests(to: "/api/libraries").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        await session.fetcher.onArrival?()
+        #expect(server.requests(to: "/api/libraries").count == 2)
+        await first
+    }
+
     /// The server owns what exists: what it no longer has leaves the Queue and the Inbox.
     @Test func whatTheServerNoLongerHasLeaves() async throws {
         let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]

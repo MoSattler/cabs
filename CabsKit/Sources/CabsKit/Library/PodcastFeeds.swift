@@ -1,9 +1,10 @@
 import Foundation
 import Observation
 
-/// The feeds of podcasts on the server, read through it and kept for this run of the app, so
-/// a podcast's page can list what the feed has beyond what the server holds. The server reads
-/// feeds for its admins only; for anyone else there is simply nothing here.
+/// The feeds of podcasts on the server, read through it and kept for this run of the app or
+/// until a podcast's page is pulled down, so the page can list what the feed has beyond what the
+/// server holds. The server reads feeds for its admins only; for anyone else there is simply
+/// nothing here.
 @MainActor
 @Observable
 final class PodcastFeeds {
@@ -36,9 +37,9 @@ final class PodcastFeeds {
 
 /// Follows what the server is downloading for a podcast, for as long as the session lasts, so
 /// leaving the page doesn't matter: an episode that arrives reaches the Inbox by itself. Also
-/// has the server download an episode that so far is only in the feed, and once it is there
-/// does what was asked: plays it, or puts it in the Queue, from where it comes to the device
-/// like everything queued.
+/// has the server look for new episodes now, and download an episode that so far is only in
+/// the feed, and once that one is there does what was asked: plays it, or puts it in the Queue,
+/// from where it comes to the device like everything queued.
 ///
 /// The server's list of downloads can be older than the request (it answers from a cache; see
 /// docs/UPSTREAM.md), so an episode missing from it says nothing. One that was asked for is
@@ -106,6 +107,16 @@ final class EpisodeFetcher {
         wanted[key] = Request(episode: episode, then: then)
         follow(podcast)
         await watchers[podcast.id]?.value
+    }
+
+    /// Has the server look for new episodes in the podcast's feed now rather than at its next
+    /// scheduled look, and download as many as that look would. Follows what it downloads.
+    /// Returns false when the server didn't look: it lets only its admins ask.
+    func checkForNew(_ podcast: LibraryItem) async -> Bool {
+        let limit = PodcastServerSettings(of: podcast).maxNewEpisodesToDownload
+        guard (try? await client.checkNewEpisodes(of: podcast.id, limit: limit)) != nil else { return false }
+        follow(podcast)
+        return true
     }
 
     /// Watches the podcast's downloads on the server until there are none left. One watcher

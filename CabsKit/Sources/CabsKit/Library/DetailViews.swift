@@ -329,6 +329,10 @@ struct PodcastDetailView: View {
             // The rest of the feed comes in behind what the server has.
             await feeds.load(for: podcast)
         }
+        .refreshable {
+            await Self.lookForNew(in: podcast, feeds: feeds, fetcher: fetcher)
+            await load()
+        }
         // Episodes have arrived on the server.
         .onChange(of: fetcher.arrivals) { Task { await load() } }
     }
@@ -490,6 +494,14 @@ struct PodcastDetailView: View {
             progress[entry.id] = nil
             Task { await load() }
         }
+    }
+
+    /// Pulled down: the server looks in the feed for new episodes now, as its schedule would,
+    /// and downloads them, which `fetcher` follows. Then the feed is read again, so the page
+    /// lists what the server's look missed. The server lets only its admins do either.
+    static func lookForNew(in podcast: LibraryItem, feeds: PodcastFeeds, fetcher: EpisodeFetcher) async {
+        guard await fetcher.checkForNew(podcast) else { return }
+        await feeds.load(for: podcast, fresh: true)
     }
 
     private func load() async {

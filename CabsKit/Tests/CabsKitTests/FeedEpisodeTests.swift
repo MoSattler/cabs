@@ -143,6 +143,85 @@ import Testing
         #expect(fetcher.incoming[show.id] == nil)
     }
 
+    /// The show with a feed, and with the server set to download five new episodes per look.
+    private func showWithFeed() throws -> LibraryItem {
+        var podcast = try JSONSerialization.jsonObject(with: Fixture.data("podcast-expanded")) as! [String: Any]
+        var media = podcast["media"] as! [String: Any]
+        var metadata = media["metadata"] as! [String: Any]
+        metadata["feedUrl"] = "https://example.com/feed.xml"
+        media["metadata"] = metadata
+        media["maxNewEpisodesToDownload"] = 5
+        podcast["media"] = media
+        return try JSONDecoder().decode(LibraryItem.self, from: JSONSerialization.data(withJSONObject: podcast))
+    }
+
+    /// A stub server whose feed gains episode 89 once `published` is set. Until `downloaded` is
+    /// set, the server is downloading it. A `reader` is refused the look and the feed.
+    private func feedServer(for podcast: LibraryItem, published: Flag, downloaded: Flag, reader: Bool = false) -> StubServer {
+        StubServer { request in
+            switch (request.httpMethod ?? "GET", request.url!.path()) {
+            case ("GET", "/api/podcasts/\(podcast.id)/checknew"):
+                return reader ? (403, Data()) : (200, StubServer.json(["episodes": [["title": "Ep. 89"]]]))
+            case ("POST", "/api/podcasts/feed"):
+                guard !reader else { return (403, Data()) }
+                var episodes: [[String: Any]] = [["title": "Ep. 88", "guid": "feed-88", "enclosure": ["url": "https://example.com/88.mp3"]]]
+                if published.isSet {
+                    episodes.insert(["title": "Ep. 89", "guid": "feed-89", "enclosure": ["url": "https://example.com/89.mp3"]], at: 0)
+                }
+                return (200, StubServer.json(["podcast": ["metadata": [String: Any](), "episodes": episodes]]))
+            case ("GET", "/api/libraries/\(podcast.libraryId)/episode-downloads"):
+                let busy: [String: Any] = downloaded.isSet
+                    ? ["queue": []]
+                    : ["currentDownload": ["libraryItemId": podcast.id, "guid": "feed-89"], "queue": []]
+                return (200, StubServer.json(busy))
+            default:
+                return (404, Data())
+            }
+        }
+    }
+
+    /// Pulling a podcast's page down has the server look for new episodes now and follows what
+    /// it downloads, then reads the feed again: opening the page again doesn't.
+    @Test func pullingHasTheServerLookAndReadsTheFeedAgain() async throws {
+        let podcast = try showWithFeed()
+        let published = Flag(), downloaded = Flag()
+        let server = feedServer(for: podcast, published: published, downloaded: downloaded)
+        let (fetcher, _) = fetcher(server)
+        let feeds = PodcastFeeds(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport))
+        let checknew = "/api/podcasts/\(podcast.id)/checknew"
+
+        await feeds.load(for: podcast)
+        published.set()
+        await feeds.load(for: podcast)
+        #expect(server.requests(to: "/api/podcasts/feed").count == 1)
+        #expect(feeds.episodes[podcast.id]?.map(\.title) == ["Ep. 88"], "opened again, the page has the feed it read first")
+
+        await PodcastDetailView.lookForNew(in: podcast, feeds: feeds, fetcher: fetcher)
+        #expect(server.requests(to: checknew).map { $0.url?.query() } == ["limit=5"], "as many as the server's own look downloads")
+        #expect(server.requests(to: "/api/podcasts/feed").count == 2)
+        #expect(feeds.episodes[podcast.id]?.map(\.title) == ["Ep. 89", "Ep. 88"])
+        for _ in 0..<100 where fetcher.incoming[podcast.id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(fetcher.incoming[podcast.id] == ["feed-89"], "what the server downloads is followed")
+
+        downloaded.set()
+        for _ in 0..<100 where fetcher.incoming[podcast.id] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(fetcher.arrivals == 1)
+    }
+
+    /// The server refuses the look to anyone but its admins: then the feed isn't asked for.
+    @Test func pullingAsAReaderAsksForNoFeed() async throws {
+        let podcast = try showWithFeed()
+        let server = feedServer(for: podcast, published: Flag(), downloaded: Flag(), reader: true)
+        let (fetcher, _) = fetcher(server)
+        let feeds = PodcastFeeds(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport))
+
+        await PodcastDetailView.lookForNew(in: podcast, feeds: feeds, fetcher: fetcher)
+        #expect(server.requests(to: "/api/podcasts/\(podcast.id)/checknew").count == 1)
+        #expect(server.requests(to: "/api/podcasts/feed").isEmpty)
+        #expect(server.requests(to: "/api/libraries/\(podcast.libraryId)/episode-downloads").isEmpty)
+        #expect(feeds.episodes.isEmpty && fetcher.incoming.isEmpty)
+    }
+
     @Test func leavesOutAWebsitesPageBuilderCodes() {
         let notes = #"The story so far. [us_btn text="RSS Feed" link="url:https%3A%2F%2Fexample.com%2Ffeed|||" style="4"][us_separator size="small"][us_single_image image="5324" size="full" align="center"] Thanks for listening [Music]."#
         #expect(notes.withoutShortcodes == "The story so far.  Thanks for listening [Music].")

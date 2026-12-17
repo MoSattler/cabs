@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.2](https://github.com/MoSattler/cabs/compare/v1.7.1...v1.7.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* Pull a podcast's page down to see its newest episodes ([#35](https://github.com/MoSattler/cabs/issues/35)) ([4b86350](https://github.com/MoSattler/cabs/commit/4b86350e839640f57eccd42696001486fe278aa1))
+
 ## [1.7.1](https://github.com/MoSattler/cabs/compare/v1.7.0...v1.7.1) (2026-12-15)
 
 

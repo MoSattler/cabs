@@ -285,6 +285,69 @@ final class HeldFiles: URLProtocol, @unchecked Sendable {
         await player.stop()
     }
 
+    /// The server goes away while a book plays. The next download plays without waiting for
+    /// the first one's session to close, and where the first one stopped is kept for later.
+    @Test func theNextDownloadDoesNotWaitForTheLastSessionToClose() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = ProgressKey(itemID: books[0].id)
+        let server = server(), outbox = ProgressOutbox(fileURL: nil)
+        let player = player(server, outbox: outbox)
+        await player.play(books[0])
+        #expect(abs(player.currentTime - 5) < 1, "starts where the server says")
+        try await Task.sleep(for: .milliseconds(300))
+        isSilent.withLock { $0 = true }
+
+        let asked = ContinuousClock.now
+        await player.play(books[1])
+
+        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
+        #expect(player.loaded?.key.itemID == books[1].id)
+        #expect(player.isPlaying)
+        #expect(outbox.pending[first] == nil, "the first book's session is still being closed")
+        for _ in 0..<80 where outbox.pending[first] == nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect((outbox.pending[first]?.timeListening ?? 0) > 0)
+        #expect(server.requests(to: "/api/session/session-\(books[0].id)/close").count == 1)
+        await player.stop()
+    }
+
+    /// The server goes away while a book plays, and its syncs wait unanswered. Marked as
+    /// played, the book leaves the player at once, and the next download plays.
+    @Test func markingPlayedAndPlayingTheNextDoNotWaitForTheServer() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let player = player(server())
+        await player.play(books[0])
+        player.queue.add(books[1], episode: nil, at: .last, playing: player.currentKey)
+        isSilent.withLock { $0 = true }
+        player.pause() // a sync the server never answers
+        player.resume()
+
+        player.markPlayed(ProgressKey(itemID: books[0].id))
+        await Task.yield()
+        #expect(player.loaded == nil, "still in the player")
+        let asked = ContinuousClock.now
+        await player.play(books[1])
+
+        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
+        #expect(player.loaded?.key.itemID == books[1].id)
+        #expect(player.isPlaying)
+        #expect(player.queue.entries.map(\.item.id) == [books[1].id])
+        await player.stop()
+    }
+
+    /// With a server that answers, it hears where one book stopped before it opens the next.
+    @Test func theServerHearsTheLastBookStopBeforeItOpensTheNext() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = server()
+        let player = player(server)
+        await player.play(books[0])
+        await player.play(books[1])
+        await player.stop()
+
+        #expect(server.requests.compactMap { $0.url?.path() } == [
+            "/api/items/\(books[0].id)/play", "/api/session/session-\(books[0].id)/close",
+            "/api/items/\(books[1].id)/play", "/api/session/session-\(books[1].id)/close",
+        ])
+    }
 }
 
 extension LiveServerTests {

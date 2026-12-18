@@ -221,12 +221,14 @@ public final class Player {
             if !paused { resume() }
             return
         }
-        await closeSession()
+        let farewell = unload()
         errorMessage = nil
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         let local = downloads.localPlayback(for: key)
-        // Listening done offline goes to the server first, so the session starts from the truth.
+        // The server hears where the last item stopped and the listening done offline first, so
+        // the session starts from the truth.
         let opening = Task { [client, outbox, deviceID] in
+            await farewell?.value
             await outbox.flush(client: client, deviceID: deviceID)
             return try await client.startPlayback(itemID: item.id, episodeID: episode?.id, deviceID: deviceID)
         }
@@ -487,10 +489,11 @@ public final class Player {
     /// Stops and closes the session (sign-out, or the player going away). Nothing is left to
     /// sleep after, so the sleep timer goes too.
     func stop() async {
-        await closeSession()
+        let farewell = unload()
         sleepTimer = .off
         sleepAt = nil
         nowPlaying.clear()
+        await farewell?.value
     }
 
     // MARK: Engine
@@ -505,12 +508,19 @@ public final class Player {
         updateNowPlaying()
     }
 
-    /// Queues the files from the one holding `time` to the end, positioned at `time`.
-    private func load(at time: Double) async {
-        guard let timeline, trackURLs.count == timeline.tracks.count else { return }
+    /// Takes every file off AVPlayer's queue. One still being fetched from a server that doesn't
+    /// answer would keep the player waiting, even for the files that take its place.
+    private func emptyQueue() {
+        for item in avPlayer.items() { item.asset.cancelLoading() }
         avPlayer.removeAllItems()
         trackOfItem = [:]
         statusObservations = []
+    }
+
+    /// Queues the files from the one holding `time` to the end, positioned at `time`.
+    private func load(at time: Double) async {
+        guard let timeline, trackURLs.count == timeline.tracks.count else { return }
+        emptyQueue()
         let (first, offset) = timeline.locate(time)
         for position in first..<timeline.tracks.count {
             let item = AVPlayerItem(url: trackURLs[position])
@@ -631,10 +641,10 @@ public final class Player {
         guard let loaded else { return }
         let listened = listenedSinceSync
         listenedSinceSync = 0
-        let time = currentTime, duration = self.duration, client = self.client
+        let time = currentTime, duration = self.duration, startTime = self.startTime, client = self.client
         outbox.note(loaded.key, currentTime: time)
         guard let session else {
-            keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
+            keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
             return
         }
         let previous = syncTask
@@ -643,19 +653,22 @@ public final class Player {
             do {
                 try await client.syncSession(session.id, currentTime: time, timeListened: listened, duration: duration)
             } catch {
-                keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
+                keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
             }
         }
     }
 
-    /// Opening and closing without listening or moving leaves nothing to send.
-    private func keepForLater(_ loaded: Loaded, currentTime: Double, duration: Double, listened: Double) {
+    /// Opening and closing without listening or moving leaves nothing to send. `startTime` is
+    /// where `loaded` started playing: by now something else may be loaded.
+    private func keepForLater(_ loaded: Loaded, from startTime: Double, currentTime: Double, duration: Double, listened: Double) {
         guard listened > 0 || abs(currentTime - startTime) > 1 else { return }
         outbox.record(loaded.key, title: loaded.title, startTime: startTime, currentTime: currentTime, duration: duration, listened: listened)
     }
 
-    private func closeSession() async {
-        guard let loaded else { return }
+    /// Unloads what is loaded, at once. Its session is closed afterwards, behind the syncs still
+    /// on their way; the task ends once the server knows where it stopped, or the outbox does.
+    private func unload() -> Task<Void, Never>? {
+        guard let loaded else { return nil }
         if isPlaying {
             avPlayer.pause()
             countListening()
@@ -663,27 +676,29 @@ public final class Player {
         }
         let listened = listenedSinceSync
         listenedSinceSync = 0
-        let time = currentTime, duration = self.duration
+        let time = currentTime, duration = self.duration, startTime = self.startTime, client = self.client
+        let session = self.session, syncs = syncTask
         outbox.note(loaded.key, currentTime: time)
-        await syncTask?.value
-        if let session {
-            do {
-                try await client.closeSession(session.id, currentTime: time, timeListened: listened, duration: duration)
-            } catch {
-                keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
-            }
-        } else {
-            keepForLater(loaded, currentTime: time, duration: duration, listened: listened)
-        }
-        avPlayer.removeAllItems()
-        trackOfItem = [:]
-        statusObservations = []
+        emptyQueue()
         trackURLs = []
         chapterArt = []
         sleepExtension.forget()
+        syncTask = nil
         self.session = nil
         self.loaded = nil
         timeline = nil
+        guard let session else {
+            keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
+            return nil
+        }
+        return Task {
+            await syncs?.value
+            do {
+                try await client.closeSession(session.id, currentTime: time, timeListened: listened, duration: duration)
+            } catch {
+                keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
+            }
+        }
     }
 
     /// The session `opening` comes to, or nil if the server can't be reached or takes longer

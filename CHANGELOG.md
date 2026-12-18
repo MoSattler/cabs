@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.3](https://github.com/MoSattler/cabs/compare/v1.7.2...v1.7.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* Carry on from the download when your server stops answering mid-stream ([#39](https://github.com/MoSattler/cabs/issues/39)) ([b953d62](https://github.com/MoSattler/cabs/commit/b953d6299c1b0dfc73595ec4c1f1adfb49e0ce68))
+* Mark played and play the next episode at once when your server doesn't answer ([#38](https://github.com/MoSattler/cabs/issues/38)) ([ef06e4a](https://github.com/MoSattler/cabs/commit/ef06e4acb3252ea97549587b81028b452f737d12))
+* Start a download after 3 seconds when your server doesn't answer, not after a minute ([#37](https://github.com/MoSattler/cabs/issues/37)) ([41fa9fa](https://github.com/MoSattler/cabs/commit/41fa9fa99b01833c4f22e15cb79dd294d53adff9))
+
 ## [1.7.2](https://github.com/MoSattler/cabs/compare/v1.7.1...v1.7.2) (2026-12-17)
 
 

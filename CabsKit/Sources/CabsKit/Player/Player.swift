@@ -64,7 +64,7 @@ public final class Player {
         /// The book, or the episode's show.
         let item: LibraryItem
         /// Playing downloaded files.
-        let isLocal: Bool
+        var isLocal: Bool
 
         var isEpisode: Bool { key.episodeID != nil }
     }
@@ -145,7 +145,10 @@ public final class Player {
         #endif
         waitingObservation = avPlayer.observe(\.timeControlStatus) { [weak self] player, _ in
             let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-            Task { @MainActor in self?.isWaitingForAudio = waiting }
+            Task { @MainActor in
+                self?.isWaitingForAudio = waiting
+                if waiting { await self?.moveToDownload() }
+            }
         }
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -519,6 +522,7 @@ public final class Player {
 
     /// Queues the files from the one holding `time` to the end, positioned at `time`.
     private func load(at time: Double) async {
+        adoptDownload()
         guard let timeline, trackURLs.count == timeline.tracks.count else { return }
         emptyQueue()
         let (first, offset) = timeline.locate(time)
@@ -538,6 +542,29 @@ public final class Player {
         if offset > 0 {
             await avPlayer.seek(to: CMTime(seconds: offset, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
         }
+    }
+
+    /// What was loaded as a stream, before its download had arrived, has it by now.
+    private var hasDownloadToMoveTo: Bool {
+        guard let loaded, !loaded.isLocal else { return false }
+        return downloads.localPlayback(for: loaded.key) != nil
+    }
+
+    /// A stream that has to wait for its audio, or fails, carries on from the download.
+    private func moveToDownload() async {
+        guard hasDownloadToMoveTo else { return }
+        await load(at: currentTime)
+        if isPlaying { avPlayer.play() }
+    }
+
+    /// From its download on, the audio needs no server. The session stays, and keeps the
+    /// server up to date.
+    private func adoptDownload() {
+        guard hasDownloadToMoveTo, let key = currentKey, let local = downloads.localPlayback(for: key) else { return }
+        timeline = Timeline(tracks: local.tracks, chapters: local.download.chapters, duration: local.download.duration)
+        trackURLs = local.urls
+        loaded?.isLocal = true
+        Logger.playback.notice("Moved \(key.logID, privacy: .public) from the server to the download at \(Log.seconds(self.currentTime), privacy: .public)")
     }
 
     private func tick() {
@@ -566,6 +593,11 @@ public final class Player {
         if failed {
             guard trackOfItem[id] != nil, errorMessage == nil else { return }
             Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed\(at, privacy: .public): \(error ?? "no reason given", privacy: .public)")
+            if hasDownloadToMoveTo {
+                trackOfItem = [:]
+                Task { await moveToDownload() }
+                return
+            }
             pause()
             trackOfItem = [:] // nothing playable is queued any more; pressing play loads it again
             errorMessage = "Playback stopped: the server didn't send the audio. Try again."

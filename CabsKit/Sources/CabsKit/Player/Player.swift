@@ -46,6 +46,8 @@ public final class Player {
         speeds.min { abs($0 - rate) < abs($1 - rate) } ?? 1
     }
     static let syncInterval: Double = 15
+    /// How long a download waits for the server to open its session before it plays alone.
+    var serverPatience: Duration = .seconds(3)
 
     /// A chapter's picture, decoded for the screen, and its link.
     struct ChapterArt {
@@ -224,15 +226,14 @@ public final class Player {
         let key = ProgressKey(itemID: item.id, episodeID: episode?.id)
         let local = downloads.localPlayback(for: key)
         // Listening done offline goes to the server first, so the session starts from the truth.
-        await outbox.flush(client: client, deviceID: deviceID)
+        let opening = Task { [client, outbox, deviceID] in
+            await outbox.flush(client: client, deviceID: deviceID)
+            return try await client.startPlayback(itemID: item.id, episodeID: episode?.id, deviceID: deviceID)
+        }
         do {
-            // A session keeps the server up to date even for downloads; offline, the download plays alone.
-            var session: PlaybackSession?
-            do {
-                session = try await client.startPlayback(itemID: item.id, episodeID: episode?.id, deviceID: deviceID)
-            } catch CabsError.network(let message) {
-                guard local != nil else { throw CabsError.network(message) }
-            }
+            // A session keeps the server up to date even for downloads; offline, or with a
+            // server that doesn't answer, the download plays alone.
+            let session = try await local == nil ? opening.value : answer(of: opening, within: serverPatience)
             if let session, local == nil, session.audioTracks.isEmpty {
                 try? await client.closeSession(session.id, currentTime: session.currentTime, timeListened: 0, duration: session.duration)
                 throw CabsError.unsupportedAudioFormat
@@ -683,6 +684,29 @@ public final class Player {
         self.session = nil
         self.loaded = nil
         timeline = nil
+    }
+
+    /// The session `opening` comes to, or nil if the server can't be reached or takes longer
+    /// than `limit`. `opening` is then cancelled, so its requests fail as any the network drops.
+    private func answer(of opening: Task<PlaybackSession, any Error>, within limit: Duration) async throws -> PlaybackSession? {
+        let (answers, continuation) = AsyncStream<Result<PlaybackSession, any Error>?>.makeStream()
+        Task { continuation.yield(await opening.result) }
+        let patience = Task {
+            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            continuation.yield(nil)
+        }
+        defer { patience.cancel() }
+        var first = answers.makeAsyncIterator()
+        guard case .some(.some(let result)) = await first.next() else {
+            opening.cancel()
+            Logger.playback.notice("The server didn't answer in \(limit, privacy: .public): the download plays alone")
+            return nil
+        }
+        do {
+            return try result.get()
+        } catch CabsError.network {
+            return nil
+        }
     }
 
     /// The sleep timer as the lock screen shows it now.

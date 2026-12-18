@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import CabsKit
 
@@ -213,6 +214,77 @@ final class HeldFiles: URLProtocol, @unchecked Sendable {
         #expect(relaunched.pending[key]?.timeListening == 33)
         #expect(relaunched.startPosition(for: key) == 33)
     }
+}
+
+/// Downloads played with a stub for the server. The audio is a minute of silence.
+@MainActor
+@Suite struct DownloadPlaybackTests {
+    let books: [LibraryItem]
+    let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
+    /// While set, the server is switched off: it answers nothing, and a request ends when it is
+    /// given up, as URLSession's do, or times out after three seconds.
+    let isSilent = OSAllocatedUnfairLock(initialState: false)
+
+    /// The first two books of the fixture, both downloaded.
+    init() throws {
+        books = Array(try Fixture.decode(ItemsPage.self, "items-page").results.prefix(2))
+        let downloads = try books.map { book in
+            let folder = root.appending(path: book.id, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: try TestMP3.file(seconds: 60, frames: []), to: folder.appending(path: "1.mp3"))
+            let track = DownloadManager.Download.Track(index: 1, startOffset: 0, duration: 60, path: "", fileName: "1.mp3", size: nil, isDone: true)
+            return DownloadManager.Download(entry: MediaEntry(item: book, episode: nil), chapters: [], duration: 60, folder: book.id, tracks: [track])
+        }
+        try JSONEncoder().encode(downloads).write(to: root.appending(path: "downloads.json"))
+    }
+
+    /// A server that opens a session at 0:05 for each book and takes whatever it is told.
+    func server() -> StubServer {
+        StubServer { [isSilent] request in
+            if isSilent.withLock({ $0 }) {
+                do { try await Task.sleep(for: .seconds(3)) } catch { throw URLError(.cancelled) }
+                throw URLError(.timedOut)
+            }
+            let path = request.url?.pathComponents ?? []
+            guard path.last == "play" else { return (200, Data("OK".utf8)) }
+            return (200, StubServer.json([
+                "id": "session-\(path[3])", "libraryItemId": path[3], "displayTitle": "A book", "duration": 60, "currentTime": 5,
+                "chapters": [], "audioTracks": [], "playMethod": 0,
+            ] as [String: Any]))
+        }
+    }
+
+    func player(_ server: StubServer, outbox: ProgressOutbox = ProgressOutbox(fileURL: nil)) -> Player {
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let player = Player.forTests(client, downloads: DownloadManager.forTests(client, root: root), outbox: outbox)
+        player.serverPatience = .milliseconds(200)
+        return player
+    }
+
+    /// A server that is switched off refuses nothing: its requests just wait. A download
+    /// doesn't wait with them.
+    @Test func aDownloadPlaysAloneWhenTheServerDoesNotAnswer() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = ProgressKey(itemID: books[0].id)
+        let outbox = ProgressOutbox(fileURL: nil)
+        outbox.note(key, currentTime: 20)
+        let player = player(server(), outbox: outbox)
+        isSilent.withLock { $0 = true }
+
+        let asked = ContinuousClock.now
+        await player.play(books[0])
+
+        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
+        #expect(player.errorMessage == nil)
+        #expect(player.loaded?.isLocal == true)
+        #expect(player.isPlaying)
+        #expect(abs(player.currentTime - 20) < 1, "starts where this device last knew it to be")
+        try await Task.sleep(for: .milliseconds(300))
+        player.pause()
+        #expect((outbox.pending[key]?.timeListening ?? 0) > 0, "the listening waits for the server")
+        await player.stop()
+    }
+
 }
 
 extension LiveServerTests {

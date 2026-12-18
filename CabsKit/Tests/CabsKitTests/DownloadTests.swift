@@ -140,6 +140,20 @@ final class HeldFiles: URLProtocol, @unchecked Sendable {
     override func stopLoading() { Self.lock.withLock { Self.held[ObjectIdentifier(self)] = nil } }
 }
 
+/// Stands in for the server's files: answers each request with a minute of silence.
+final class SilentFiles: URLProtocol, @unchecked Sendable {
+    private static let minute = try! Data(contentsOf: TestMP3.file(seconds: 60, frames: []))
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.minute)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 @MainActor
 @Suite struct ProgressOutboxTests {
     let key = ProgressKey(itemID: "item1")
@@ -331,6 +345,55 @@ final class HeldFiles: URLProtocol, @unchecked Sendable {
         #expect(player.loaded?.key.itemID == books[1].id)
         #expect(player.isPlaying)
         #expect(player.queue.entries.map(\.item.id) == [books[1].id])
+        await player.stop()
+    }
+
+    /// A book starts as a stream and is on the device a little later. When the stream then
+    /// fails, playing again carries on from the download, where the stream stopped.
+    @Test func aStreamCarriesOnFromItsDownload() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: self.root)
+        }
+        let book = try Fixture.decode(LibraryItem.self, "book-expanded")
+        let item = try Fixture.data("book-expanded"), session = try Fixture.data("play-session")
+        // The server's address is a folder that doesn't exist: the stub answers the requests,
+        // and the session's audio, which AVPlayer fetches by itself, is nowhere.
+        let address = URL(filePath: "/nowhere", directoryHint: .isDirectory)
+        let server = StubServer { request in
+            switch request.url?.path().dropFirst(address.path().count) {
+            case "api/authorize": (200, StubServer.json(["user": ["permissions": ["download": true]]]))
+            case "api/items/\(book.id)": (200, item)
+            case "api/items/\(book.id)/play": (200, session)
+            default: (200, Data("OK".utf8))
+            }
+        }
+        var credentials = server.credentials()
+        credentials.serverURL = address
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(), transport: server.transport)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SilentFiles.self]
+        let downloads = DownloadManager(client: client, root: root, configuration: configuration)
+        defer { downloads.stop() }
+        let player = Player.forTests(client, downloads: downloads)
+
+        await player.play(book)
+        #expect(player.loaded?.isLocal == false)
+        for _ in 0..<100 where player.errorMessage == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(player.errorMessage != nil)
+        #expect(!player.isPlaying)
+
+        try await downloads.download(book)
+        for _ in 0..<100 where downloads.state(of: ProgressKey(itemID: book.id)) != .done { try await Task.sleep(for: .milliseconds(50)) }
+        player.errorMessage = nil
+        player.resume()
+        for _ in 0..<100 where player.currentTime < 60.3 { try await Task.sleep(for: .milliseconds(50)) }
+
+        #expect(player.loaded?.isLocal == true)
+        #expect(player.isPlaying)
+        #expect(player.errorMessage == nil)
+        #expect((60.3...65).contains(player.currentTime), "plays on from 1:00, where the stream stopped: \(player.currentTime)")
         await player.stop()
     }
 

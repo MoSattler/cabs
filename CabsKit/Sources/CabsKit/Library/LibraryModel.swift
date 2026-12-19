@@ -24,6 +24,11 @@ final class LibraryModel {
         self.client = client
     }
 
+    /// Takes off the list what was removed from the server here.
+    func forget(_ ids: Set<String>) {
+        items.removeAll { ids.contains($0.id) }
+    }
+
     /// Loads all libraries at once and merges them. A refresh that fails keeps what's shown.
     func load() async {
         isLoading = true

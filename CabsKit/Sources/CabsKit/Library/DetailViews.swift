@@ -220,6 +220,7 @@ struct PodcastDetailView: View {
     @Environment(InboxStore.self) private var inbox
     @Environment(PodcastFeeds.self) private var feeds
     @Environment(EpisodeFetcher.self) private var fetcher
+    @Environment(\.dismiss) private var dismiss
     @State private var detail: LibraryItem?
     @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var errorMessage: String?
@@ -309,6 +310,10 @@ struct PodcastDetailView: View {
                         ShowSettingsCard(podcastID: item.id)
                         PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
                             fetcher.follow(item)
+                        }
+                        UnsubscribeCard(client: client, podcast: podcast) {
+                            showsSettings = false
+                            dismiss()
                         }
                     }
                     .padding(20)

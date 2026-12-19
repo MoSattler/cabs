@@ -74,6 +74,7 @@ struct MainTabView: View {
         .environment(session.shows)
         .environment(session.feeds)
         .environment(session.fetcher)
+        .environment(session.unsubscriber)
         // A sheet, so the player can be swiped down as well as closed with its button.
         .sheet(isPresented: $showsPlayer, onDismiss: { playerSettled += 1 }) {
             PlayerView(client: client)

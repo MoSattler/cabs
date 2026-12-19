@@ -152,14 +152,31 @@ public actor APIClient {
 
     /// Whether the server lets this account download files (`permissions.download`).
     public func canDownload() async throws -> Bool {
+        try await permissions().download
+    }
+
+    /// Whether the server lets this account remove books and podcasts (`permissions.delete`).
+    func canDelete() async throws -> Bool {
+        try await permissions().delete
+    }
+
+    private struct Permissions: Decodable {
+        let download: Bool
+        let delete: Bool
+    }
+
+    private func permissions() async throws -> Permissions {
         struct Payload: Decodable {
-            struct User: Decodable {
-                struct Permissions: Decodable { let download: Bool }
-                let permissions: Permissions
-            }
+            struct User: Decodable { let permissions: Permissions }
             let user: User
         }
-        return try await send("api/authorize", method: "POST").decode(Payload.self).user.permissions.download
+        return try await send("api/authorize", method: "POST").decode(Payload.self).user.permissions
+    }
+
+    /// Takes a book or a podcast off the server ("Delete a Library Item"). Its files stay on the
+    /// server's disk, where a later library scan finds them again, unless `deletingFiles`.
+    func removeItem(_ id: String, deletingFiles: Bool) async throws {
+        _ = try await send("api/items/\(id)", method: "DELETE", query: deletingFiles ? [URLQueryItem(name: "hard", value: "1")] : [])
     }
 
     /// Ends the session on the server and forgets it on this device.

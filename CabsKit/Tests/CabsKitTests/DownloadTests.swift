@@ -82,7 +82,7 @@ extension DownloadManager {
         let item = try Fixture.data("book-expanded")
         let server = StubServer { request in
             switch request.url?.path() {
-            case "/api/authorize": return (200, StubServer.json(["user": ["permissions": ["download": true]]]))
+            case "/api/authorize": return (200, StubServer.json(["user": ["permissions": ["download": true, "delete": true]]]))
             case "/api/items/\(book.id)": return (200, item)
             default: return (404, Data())
             }
@@ -363,7 +363,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let address = URL(filePath: "/nowhere", directoryHint: .isDirectory)
         let server = StubServer { request in
             switch request.url?.path().dropFirst(address.path().count) {
-            case "api/authorize": (200, StubServer.json(["user": ["permissions": ["download": true]]]))
+            case "api/authorize": (200, StubServer.json(["user": ["permissions": ["download": true, "delete": true]]]))
             case "api/items/\(book.id)": (200, item)
             case "api/items/\(book.id)/play": (200, session)
             default: (200, Data("OK".utf8))

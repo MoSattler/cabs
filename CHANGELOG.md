@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/MoSattler/cabs/compare/v1.8.0...v1.8.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* Shorter text when you unsubscribe from a podcast ([#45](https://github.com/MoSattler/cabs/issues/45)) ([50720b8](https://github.com/MoSattler/cabs/commit/50720b829795ada972e0b1432a69496ade6bcd54))
+
 ## [1.8.0](https://github.com/MoSattler/cabs/compare/v1.7.3...v1.8.0) (2026-12-19)
 
 

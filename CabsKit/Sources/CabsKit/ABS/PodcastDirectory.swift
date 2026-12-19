@@ -267,8 +267,9 @@ extension APIClient {
         ]).decode([FoundPodcast].self)
     }
 
-    /// Whether the account may add podcasts to the server: admins only.
-    func canAddPodcasts() async throws -> Bool {
+    /// Whether the account is an admin of the server. Only admins may add podcasts and change
+    /// what the server does for them.
+    func isAdmin() async throws -> Bool {
         struct Payload: Decodable {
             struct User: Decodable { let type: String }
             let user: User

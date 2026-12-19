@@ -34,7 +34,7 @@ final class Unsubscriber {
 }
 
 /// The end of a podcast's settings: removing it from the server, with or without its episodes.
-/// Shown to accounts the server lets delete.
+/// Shows nothing to an account the server doesn't let delete.
 struct UnsubscribeCard: View {
     let client: APIClient
     let podcast: LibraryItem
@@ -64,7 +64,7 @@ struct UnsubscribeCard: View {
                     Button("Keep Episodes") { remove(deletingFiles: false) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This affects everyone on your server. Kept episodes bring the podcast back at the next library scan.")
+                    Text("Kept episodes bring the podcast back at the next library scan.")
                 }
                 if let errorMessage {
                     Text(errorMessage).font(.footnote).foregroundStyle(Theme.accent)

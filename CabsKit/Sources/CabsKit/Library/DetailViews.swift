@@ -230,6 +230,8 @@ struct PodcastDetailView: View {
     @State private var query = ""
     @State private var expanded: ProgressKey?
     @State private var showsSettings = false
+    /// The server's own settings, and unsubscribing, are shown to its admins only.
+    @State private var isAdmin = false
     @State private var showsWholeDescription = false
 
     private var podcast: LibraryItem { detail ?? item }
@@ -308,12 +310,14 @@ struct PodcastDetailView: View {
                     VStack(spacing: 16) {
                         // How Cabs treats the podcast, then what the server does for it.
                         ShowSettingsCard(podcastID: item.id)
-                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
-                            fetcher.follow(item)
-                        }
-                        UnsubscribeCard(client: client, podcast: podcast) {
-                            showsSettings = false
-                            dismiss()
+                        if isAdmin {
+                            PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
+                                fetcher.follow(item)
+                            }
+                            UnsubscribeCard(client: client, podcast: podcast) {
+                                showsSettings = false
+                                dismiss()
+                            }
                         }
                     }
                     .padding(20)
@@ -334,6 +338,7 @@ struct PodcastDetailView: View {
             // The rest of the feed comes in behind what the server has.
             await feeds.load(for: podcast)
         }
+        .task { isAdmin = (try? await client.isAdmin()) ?? isAdmin }
         .refreshable {
             await Self.lookForNew(in: podcast, feeds: feeds, fetcher: fetcher)
             await load()

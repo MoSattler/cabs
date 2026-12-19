@@ -2,7 +2,8 @@ import SwiftUI
 
 /// What Audiobookshelf itself does for a podcast, as its web app's Schedule tab has it: whether
 /// it follows the feed, when it checks, how much it downloads and keeps, and a check right now.
-/// A change is sent as it is made. Only the server's admins may make them.
+/// A change is sent as it is made. Only the server's admins may make them, and only they are
+/// shown this.
 struct PodcastServerCard: View {
     let client: APIClient
     /// The podcast as the server last gave it.
@@ -13,7 +14,6 @@ struct PodcastServerCard: View {
     let found: (Int) -> Void
 
     @State private var settings: PodcastServerSettings
-    @State private var isAdmin: Bool?
     @State private var isChecking = false
     @State private var note: String?
     @State private var errorMessage: String?
@@ -41,18 +41,13 @@ struct PodcastServerCard: View {
             Text("On your server")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.secondary)
-            if isAdmin == false {
-                Text("Only an admin of this server can change what it does for a podcast.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-            } else if feed == nil {
+            if feed == nil {
                 // Put there as files: nothing for the server to follow.
                 Text("Your server has no feed for this podcast, so it can't check for new episodes.")
                     .font(.footnote)
                     .foregroundStyle(Theme.secondary)
             } else {
                 controls
-                    .disabled(isAdmin == nil)
             }
             if let errorMessage {
                 Text(errorMessage).font(.footnote).foregroundStyle(Theme.accent)
@@ -60,7 +55,6 @@ struct PodcastServerCard: View {
         }
         .padding(14)
         .background(Theme.surface, in: .rect(cornerRadius: 16))
-        .task { isAdmin = (try? await client.canAddPodcasts()) ?? isAdmin }
         // The server's word after a change, or after someone changed it elsewhere.
         .onChange(of: PodcastServerSettings(of: podcast)) { _, current in settings = current }
     }

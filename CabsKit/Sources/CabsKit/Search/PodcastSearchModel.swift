@@ -44,6 +44,12 @@ final class PodcastSearchModel {
         podcast.itunesId.flatMap { byDirectoryID[String($0)] } ?? podcast.feedUrl.flatMap { byFeed[$0] }
     }
 
+    /// Those removed from the server here can be added again.
+    func forget(_ ids: Set<String>) {
+        byFeed = byFeed.filter { !ids.contains($0.value.id) }
+        byDirectoryID = byDirectoryID.filter { !ids.contains($0.value.id) }
+    }
+
     /// What the server already has, and whether this account may add to it.
     func load() async {
         canAdd = (try? await client.canAddPodcasts()) ?? canAdd

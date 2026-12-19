@@ -339,6 +339,40 @@ extension Fixture {
         #expect(session.queue.entries.map(\.title) == ["A Study in Scarlet"])
     }
 
+    /// Unsubscribing removes the podcast on the server, with its files only if asked, and then
+    /// takes its episodes off this device. A refusal changes nothing.
+    @Test(arguments: [(true, "hard=1"), (false, nil)])
+    func unsubscribingRemovesThePodcastHereAndThere(deletingFiles: Bool, query: String?) async throws {
+        let show = try Fixture.decode(LibraryItem.self, "podcast-expanded")
+        let episodes = try #require(show.media.episodes)
+        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+        let refusing = Flag()
+        refusing.set()
+        let allowed = Flag()
+        let server = StubServer { request in
+            request.httpMethod == "DELETE" && !allowed.isSet ? (403, Data()) : (200, Data())
+        }
+        let session = session(server)
+        session.queue.add(moby, at: .last)
+        session.queue.add(show, episode: episodes[1], at: .last)
+        session.inbox.file([], progress: [:], queue: session.queue)
+        session.inbox.file([(MediaEntry(item: show, episode: episodes[0]), 1)], progress: [:], queue: session.queue)
+
+        await #expect(throws: CabsError.self) { try await session.unsubscriber.unsubscribe(show.id, deletingFiles: deletingFiles) }
+        #expect(session.queue.entries.count == 2)
+        #expect(session.inbox.entries.count == 1)
+        #expect(session.unsubscriber.removed.isEmpty)
+
+        allowed.set()
+        try await session.unsubscriber.unsubscribe(show.id, deletingFiles: deletingFiles)
+        #expect(session.queue.entries.map(\.title) == [moby.title])
+        #expect(session.inbox.entries.isEmpty)
+        #expect(session.unsubscriber.removed == [show.id])
+        let sent = server.requests(to: "/api/items/\(show.id)").filter { $0.httpMethod == "DELETE" }
+        #expect(sent.count == 2)
+        #expect(sent.last?.url?.query() == query)
+    }
+
     @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
         let server = server()
         let session = session(server)

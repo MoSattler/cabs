@@ -14,6 +14,7 @@ struct LibraryView: View {
     /// Podcasts until something else is chosen; kept between launches.
     @AppStorage("libraryKind") private var kind = LibraryModel.Kind.podcasts
     @Environment(Player.self) private var player
+    @Environment(Unsubscriber.self) private var unsubscriber
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel, client: APIClient, path: Binding<NavigationPath>) {
@@ -34,6 +35,7 @@ struct LibraryView: View {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active, model.hasLoaded { Task { await model.load() } }
                 }
+                .onChange(of: unsubscriber.removed) { _, removed in model.forget(removed) }
                 .navigationTitle("Library")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.large)

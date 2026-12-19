@@ -157,6 +157,14 @@ final class EpisodeFetcher {
         }
     }
 
+    /// The podcast has left the server: nothing asked of it will arrive.
+    func forget(_ podcastID: String) {
+        for key in wanted.keys where key.podcastID == podcastID {
+            wanted[key] = nil
+            states[key] = nil
+        }
+    }
+
     private func wants(_ podcastID: String) -> Bool {
         wanted.keys.contains { $0.podcastID == podcastID }
     }

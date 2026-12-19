@@ -6,6 +6,7 @@ import SwiftUI
 struct SearchView: View {
     let client: APIClient
 
+    @Environment(Unsubscriber.self) private var unsubscriber
     @State private var model: PodcastSearchModel
     @State private var query = ""
 
@@ -51,6 +52,7 @@ struct SearchView: View {
             .fieldTraits(.search)
             .navigationDestination(for: FoundPodcast.self) { FoundPodcastPage(podcast: $0, model: model, client: client) }
             .task { await model.load() }
+            .onChange(of: unsubscriber.removed) { _, removed in model.forget(removed) }
             .task(id: query) {
                 // Wait for a pause in typing before asking the server.
                 try? await Task.sleep(for: .milliseconds(300))

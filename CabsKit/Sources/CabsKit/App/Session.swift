@@ -23,6 +23,7 @@ public final class Session: Identifiable {
     let player: Player
     let feeds: PodcastFeeds
     let fetcher: EpisodeFetcher
+    let unsubscriber: Unsubscriber
     /// A stable id for this install, so the server sees one device across launches.
     let deviceID: String
     /// The refresh and the sync under way. One asked for meanwhile waits for it instead of
@@ -59,6 +60,7 @@ public final class Session: Identifiable {
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
         feeds = PodcastFeeds(client: client)
         fetcher = EpisodeFetcher(client: client, player: player)
+        unsubscriber = Unsubscriber(client: client, inbox: inbox, player: player, fetcher: fetcher)
         // An episode the server was fetching is there: into the Inbox, without being asked. A
         // refresh under way may have looked before it arrived, so this one looks again after it.
         fetcher.onArrival = { [weak self] in

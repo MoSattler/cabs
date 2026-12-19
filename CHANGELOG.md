@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/MoSattler/cabs/compare/v1.7.3...v1.8.0) (2026-12-19)
+
+
+### Features
+
+* Unsubscribe from a podcast in its Show Settings ([aa2b083](https://github.com/MoSattler/cabs/commit/aa2b0836a27d2ed32eb1581b07fba7a4fc32f61d))
+* Unsubscribe from a podcast in its Show Settings ([b4ea1fa](https://github.com/MoSattler/cabs/commit/b4ea1fa2293325f185c73c9428d37f36ade338ab))
+
 ## [1.7.3](https://github.com/MoSattler/cabs/compare/v1.7.2...v1.7.3) (2026-12-18)
 
 

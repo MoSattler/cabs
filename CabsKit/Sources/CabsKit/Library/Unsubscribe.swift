@@ -60,11 +60,11 @@ struct UnsubscribeCard: View {
                 }
                 .disabled(isRemoving)
                 .confirmationDialog("Unsubscribe from \(podcast.title)?", isPresented: $isAsking, titleVisibility: .visible) {
-                    Button("Delete Episodes Too", role: .destructive) { remove(deletingFiles: true) }
+                    Button("Delete Episodes", role: .destructive) { remove(deletingFiles: true) }
                     Button("Keep Episodes") { remove(deletingFiles: false) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("It is removed from your server for everyone. If you keep the episodes, their files stay there, and a later library scan brings the podcast back.")
+                    Text("This affects everyone on your server. Kept episodes bring the podcast back at the next library scan.")
                 }
                 if let errorMessage {
                     Text(errorMessage).font(.footnote).foregroundStyle(Theme.accent)

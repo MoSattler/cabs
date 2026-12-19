@@ -220,18 +220,10 @@
 				border-color: var(--accent-hi);
 				background: var(--accent-hi);
 			}
-			/* The App Store button before Cabs has an App Store page: the accent, but not a link yet. */
-			.button.soon,
-			.button.soon:hover {
-				border: 1px dashed var(--accent);
-				background: rgb(244 167 42 / 0.08);
-				color: var(--accent);
-				cursor: default;
-			}
-			.button.soon small {
-				color: var(--secondary);
-				font-size: 0.8125rem;
-				font-weight: 500;
+			/* Apple's badge, as tall as the button beside it. */
+			.store img {
+				height: 50px;
+				width: auto;
 			}
 			.tags {
 				margin-top: 20px;
@@ -407,9 +399,8 @@
 					<h1>Your books and podcasts, in one queue.</h1>
 					<p class="lede">An iPhone app for your Audiobookshelf server. New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.</p>
 					<div class="actions">
-						<!-- Once Cabs is on the App Store (or up for pre-order), this becomes Apple's official black badge,
-						     unmodified, from toolbox.marketingtools.apple.com, linking to Cabs's App Store page. -->
-						<span class="button soon">App Store <small>coming soon</small></span>
+						<!-- Apple's official black badge, to be used unmodified. -->
+						<a class="store" href="https://apps.apple.com/app/cabs-player/id6840357021"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" width="150" height="50" alt="Download on the App Store" /></a>
 						<a class="button" href="https://github.com/MoSattler/cabs">View on GitHub</a>
 					</div>
 					<p class="tags">Free and open source · MIT · iPhone · Early days</p>

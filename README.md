@@ -9,6 +9,8 @@
 An iPhone app for your own Audiobookshelf server.<br>
 New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.
 
+<a href="https://apps.apple.com/app/cabs-player/id6840357021"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" height="48" alt="Download on the App Store"></a>
+
 [![Latest release](https://img.shields.io/github/v/release/MoSattler/cabs?color=f4a72a&labelColor=16181c)](https://github.com/MoSattler/cabs/releases/latest)
 ![iOS 17 or newer](https://img.shields.io/badge/iOS-17%2B-f4a72a?labelColor=16181c)
 [![MIT License](https://img.shields.io/github/license/MoSattler/cabs?color=f4a72a&labelColor=16181c)](LICENSE)
@@ -54,7 +56,9 @@ You need:
 - an iPhone with iOS 17 or newer
 - an Audiobookshelf server, version 2.26 or newer, that your iPhone can reach, and an account on it
 
-Cabs isn't on the App Store yet. Until it is, build it with Xcode 16 or newer on a Mac:
+Get [Cabs Player on the App Store](https://apps.apple.com/app/cabs-player/id6840357021). It is free.
+
+To build it yourself instead, use Xcode 16 or newer on a Mac:
 
 ```bash
 git clone https://github.com/MoSattler/cabs.git

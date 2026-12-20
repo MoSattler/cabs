@@ -36,7 +36,7 @@ enum PodcastStub {
     static func server(type: String = "admin", create: Int = 200, feedDown: Flag = Flag()) -> StubServer {
         StubServer { request in
             switch (request.httpMethod ?? "GET", request.url?.path() ?? "") {
-            case ("POST", "/api/authorize"): (200, StubServer.json(["user": ["id": "u1", "username": "reader", "type": type]]))
+            case ("POST", "/api/authorize"): (200, StubServer.json(["user": ["id": "u1", "username": "reader", "type": type, "permissions": ["update": true, "delete": true]]]))
             case ("GET", "/api/libraries"): (200, libraries)
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)
@@ -84,7 +84,7 @@ enum PodcastStub {
         await model.load()
         await model.search("revolutions")
         let podcast = try #require(model.results.first)
-        #expect(model.canAdd == true && !model.isInLibrary(podcast))
+        #expect(!model.isInLibrary(podcast))
 
         await model.add(podcast)
         #expect(model.adding[podcast.id] == nil)
@@ -189,15 +189,8 @@ enum PodcastStub {
         #expect(metadata["language"] as? String == "en" && metadata["type"] as? String == "serial")
     }
 
-    /// Only admins have feeds read; a feed the server can't read, or one without a title, finds nothing.
-    @Test func aFeedsAddressNeedsAnAdminAndAFeed() async throws {
-        let readerServer = PodcastStub.server(type: "user")
-        let reader = Self.model(readerServer)
-        await reader.load()
-        await reader.search("https://example.com/feed.xml")
-        #expect(reader.errorMessage == "Only an admin of this server can add a podcast by its feed's address.")
-        #expect(reader.results.isEmpty && readerServer.requests(to: "/api/podcasts/feed").isEmpty)
-
+    /// A feed the server can't read, or one without a title, finds nothing.
+    @Test func aFeedsAddressNeedsAFeed() async throws {
         let model = Self.model(PodcastStub.server())
         await model.search("https://example.com/missing.xml")
         #expect(model.errorMessage == "Your server couldn't read a podcast feed at this address.")
@@ -226,11 +219,7 @@ enum PodcastStub {
         #expect(FeedEpisode.seconds("0") == nil)
     }
 
-    @Test func onlyAdminsMayAddAndFailuresAreSaid() async throws {
-        let reader = Self.model(PodcastStub.server(type: "user"))
-        await reader.load()
-        #expect(reader.canAdd == false)
-
+    @Test func failuresToAddAreSaid() async throws {
         let refusing = PodcastStub.server(create: 400)
         let model = Self.model(refusing)
         await model.search("revolutions")

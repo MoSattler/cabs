@@ -230,6 +230,7 @@ struct PodcastDetailView: View {
     @State private var query = ""
     @State private var expanded: ProgressKey?
     @State private var showsSettings = false
+    @Environment(AbilityStore.self) private var account
     @State private var showsWholeDescription = false
 
     private var podcast: LibraryItem { detail ?? item }
@@ -308,12 +309,17 @@ struct PodcastDetailView: View {
                     VStack(spacing: 16) {
                         // How Cabs treats the podcast, then what the server does for it.
                         ShowSettingsCard(podcastID: item.id)
-                        PodcastServerCard(client: client, podcast: podcast, reload: { await load() }) { _ in
-                            fetcher.follow(item)
+                        let abilities = account.abilities
+                        if abilities.canUpdate || abilities.isAdmin {
+                            PodcastServerCard(client: client, podcast: podcast, abilities: abilities, reload: { await load() }) { _ in
+                                fetcher.follow(item)
+                            }
                         }
-                        UnsubscribeCard(client: client, podcast: podcast) {
-                            showsSettings = false
-                            dismiss()
+                        if abilities.canDelete {
+                            UnsubscribeCard(podcast: podcast) {
+                                showsSettings = false
+                                dismiss()
+                            }
                         }
                     }
                     .padding(20)

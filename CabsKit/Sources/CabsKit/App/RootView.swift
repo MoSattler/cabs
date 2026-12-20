@@ -62,11 +62,14 @@ struct MainTabView: View {
                 .tabItem { Label("Library", systemImage: "books.vertical") }
                 .tag(Tab.library)
 
-            SearchView(client: client)
-                .miniPlayerInset(client: client) { showsPlayer = true }
-                .environment(\.openInLibrary, openInLibrary)
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(Tab.search)
+            // Search finds podcasts to add, which only admins may.
+            if session.abilities.abilities.isAdmin {
+                SearchView(client: client)
+                    .miniPlayerInset(client: client) { showsPlayer = true }
+                    .environment(\.openInLibrary, openInLibrary)
+                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                    .tag(Tab.search)
+            }
         }
         .miniPlayerAccessory(client: client, player: player) { showsPlayer = true }
         .environment(player)
@@ -75,6 +78,7 @@ struct MainTabView: View {
         .environment(session.feeds)
         .environment(session.fetcher)
         .environment(session.unsubscriber)
+        .environment(session.abilities)
         // A sheet, so the player can be swiped down as well as closed with its button.
         .sheet(isPresented: $showsPlayer, onDismiss: { playerSettled += 1 }) {
             PlayerView(client: client)

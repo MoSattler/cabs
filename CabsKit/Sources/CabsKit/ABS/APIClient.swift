@@ -152,25 +152,37 @@ public actor APIClient {
 
     /// Whether the server lets this account download files (`permissions.download`).
     public func canDownload() async throws -> Bool {
-        try await permissions().download
-    }
-
-    /// Whether the server lets this account remove books and podcasts (`permissions.delete`).
-    func canDelete() async throws -> Bool {
-        try await permissions().delete
-    }
-
-    private struct Permissions: Decodable {
-        let download: Bool
-        let delete: Bool
-    }
-
-    private func permissions() async throws -> Permissions {
         struct Payload: Decodable {
-            struct User: Decodable { let permissions: Permissions }
+            struct User: Decodable {
+                struct Permissions: Decodable { let download: Bool }
+                let permissions: Permissions
+            }
             let user: User
         }
-        return try await send("api/authorize", method: "POST").decode(Payload.self).user.permissions
+        return try await send("api/authorize", method: "POST").decode(Payload.self).user.permissions.download
+    }
+
+    /// What the server lets this account do. What it would refuse isn't offered.
+    struct Abilities: Codable, Equatable {
+        /// Admins only: adding a podcast, reading its feed, checking it and fetching episodes.
+        var isAdmin = false
+        /// Changing what the server does for a podcast (`permissions.update`).
+        var canUpdate = false
+        /// Removing a book or a podcast (`permissions.delete`).
+        var canDelete = false
+    }
+
+    func abilities() async throws -> Abilities {
+        struct Payload: Decodable {
+            struct User: Decodable {
+                struct Permissions: Decodable { let update, delete: Bool }
+                let type: String
+                let permissions: Permissions
+            }
+            let user: User
+        }
+        let user = try await send("api/authorize", method: "POST").decode(Payload.self).user
+        return Abilities(isAdmin: user.type == "root" || user.type == "admin", canUpdate: user.permissions.update, canDelete: user.permissions.delete)
     }
 
     /// Takes a book or a podcast off the server ("Delete a Library Item"). Its files stay on the

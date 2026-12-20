@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// The Search tab: finds podcasts in the directory, or by their feed's address, and adds them
-/// to the server, which then follows their feeds. Adding is the server's to allow: only its
-/// admins may.
+/// to the server, which then follows their feeds. Only the server's admins may, so only they
+/// are shown the tab.
 @MainActor
 @Observable
 final class PodcastSearchModel {
@@ -15,8 +15,6 @@ final class PodcastSearchModel {
     private(set) var results: [FoundPodcast] = []
     private(set) var searchedFor = ""
     private(set) var errorMessage: String?
-    /// Nil until the server has said whether this account may add podcasts.
-    private(set) var canAdd: Bool?
     private(set) var adding: [FoundPodcast.ID: Adding] = [:]
     /// Feeds read so far, by podcast. The server reads feeds for admins only.
     private(set) var feeds: [FoundPodcast.ID: PodcastFeed] = [:]
@@ -50,9 +48,8 @@ final class PodcastSearchModel {
         byDirectoryID = byDirectoryID.filter { !ids.contains($0.value.id) }
     }
 
-    /// What the server already has, and whether this account may add to it.
+    /// What the server already has.
     func load() async {
-        canAdd = (try? await client.abilities().isAdmin) ?? canAdd
         guard let libraries = try? await client.libraries() else { return }
         for library in libraries where library.mediaType == .podcast {
             guard let items = try? await client.allItems(in: library.id) else { continue }
@@ -101,10 +98,6 @@ final class PodcastSearchModel {
     /// The podcast of the feed at `address`, read by the server; its feed is kept for the
     /// podcast's page. Nothing for a feed without a title, which can't be added.
     private func podcasts(inFeedAt address: String) async throws -> [FoundPodcast] {
-        // The server reads feeds for its admins only.
-        guard canAdd != false else {
-            throw SearchRefusal(errorDescription: "Only an admin of this server can add a podcast by its feed's address.")
-        }
         let feed: PodcastFeed
         do {
             feed = try await client.podcastFeed(address)
@@ -117,11 +110,9 @@ final class PodcastSearchModel {
         return [podcast]
     }
 
-    /// The podcast's feed, for its page: its episodes and its own description. Nothing for
-    /// accounts the server doesn't read feeds for.
+    /// The podcast's feed, for its page: its episodes and its own description.
     func loadFeed(of podcast: FoundPodcast) async {
-        // Only admins get feeds read; for others the page simply has no episodes.
-        guard feeds[podcast.id] == nil, !loadingFeeds.contains(podcast.id), canAdd != false, let url = podcast.feedUrl else { return }
+        guard feeds[podcast.id] == nil, !loadingFeeds.contains(podcast.id), let url = podcast.feedUrl else { return }
         loadingFeeds.insert(podcast.id)
         feedErrors[podcast.id] = nil
         defer { loadingFeeds.remove(podcast.id) }

@@ -118,7 +118,7 @@ private struct FoundPodcastPage: View {
     /// The feed is on its way. The page is laid out as it will be, with grey stand-ins for
     /// what the feed brings, so nothing moves when it arrives.
     private var isLoadingFeed: Bool {
-        feed == nil && model.feedErrors[podcast.id] == nil && model.canAdd != false && podcast.feedUrl != nil
+        feed == nil && model.feedErrors[podcast.id] == nil && podcast.feedUrl != nil
     }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -280,28 +280,25 @@ private struct FoundPodcastPage: View {
     }
 
     /// Castro's Subscribe: here it adds the podcast to the server, which follows it from then on.
-    @ViewBuilder
     private var subscribe: some View {
-        if model.canAdd == true {
-            let working = model.adding[podcast.id] == .working
-            VStack(alignment: .leading, spacing: 8) {
-                Button { Task { await model.add(podcast) } } label: {
-                    // The button keeps its size while it works, so nothing under it moves.
-                    Text("Subscribe")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.background)
-                        .opacity(working ? 0 : 1)
-                        .overlay { if working { ProgressView().tint(Theme.background) } }
-                        .padding(.horizontal, 22)
-                        .frame(minHeight: 40)
-                        .background(Theme.text, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .disabled(working)
-                .accessibilityLabel(working ? "Subscribing" : "Subscribe")
-                if case .failed(let message) = model.adding[podcast.id] {
-                    Text(message).font(.footnote).foregroundStyle(Theme.accent)
-                }
+        let working = model.adding[podcast.id] == .working
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { Task { await model.add(podcast) } } label: {
+                // The button keeps its size while it works, so nothing under it moves.
+                Text("Subscribe")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.background)
+                    .opacity(working ? 0 : 1)
+                    .overlay { if working { ProgressView().tint(Theme.background) } }
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 40)
+                    .background(Theme.text, in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .disabled(working)
+            .accessibilityLabel(working ? "Subscribing" : "Subscribe")
+            if case .failed(let message) = model.adding[podcast.id] {
+                Text(message).font(.footnote).foregroundStyle(Theme.accent)
             }
         }
     }

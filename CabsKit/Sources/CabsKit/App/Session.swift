@@ -24,6 +24,7 @@ public final class Session: Identifiable {
     let feeds: PodcastFeeds
     let fetcher: EpisodeFetcher
     let unsubscriber: Unsubscriber
+    let abilities: AbilityStore
     /// A stable id for this install, so the server sees one device across launches.
     let deviceID: String
     /// The refresh and the sync under way. One asked for meanwhile waits for it instead of
@@ -39,6 +40,7 @@ public final class Session: Identifiable {
             storage == .device ? support.appending(path: "\(name)-\(userID).json") : nil
         }
         deviceID = Self.storedDeviceID()
+        abilities = AbilityStore(fileURL: file("abilities"))
         queue = QueueStore(fileURL: file("queue"))
         shows = ShowSettingsStore(fileURL: file("shows"))
         inbox = InboxStore(fileURL: file("inbox"), shows: shows)
@@ -77,6 +79,8 @@ public final class Session: Identifiable {
     /// On launch and whenever the app comes to the front: sends what was listened to offline,
     /// then looks for new books and episodes. Offline, both simply wait for the next time.
     func refresh() async {
+        // Alongside the rest, which doesn't depend on it.
+        Task { await abilities.refresh(client: client) }
         if let refreshing { return await refreshing.value }
         let run = Task {
             defer { refreshing = nil }

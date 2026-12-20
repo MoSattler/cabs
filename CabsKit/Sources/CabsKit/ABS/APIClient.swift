@@ -163,13 +163,13 @@ public actor APIClient {
     }
 
     /// What the server lets this account do. What it would refuse isn't offered.
-    struct Abilities: Equatable {
+    struct Abilities: Codable, Equatable {
         /// Admins only: adding a podcast, reading its feed, checking it and fetching episodes.
-        let isAdmin: Bool
+        var isAdmin = false
         /// Changing what the server does for a podcast (`permissions.update`).
-        let canUpdate: Bool
+        var canUpdate = false
         /// Removing a book or a podcast (`permissions.delete`).
-        let canDelete: Bool
+        var canDelete = false
     }
 
     func abilities() async throws -> Abilities {

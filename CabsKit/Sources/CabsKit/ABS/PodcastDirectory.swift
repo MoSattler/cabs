@@ -267,17 +267,6 @@ extension APIClient {
         ]).decode([FoundPodcast].self)
     }
 
-    /// Whether the account is an admin of the server. Only admins may add podcasts and change
-    /// what the server does for them.
-    func isAdmin() async throws -> Bool {
-        struct Payload: Decodable {
-            struct User: Decodable { let type: String }
-            let user: User
-        }
-        let type = try await send("api/authorize", method: "POST").decode(Payload.self).user.type
-        return type == "root" || type == "admin"
-    }
-
     /// `POST /api/podcasts/feed`.
     func podcastFeed(_ url: String) async throws -> PodcastFeed {
         struct Body: Encodable { let rssFeed: String }

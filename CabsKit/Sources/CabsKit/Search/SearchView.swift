@@ -303,10 +303,6 @@ private struct FoundPodcastPage: View {
                     Text(message).font(.footnote).foregroundStyle(Theme.accent)
                 }
             }
-        } else if model.canAdd == false {
-            Text("Only an admin of this server can add podcasts.")
-                .font(.footnote)
-                .foregroundStyle(Theme.secondary)
         }
     }
 }

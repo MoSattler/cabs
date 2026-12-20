@@ -34,47 +34,42 @@ final class Unsubscriber {
 }
 
 /// The end of a podcast's settings: removing it from the server, with or without its episodes.
-/// Shows nothing to an account the server doesn't let delete.
+/// For accounts the server lets delete.
 struct UnsubscribeCard: View {
-    let client: APIClient
     let podcast: LibraryItem
     /// Called once the podcast is gone.
     let done: () -> Void
 
     @Environment(Unsubscriber.self) private var unsubscriber
-    @State private var canDelete = false
     @State private var isAsking = false
     @State private var isRemoving = false
     @State private var errorMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if canDelete {
-                Button(role: .destructive) { isAsking = true } label: {
-                    HStack(spacing: 10) {
-                        Text("Unsubscribe")
-                        if isRemoving { ProgressView() }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            Button(role: .destructive) { isAsking = true } label: {
+                HStack(spacing: 10) {
+                    Text("Unsubscribe")
+                    if isRemoving { ProgressView() }
                 }
-                .disabled(isRemoving)
-                .confirmationDialog("Unsubscribe from \(podcast.title)?", isPresented: $isAsking, titleVisibility: .visible) {
-                    Button("Delete Episodes", role: .destructive) { remove(deletingFiles: true) }
-                    Button("Keep Episodes") { remove(deletingFiles: false) }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Kept episodes bring the podcast back at the next library scan.")
-                }
-                if let errorMessage {
-                    Text(errorMessage).font(.footnote).foregroundStyle(Theme.accent)
-                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(isRemoving)
+            .confirmationDialog("Unsubscribe from \(podcast.title)?", isPresented: $isAsking, titleVisibility: .visible) {
+                Button("Delete Episodes", role: .destructive) { remove(deletingFiles: true) }
+                Button("Keep Episodes") { remove(deletingFiles: false) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Kept episodes bring the podcast back at the next library scan.")
+            }
+            if let errorMessage {
+                Text(errorMessage).font(.footnote).foregroundStyle(Theme.accent)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, canDelete ? 4 : 0)
+        .padding(.vertical, 4)
         .background(Theme.surface, in: .rect(cornerRadius: 16))
-        .task { canDelete = (try? await client.canDelete()) ?? canDelete }
     }
 
     private func remove(deletingFiles: Bool) {

@@ -339,6 +339,15 @@ extension Fixture {
         #expect(session.queue.entries.map(\.title) == ["A Study in Scarlet"])
     }
 
+    /// Each action is offered by what the server allows it for, not by the account's type alone.
+    @Test func abilitiesAreWhatTheServerAllows() async throws {
+        let server = StubServer { _ in
+            (200, StubServer.json(["user": ["type": "user", "permissions": ["update": false, "delete": true]]]))
+        }
+        let abilities = try await session(server).client.abilities()
+        #expect(abilities == APIClient.Abilities(isAdmin: false, canUpdate: false, canDelete: true))
+    }
+
     /// Unsubscribing removes the podcast on the server, with its files only if asked, and then
     /// takes its episodes off this device. A refusal changes nothing.
     @Test(arguments: [(true, "hard=1"), (false, nil)])

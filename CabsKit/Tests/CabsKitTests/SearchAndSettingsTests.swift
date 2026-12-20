@@ -36,7 +36,7 @@ enum PodcastStub {
     static func server(type: String = "admin", create: Int = 200, feedDown: Flag = Flag()) -> StubServer {
         StubServer { request in
             switch (request.httpMethod ?? "GET", request.url?.path() ?? "") {
-            case ("POST", "/api/authorize"): (200, StubServer.json(["user": ["id": "u1", "username": "reader", "type": type]]))
+            case ("POST", "/api/authorize"): (200, StubServer.json(["user": ["id": "u1", "username": "reader", "type": type, "permissions": ["update": true, "delete": true]]]))
             case ("GET", "/api/libraries"): (200, libraries)
             case ("GET", "/api/libraries/lib2/items"): (200, StubServer.json(["results": [], "total": 0]))
             case ("GET", "/api/search/podcast"): (200, search)

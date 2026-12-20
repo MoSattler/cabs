@@ -2,12 +2,13 @@ import SwiftUI
 
 /// What Audiobookshelf itself does for a podcast, as its web app's Schedule tab has it: whether
 /// it follows the feed, when it checks, how much it downloads and keeps, and a check right now.
-/// A change is sent as it is made. Only the server's admins may make them, and only they are
-/// shown this.
+/// A change is sent as it is made. The settings are shown to accounts that may update, the check
+/// to admins.
 struct PodcastServerCard: View {
     let client: APIClient
     /// The podcast as the server last gave it.
     let podcast: LibraryItem
+    let abilities: APIClient.Abilities
     /// Called after a change, to read the podcast again.
     let reload: () async -> Void
     /// Called with the number of new episodes a check found: the server is fetching them.
@@ -28,9 +29,10 @@ struct PodcastServerCard: View {
     static let perCheck = [1, 3, 5, 10, 0]
     static let kept = [0, 5, 10, 25, 50, 100]
 
-    init(client: APIClient, podcast: LibraryItem, reload: @escaping () async -> Void, found: @escaping (Int) -> Void) {
+    init(client: APIClient, podcast: LibraryItem, abilities: APIClient.Abilities, reload: @escaping () async -> Void, found: @escaping (Int) -> Void) {
         self.client = client
         self.podcast = podcast
+        self.abilities = abilities
         self.reload = reload
         self.found = found
         _settings = State(initialValue: PodcastServerSettings(of: podcast))
@@ -63,13 +65,29 @@ struct PodcastServerCard: View {
 
     @ViewBuilder
     private var controls: some View {
+        if abilities.canUpdate { pickers }
+        if abilities.isAdmin { checkNow }
+        if let feed {
+            Text(feed)
+                .font(.caption)
+                .foregroundStyle(Theme.tertiary)
+                .lineLimit(2)
+                .textSelection(.enabled)
+                .accessibilityLabel("Feed: \(feed)")
+        }
+    }
+
+    @ViewBuilder
+    private var pickers: some View {
         Toggle("Download new episodes", isOn: binding(\.autoDownloadEpisodes))
             .font(.subheadline)
             .tint(Theme.accent)
             .frame(minHeight: 44)
         Text(settings.autoDownloadEpisodes
             ? "Your server checks the feed and downloads what is new."
-            : "Your server doesn't check the feed by itself. New episodes arrive only when you check here.")
+            : abilities.isAdmin
+                ? "Your server doesn't check the feed by itself. New episodes arrive only when you check here."
+                : "Your server doesn't check the feed by itself.")
             .font(.footnote)
             .foregroundStyle(Theme.secondary)
 
@@ -106,8 +124,11 @@ struct PodcastServerCard: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
         }
+    }
 
-        Divider().overlay(Theme.hairline)
+    @ViewBuilder
+    private var checkNow: some View {
+        if abilities.canUpdate { Divider().overlay(Theme.hairline) }
         HStack(spacing: 10) {
             Button("Check for New Episodes") { Task { await check() } }
                 .font(.subheadline.weight(.semibold))
@@ -119,14 +140,6 @@ struct PodcastServerCard: View {
         .frame(minHeight: 44)
         if let line = note ?? lastCheck {
             Text(line).font(.footnote).foregroundStyle(Theme.secondary)
-        }
-        if let feed {
-            Text(feed)
-                .font(.caption)
-                .foregroundStyle(Theme.tertiary)
-                .lineLimit(2)
-                .textSelection(.enabled)
-                .accessibilityLabel("Feed: \(feed)")
         }
     }
 

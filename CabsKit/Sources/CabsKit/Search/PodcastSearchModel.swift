@@ -52,7 +52,7 @@ final class PodcastSearchModel {
 
     /// What the server already has, and whether this account may add to it.
     func load() async {
-        canAdd = (try? await client.isAdmin()) ?? canAdd
+        canAdd = (try? await client.abilities().isAdmin) ?? canAdd
         guard let libraries = try? await client.libraries() else { return }
         for library in libraries where library.mediaType == .podcast {
             guard let items = try? await client.allItems(in: library.id) else { continue }

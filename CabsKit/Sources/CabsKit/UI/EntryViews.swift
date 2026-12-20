@@ -114,6 +114,8 @@ struct EntryRow: View {
     let isExpanded: Bool
     /// What the row offers once tapped.
     var actions: [RowActionBar.Action] = []
+    /// Whether the actions pop in; see `RowActionBar.popsIn`.
+    var actionsPopIn = true
     let toggle: () -> Void
 
     @Environment(\.openEntry) private var openEntry
@@ -122,7 +124,7 @@ struct EntryRow: View {
         VStack(spacing: 0) {
             summary
             if isExpanded, !actions.isEmpty {
-                RowActionBar(actions: actions)
+                RowActionBar(actions: actions, popsIn: actionsPopIn)
                     .padding(.top, 8)
                     .padding(.bottom, 10)
             }

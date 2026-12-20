@@ -10,6 +10,8 @@ struct InboxView: View {
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
     @State private var expanded: ProgressKey?
+    /// The entry opened by triaging the one above it.
+    @State private var advanced: ProgressKey?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -21,6 +23,7 @@ struct InboxView: View {
                     Text(entries.count == 1 ? "1 new · tap or swipe to triage" : "\(entries.count) new · tap or swipe to triage")
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
+                        .contentTransition(.numericText(value: Double(entries.count)))
                         .listRowBackground(Theme.background)
                         .listRowSeparator(.hidden)
                 }
@@ -28,7 +31,11 @@ struct InboxView: View {
                     EntryRow(
                         entry: entry, client: client, isExpanded: expanded == entry.id,
                         actions: expanded == entry.id ? actions(for: entry) : [],
-                        toggle: { expanded = expanded == entry.id ? nil : entry.id }
+                        actionsPopIn: advanced != entry.id,
+                        toggle: {
+                            advanced = nil
+                            expanded = expanded == entry.id ? nil : entry.id
+                        }
                     )
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
@@ -60,6 +67,8 @@ struct InboxView: View {
                         "Inbox zero", systemImage: "tray",
                         description: Text("New episodes from your podcasts and books added to your libraries show up here.")
                     )
+                    // Once the last entry has gone, not on top of it.
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.25)), removal: .identity))
                 }
             }
             .refreshable { await refresh() }
@@ -94,14 +103,15 @@ struct InboxView: View {
     }
 
     private func act(_ action: Action, on entry: MediaEntry) {
-        // Triaging the open entry opens the one below it once it has gone.
+        // Triaging the open entry opens the one below it in its place at once, its actions under
+        // the finger, so the next triage can follow without waiting.
         let entries = inbox.visibleEntries(hiding: player.queue)
         let next = expanded == entry.id
             ? entries.firstIndex(of: entry).flatMap { entries.indices.contains($0 + 1) ? entries[$0 + 1].id : nil }
             : nil
-        // The entry and its actions leave the list together, in one movement.
-        withAnimation(.snappy(duration: 0.25)) {
-            expanded = nil
+        withAnimation(next == nil ? .snappy(duration: 0.25) : nil) {
+            expanded = next
+            advanced = next
             switch action {
             case .play:
                 inbox.remove(entry.id)
@@ -116,10 +126,6 @@ struct InboxView: View {
             case .archive:
                 inbox.archive(entry)
             }
-        } completion: {
-            // Unless another entry was tapped meanwhile.
-            guard let next, expanded == nil else { return }
-            withAnimation(.snappy(duration: 0.25)) { expanded = next }
         }
     }
 

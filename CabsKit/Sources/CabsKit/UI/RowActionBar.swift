@@ -20,8 +20,12 @@ struct RowActionBar: View {
     }
 
     let actions: [Action]
+    /// The buttons pop in one after another; without it they are there at once, ready to tap.
+    var popsIn = true
 
     @State private var appeared = false
+
+    private var shown: Bool { appeared || !popsIn }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -39,8 +43,8 @@ struct RowActionBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.id)
                 .accessibilityValue(action.isLoading ? "Loading" : "")
-                .scaleEffect(appeared ? 1 : 0.2)
-                .opacity(appeared ? 1 : 0)
+                .scaleEffect(shown ? 1 : 0.2)
+                .opacity(shown ? 1 : 0)
                 .animation(.spring(duration: 0.25, bounce: 0.25).delay(0.1 + Double(index) * 0.045), value: appeared)
                 // Equal columns: evenly spread however many buttons there are.
                 .frame(maxWidth: .infinity)

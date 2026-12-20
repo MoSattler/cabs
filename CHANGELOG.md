@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.2](https://github.com/MoSattler/cabs/compare/v1.8.1...v1.8.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* Show only what your account can do, in Audiobookshelf's words ([#47](https://github.com/MoSattler/cabs/issues/47)) ([7b21a2c](https://github.com/MoSattler/cabs/commit/7b21a2cb5e83bb9fed256dcaa24714b35de4cc72))
+
 ## [1.8.1](https://github.com/MoSattler/cabs/compare/v1.8.0...v1.8.1) (2026-12-19)
 
 

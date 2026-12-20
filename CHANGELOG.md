@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.3](https://github.com/MoSattler/cabs/compare/v1.8.2...v1.8.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* Triage the Inbox without waiting: the next item opens in place, its buttons ready ([#49](https://github.com/MoSattler/cabs/issues/49)) ([f950ee9](https://github.com/MoSattler/cabs/commit/f950ee93b521734bf0b18577366590f20e0b2276))
+
 ## [1.8.2](https://github.com/MoSattler/cabs/compare/v1.8.1...v1.8.2) (2026-12-20)
 
 

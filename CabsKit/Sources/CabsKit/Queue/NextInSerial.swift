@@ -10,19 +10,24 @@ final class NextInSerial {
     private let player: Player
     private let feeds: PodcastFeeds
     private let fetcher: EpisodeFetcher
+    private let account: AbilityStore
 
-    init(client: APIClient, player: Player, feeds: PodcastFeeds, fetcher: EpisodeFetcher) {
+    init(client: APIClient, player: Player, feeds: PodcastFeeds, fetcher: EpisodeFetcher, account: AbilityStore) {
         self.client = client
         self.player = player
         self.feeds = feeds
         self.fetcher = fetcher
+        self.account = account
     }
 
     /// `finished` was just finished in the Queue.
     func queue(after finished: ProgressKey) async {
         guard finished.episodeID != nil, let podcast = try? await client.item(finished.itemID), podcast.isSerial else { return }
         await feeds.load(for: podcast)
-        let oldestFirst = Array(ListedEpisode.all(of: podcast, held: podcast.media.episodes ?? [], feed: feeds.episodes[podcast.id] ?? []).reversed())
+        let feed = feeds.episodes[podcast.id]
+        // An admin's page lists the feed too: unread, it leaves the next one unknown.
+        if feed == nil, account.abilities.isAdmin, podcast.media.metadata.feedUrl?.nonEmpty != nil { return }
+        let oldestFirst = Array(ListedEpisode.all(of: podcast, held: podcast.media.episodes ?? [], feed: feed ?? []).reversed())
         guard let position = oldestFirst.firstIndex(where: { if case .held(let entry) = $0 { entry.id == finished } else { false } }),
               position + 1 < oldestFirst.count
         else { return }

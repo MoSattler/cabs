@@ -40,9 +40,10 @@ import Testing
         return StubServer.json(podcast)
     }
 
-    /// The podcast as `podcast` makes it, with `finished` heard to the end. Its feed has all
-    /// three episodes. Asked to download one, the server has 88 from then on.
-    private func server(type: String = "serial", held: [Int] = [87, 88, 89], finished: [Int] = [], arrived: Flag = Flag()) throws -> StubServer {
+    /// The podcast as `podcast` makes it, with `finished` heard to the end, for an admin unless
+    /// not `admin`. Its feed has all three episodes, and the server reads it for admins only, and
+    /// only if `feedAnswers`. Asked to download one, the server has 88 from then on.
+    private func server(type: String = "serial", held: [Int] = [87, 88, 89], finished: [Int] = [], admin: Bool = true, feedAnswers: Bool = true, arrived: Flag = Flag()) throws -> StubServer {
         let podcast = try Self.podcast(type: type, held: held)
         let fetched = try Self.podcast(type: type, held: Set(held + [88]).sorted())
         let progress = StubServer.json(["mediaProgress": finished.map {
@@ -56,7 +57,9 @@ import Testing
             switch (request.httpMethod ?? "GET", request.url!.path()) {
             case ("GET", "/api/items/\(showID)"): return (200, arrived.isSet ? fetched : podcast)
             case ("GET", "/api/me"): return (200, progress)
-            case ("POST", "/api/podcasts/feed"): return (200, feed)
+            case ("POST", "/api/authorize"):
+                return (200, StubServer.json(["user": ["type": admin ? "root" : "user", "permissions": ["update": admin, "delete": admin]]]))
+            case ("POST", "/api/podcasts/feed"): return admin && feedAnswers ? (200, feed) : (admin ? 502 : 403, Data())
             case ("POST", "/api/podcasts/\(showID)/download-episodes"):
                 arrived.set()
                 return (200, Data())
@@ -127,6 +130,25 @@ import Testing
         let sent = try #require(try JSONSerialization.jsonObject(with: asked) as? [[String: Any]])
         #expect(sent.map { $0["guid"] as? String } == ["feed-88"])
         #expect(session.queue.entries.map(\.title) == ["Ep. 88"])
+    }
+
+    /// An admin's page lists the feed too. While it can't be read, what comes after 87 isn't
+    /// known, so 89, the next the server has, doesn't take 88's place.
+    @Test func withoutItsFeedAnAdminsNextIsUnknown() async throws {
+        let session = session(try server(held: [87, 89], feedAnswers: false))
+        await session.abilities.refresh(client: session.client)
+
+        await session.nextInSerial.queue(after: key(87))
+        #expect(session.queue.entries.isEmpty)
+    }
+
+    /// Anyone else's page lists only the server's episodes: after 87 comes 89.
+    @Test func forAnyoneElseOnlyTheServersEpisodesCount() async throws {
+        let session = session(try server(held: [87, 89], admin: false))
+        await session.abilities.refresh(client: session.client)
+
+        await session.nextInSerial.queue(after: key(87))
+        #expect(session.queue.entries.map(\.title) == ["Ep. 89"])
     }
 
     /// Marked as played on the Queue's screen, an episode is finished in the Queue; marked

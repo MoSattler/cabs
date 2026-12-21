@@ -543,6 +543,8 @@ extension LiveServerTests {
         queue.add(study, at: .last)
         let player = Player.forTests(client, queue: queue)
         player.avPlayer.isMuted = true
+        var finished: [ProgressKey] = []
+        player.onFinish = { finished.append($0) }
         await player.play(frankenstein)
         player.setRate(2)
         #expect(queue.entries.map(\.title) == ["Frankenstein", "A Study in Scarlet"])
@@ -552,6 +554,7 @@ extension LiveServerTests {
         }
         #expect(player.loaded?.key.itemID == study.id, "did not move on to the next item")
         #expect(queue.entries.map(\.title) == ["A Study in Scarlet"])
+        #expect(finished == [ProgressKey(itemID: frankenstein.id)], "heard to its end in the Queue")
         try await Task.sleep(for: .seconds(1))
         #expect(player.isPlaying)
         await player.stop()

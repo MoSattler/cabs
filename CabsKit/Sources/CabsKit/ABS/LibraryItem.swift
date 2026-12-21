@@ -56,6 +56,8 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
         public let feedUrl: String?
         /// Podcasts: the id in the iTunes directory.
         public let itunesId: String?
+        /// Podcasts: "episodic", or "serial" for a show heard in order from its first episode.
+        public let type: String?
     }
 
     public var title: String { media.metadata.title }
@@ -65,6 +67,7 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     public var narrator: String? { media.metadata.narratorName.flatMap(\.nonEmpty) }
     public var series: String? { media.metadata.seriesName.flatMap(\.nonEmpty) }
     public var hasCover: Bool { media.coverPath != nil }
+    var isSerial: Bool { media.metadata.type == "serial" }
 }
 
 public struct Chapter: Codable, Sendable, Hashable, Identifiable {

@@ -35,6 +35,42 @@ final class PodcastFeeds {
     }
 }
 
+/// An episode as a podcast's page lists it: one the server has, or one that so far is only in
+/// the feed.
+enum ListedEpisode: Identifiable {
+    case held(MediaEntry)
+    case inFeed(FeedEpisode)
+
+    /// The podcast's episodes, newest first: `held`, the server's, and those of `feed` that the
+    /// server doesn't have.
+    static func all(of podcast: LibraryItem, held: [Episode], feed: [FeedEpisode]) -> [ListedEpisode] {
+        (held.map { .held(MediaEntry(item: podcast, episode: $0)) } + FeedEpisode.missing(feed, from: held).map(ListedEpisode.inFeed))
+            .sorted { $0.published > $1.published }
+    }
+
+    var id: String {
+        switch self {
+        case .held(let entry): "held/\(entry.id.episodeID ?? entry.id.itemID)"
+        case .inFeed(let episode): "feed/\(episode.key)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .held(let entry): entry.title
+        case .inFeed(let episode): episode.title
+        }
+    }
+
+    /// Seconds since 1970.
+    var published: Double {
+        switch self {
+        case .held(let entry): (entry.episode?.publishedAt ?? 0) / 1000
+        case .inFeed(let episode): episode.published?.timeIntervalSince1970 ?? 0
+        }
+    }
+}
+
 /// Follows what the server is downloading for a podcast, for as long as the session lasts, so
 /// leaving the page doesn't matter: an episode that arrives reaches the Inbox by itself. Also
 /// has the server look for new episodes now, and download an episode that so far is only in

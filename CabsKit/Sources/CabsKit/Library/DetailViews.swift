@@ -237,43 +237,11 @@ struct PodcastDetailView: View {
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// One line of the episode list: an episode the server has, or one that so far is only
-    /// in the feed.
-    enum Row: Identifiable {
-        case held(MediaEntry)
-        case inFeed(FeedEpisode)
-
-        var id: String {
-            switch self {
-            case .held(let entry): "held/\(entry.id.episodeID ?? entry.id.itemID)"
-            case .inFeed(let episode): "feed/\(episode.key)"
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .held(let entry): entry.title
-            case .inFeed(let episode): episode.title
-            }
-        }
-
-        /// Seconds since 1970.
-        var published: Double {
-            switch self {
-            case .held(let entry): (entry.episode?.publishedAt ?? 0) / 1000
-            case .inFeed(let episode): episode.published?.timeIntervalSince1970 ?? 0
-            }
-        }
-    }
-
     /// The episodes the filter picks, or, while searching, those whose title has what was
     /// typed (nothing until something is). The whole feed, as in Castro: what the server
     /// doesn't have yet is listed too, and fetched when it is asked for.
-    private func rows(searching: Bool) -> [Row] {
-        let held = detail?.media.episodes ?? []
-        let entries = held.map { Row.held(MediaEntry(item: podcast, episode: $0)) }
-        let all = (entries + FeedEpisode.missing(feeds.episodes[item.id] ?? [], from: held).map(Row.inFeed))
-            .sorted { $0.published > $1.published }
+    private func rows(searching: Bool) -> [ListedEpisode] {
+        let all = ListedEpisode.all(of: podcast, held: detail?.media.episodes ?? [], feed: feeds.episodes[item.id] ?? [])
         if searching {
             let query = trimmedQuery
             return query.isEmpty ? [] : all.filter { $0.title.localizedStandardContains(query) }
@@ -348,7 +316,7 @@ struct PodcastDetailView: View {
         .onChange(of: fetcher.arrivals) { Task { await load() } }
     }
 
-    private func episodeList(_ rows: [Row], searching: Bool) -> some View {
+    private func episodeList(_ rows: [ListedEpisode], searching: Bool) -> some View {
         List {
             Group {
                 if !searching {

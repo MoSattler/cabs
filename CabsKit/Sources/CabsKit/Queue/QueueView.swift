@@ -103,7 +103,7 @@ struct QueueView: View {
             .init("Mark as Played", "checkmark") {
                 withAnimation(.snappy(duration: 0.25)) {
                     expanded = nil
-                    player.markPlayed(entry.id)
+                    player.markPlayed(entry.id, inQueue: true)
                 }
             },
             .init("Remove from Queue", "xmark") { remove(entry) },

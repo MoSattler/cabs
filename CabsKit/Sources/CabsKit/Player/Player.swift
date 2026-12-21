@@ -122,6 +122,9 @@ public final class Player {
     var announce: (String) async -> Void = { _ in }
     /// Called after an entry the server no longer has was dropped (the session clears the Inbox).
     var onDrop: (ProgressKey) -> Void = { _ in }
+    /// Called after an entry was finished in the Queue: heard to its end, or marked as played
+    /// there (the session queues what follows in a serial).
+    var onFinish: (ProgressKey) -> Void = { _ in }
     #if os(iOS)
     private let announcer = Announcer()
     #endif
@@ -460,10 +463,11 @@ public final class Player {
 
     /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is
     /// finished, and finished entries leave the Queue. If the server can't be reached, the next
-    /// sync brings it back.
+    /// sync brings it back. `inQueue`: marked on the Queue's screen, which finishes it there.
     @discardableResult
-    func markPlayed(_ key: ProgressKey) -> Task<Void, Never> {
+    func markPlayed(_ key: ProgressKey, inQueue: Bool = false) -> Task<Void, Never> {
         queue.remove(key)
+        if inQueue { onFinish(key) }
         return Task {
             if currentKey == key { await stop() }
             downloads.delete(key) // what is finished leaves the device
@@ -619,6 +623,7 @@ public final class Player {
         if let finished = currentKey {
             queue.remove(finished)
             downloads.delete(finished)
+            onFinish(finished)
         }
         guard let next = queue.entries.first else { return }
         Task {

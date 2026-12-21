@@ -23,6 +23,7 @@ public final class Session: Identifiable {
     let player: Player
     let feeds: PodcastFeeds
     let fetcher: EpisodeFetcher
+    let nextInSerial: NextInSerial
     let unsubscriber: Unsubscriber
     let abilities: AbilityStore
     /// A stable id for this install, so the server sees one device across launches.
@@ -62,6 +63,7 @@ public final class Session: Identifiable {
         player = Player(client: client, queue: queue, downloads: downloads, outbox: outbox, shows: shows, deviceID: deviceID)
         feeds = PodcastFeeds(client: client)
         fetcher = EpisodeFetcher(client: client, player: player)
+        nextInSerial = NextInSerial(client: client, player: player, feeds: feeds, fetcher: fetcher)
         unsubscriber = Unsubscriber(client: client, inbox: inbox, player: player, fetcher: fetcher)
         // An episode the server was fetching is there: into the Inbox, without being asked. A
         // refresh under way may have looked before it arrived, so this one looks again after it.
@@ -73,6 +75,10 @@ public final class Session: Identifiable {
         queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
         // What the server no longer has leaves the Inbox too.
         player.onDrop = { [weak self] in self?.inbox.remove($0) }
+        // A serial goes on: the episode after one finished in the Queue joins it.
+        player.onFinish = { [weak self] finished in
+            Task { await self?.nextInSerial.queue(after: finished) }
+        }
         keepQueueDownloaded()
     }
 

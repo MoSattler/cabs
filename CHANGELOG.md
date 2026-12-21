@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/MoSattler/cabs/compare/v1.8.3...v1.9.0) (2026-12-21)
+
+
+### Features
+
+* Finishing an episode of a serial in the Queue queues the next one ([#51](https://github.com/MoSattler/cabs/issues/51)) ([2d7fc75](https://github.com/MoSattler/cabs/commit/2d7fc756547baef169ad6b0306a57a3190334351))
+
 ## [1.8.3](https://github.com/MoSattler/cabs/compare/v1.8.2...v1.8.3) (2026-12-20)
 
 

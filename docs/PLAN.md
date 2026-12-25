@@ -74,7 +74,7 @@ Live updates: Socket.IO (`user_item_progress_updated`, `item_added`, …) — la
 ## Architecture
 
 ```
-Cabs/            the iOS app target: @main and the app delegate, nothing else
+Cabs/            the app target, for iOS and macOS: @main and the app delegates, nothing else
 CabsKit/         Swift package with everything below; builds for iOS and macOS
 ├─ App/          AppModel (signed in or not) · Session (client, player and stores for one account)
 │                RootView and the tab bar
@@ -85,6 +85,7 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 ├─ Inbox/        InboxStore (new-item detection, triage) · ShowSettingsStore · Inbox screen
 ├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening)
 ├─ Library/      library, book and podcast screens · Search/ · Settings/ · Connect/
+├─ Mac/          the Mac's scenes (window, menu bar, Settings) · menu bar player
 └─ Storage/      Keychain. Everything else per account is a JSON file in Application Support
 ```
 
@@ -95,6 +96,13 @@ Rules that keep it simple:
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
 - **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. What the server no longer has leaves the Queue, the Inbox and the device: each sync asks about every entry, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
+
+## Mac
+
+- **One app target for both platforms**, as Apple recommends when both use SwiftUI. What only the Mac has is in `CabsKit/…/Mac`; the rest is shared.
+- **The menu bar player is an extra, not the app.** It can be turned off in Settings, and signing in happens in the window, since a menu bar window closes when it loses focus.
+- **Closing the window keeps playing; quitting stops** and waits up to three seconds for the server to hear where.
+- **Not released yet.** A Mac version on the App Store takes the place of the iPhone app on Macs, so it waits until its window does everything the iPhone app does.
 
 ## Inbox rules
 
@@ -119,6 +127,7 @@ Rules that keep it simple:
 | M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
 | M6 ✅ | Search, Settings (skip lengths, default speed), Dynamic Type | Search finds podcasts in the directory and adds them to the server |
 | M7 | CarPlay (needs Apple's CarPlay audio entitlement), widgets, background inbox refresh | Needs Xcode: new targets |
+| M8 | Mac app: ✅ menu bar player; a window laid out for the Mac, signing with the data protection keychain, and a Mac build in the release workflow are to do | Everything the iPhone app does works in a Mac window |
 
 ## Risks to spike early (in M0/M2)
 
@@ -132,7 +141,7 @@ Rules that keep it simple:
 
 ## Open decisions
 
-- iOS only, or also iPadOS/macOS (Catalyst) from the start?
+- An iPad layout too?
 - Sync queue, triage and show settings across devices later? (Per-library ABS playlists can mirror the queue only partly.)
 - Minimum ABS version: 2.26 (refresh tokens) or 2.36 (security fix)?
 - App Transport Security: `NSAllowsArbitraryLoads` is on so `http://` servers work (the Connect screen warns). `NSAllowsLocalNetworking` would limit plain http to local addresses.

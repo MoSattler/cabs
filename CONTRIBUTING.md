@@ -1,14 +1,14 @@
 # Contributing to Cabs
 
-Cabs is a SwiftUI app for iOS 17 and newer. The plan is in [docs/PLAN.md](docs/PLAN.md), how Cabs follows the official Audiobookshelf docs (and where they differ from the server) in [docs/UPSTREAM.md](docs/UPSTREAM.md), and the design in the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
+Cabs is a SwiftUI app for iOS 17 and newer, with a Mac version (macOS 14 and newer) in the making. The plan is in [docs/PLAN.md](docs/PLAN.md), how Cabs follows the official Audiobookshelf docs (and where they differ from the server) in [docs/UPSTREAM.md](docs/UPSTREAM.md), and the design in the [design canvas](https://claude.ai/artifact/9gLC6BG3tccpLHA7RWvhjU).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `Cabs.xcodeproj`, `Cabs/` | iOS app target (iOS 17+). Only the `@main` entry point lives here. |
-| `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS so it can be tested without a simulator. |
-| `Config/` | `Info.plist` (keys Xcode can't generate: App Transport Security), `Version.xcconfig` (the app's version, which release-please sets) and `ExportOptions.plist` (how a release is signed and uploaded). |
+| `Cabs.xcodeproj`, `Cabs/` | App target for iOS and macOS. Only the `@main` entry point lives here. |
+| `CabsKit/` | Swift package with everything else: API client, sign-in, models, SwiftUI screens. Builds for iOS and macOS, so it can be tested without a simulator. |
+| `Config/` | `Info.plist` (keys Xcode can't generate: App Transport Security), `Cabs-macOS.entitlements` (the Mac app's sandbox), `Version.xcconfig` (the app's version, which release-please sets) and `ExportOptions.plist` (how a release is signed and uploaded). |
 | `.github/workflows/release.yml`, `release-please-config.json` | Releases: see [Release](#release). |
 | `design/` | Claude Design canvas source. |
 | `docs/` | The plan and upstream notes, and the website (`index.html`), for GitHub Pages to publish from `main` as it is. Preview it with `python3 -m http.server 4001 --directory docs`. |
@@ -17,7 +17,17 @@ Cabs is a SwiftUI app for iOS 17 and newer. The plan is in [docs/PLAN.md](docs/P
 
 ## Run
 
-Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator, run the **Cabs** scheme.
+Needs Xcode 16 or newer. Open `Cabs.xcodeproj`, pick an iPhone simulator or My Mac, run the **Cabs** scheme.
+
+On a Mac that has Cabs installed, give the Mac build another bundle identifier, or the two share their data:
+
+```bash
+xcodebuild build -project Cabs.xcodeproj -scheme Cabs -destination 'platform=macOS' -derivedDataPath .build PRODUCT_BUNDLE_IDENTIFIER=com.mosattler.cabs.dev
+```
+
+```bash
+open .build/Build/Products/Debug/Cabs.app
+```
 
 ## Test
 

@@ -7,6 +7,8 @@ enum Preferences {
     static let defaultRateKey = "defaultRate"
     /// Read and written by `DownloadManager.overCellular`.
     static let downloadOverCellularKey = "downloadOverCellular"
+    /// The Mac's menu bar player.
+    static let showsInMenuBarKey = "showsInMenuBar"
 
     /// Lengths with a matching SF Symbol (gobackward.N / goforward.N).
     static let skipChoices: [Double] = [10, 15, 30, 45, 60]

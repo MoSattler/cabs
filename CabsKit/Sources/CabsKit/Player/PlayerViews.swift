@@ -186,12 +186,6 @@ struct PlayerView: View {
 
     enum Page { case cover, settings }
 
-    /// The sleep timer's choices: minutes, or the end of the chapter.
-    enum Sleep: Hashable { case off, minutes(Int), chapter }
-
-    /// Castro's steps.
-    static let sleepMinutes = [5, 10, 15, 20, 30, 40, 50, 60]
-
     var body: some View {
         Group {
             if let loaded = player.loaded, let timeline = player.timeline {
@@ -220,6 +214,7 @@ struct PlayerView: View {
                     Image(systemName: "gearshape.fill").accessibilityLabel("Sleep timer and speed").tag(Page.settings)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .frame(width: 130)
                 HStack {
                     Button {
@@ -309,7 +304,7 @@ struct PlayerView: View {
             transport
                 .padding(.top, 18)
 
-            scrubber(timeline: timeline, time: time)
+            PositionScrubber(timeline: timeline, scrub: $scrub)
                 .padding(.top, 18)
 
             extras(loaded: loaded, timeline: timeline, time: time)
@@ -347,17 +342,18 @@ struct PlayerView: View {
     private func settings(timeline: Timeline) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                Label { sleepCaption } icon: { Image(systemName: "moon.zzz.fill") }
+                Label { SleepCaption(timer: player.sleepTimer) } icon: { Image(systemName: "moon.zzz.fill") }
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
-                Picker("Sleep timer", selection: Binding(get: { sleepChoice }, set: { setSleep($0) })) {
-                    Text("Off").tag(Sleep.off)
-                    ForEach(Self.sleepMinutes, id: \.self) { Text("\($0)").tag(Sleep.minutes($0)) }
+                Picker("Sleep timer", selection: Bindable(player).sleepChoice) {
+                    Text("Off").tag(Player.SleepChoice.off)
+                    ForEach(Player.SleepChoice.steps, id: \.self) { Text("\($0)").tag(Player.SleepChoice.minutes($0)) }
                     if !timeline.chapters.isEmpty {
-                        Image(systemName: "book.closed").accessibilityLabel("End of chapter").tag(Sleep.chapter)
+                        Image(systemName: "book.closed").accessibilityLabel("End of chapter").tag(Player.SleepChoice.endOfChapter)
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
             VStack(alignment: .leading, spacing: 8) {
                 Label("Speed \(Format.rate(player.rate))", systemImage: "speedometer")
@@ -376,64 +372,9 @@ struct PlayerView: View {
                     Text(Format.rate(Player.speeds.last ?? 1)).font(.caption).foregroundStyle(Theme.secondary)
                 }
                 .tint(Theme.accent)
-            }
-        }
-    }
-
-    private var sleepChoice: Sleep {
-        switch player.sleepTimer {
-        case .off: .off
-        case .endOfChapter: .chapter
-        case .until(_, let minutes): .minutes(minutes)
-        }
-    }
-
-    private func setSleep(_ choice: Sleep) {
-        switch choice {
-        case .off: player.setSleepTimer(.off)
-        case .minutes(let minutes): player.setSleepTimer(.until(Date().addingTimeInterval(Double(minutes) * 60), minutes: minutes))
-        case .chapter: player.setSleepTimer(.endOfChapter)
-        }
-    }
-
-    /// Scrubs over the whole book or episode, as in Castro: time heard on the left, time left
-    /// on the right.
-    private func scrubber(timeline: Timeline, time: Double) -> some View {
-        let length = max(timeline.duration, 1)
-        return VStack(spacing: 6) {
-            Slider(
-                value: Binding(get: { min(max(time, 0), length) }, set: { go(to: scrub.changed(to: $0, playerAt: player.currentTime)) }),
-                in: 0...length
-            )
-            .tint(Theme.accent)
-            .accessibilityLabel("Position")
-            .accessibilityAdjustableAction { direction in
-                // VoiceOver's swipe up/down: skip like the buttons do, instead of scrubbing.
-                Task { await player.skip(by: direction == .increment ? player.skipForwardSeconds : -player.skipBackSeconds) }
-            }
-            .accessibilityValue("\(Format.clock(time)) of \(Format.clock(timeline.duration))")
-            HStack {
-                Text(Format.clock(time))
-                Spacer()
-                Text("−" + Format.clock(max(timeline.duration - time, 0)))
-            }
-            .font(.caption.weight(.medium).monospacedDigit())
-            .foregroundStyle(Theme.secondary)
-            .accessibilityHidden(true)
-        }
-    }
-
-    /// Sends the player where the scrubber says, if it says anywhere, and on to wherever the
-    /// scrubber has moved meanwhile. The whole run is one move in the log.
-    private func go(to target: Double?) {
-        guard let target else { return }
-        Task {
-            await player.scrub(to: target)
-            let start = scrub.start
-            if let next = scrub.arrived(at: target) {
-                go(to: next)
-            } else if let start {
-                Player.logMove(from: start, to: target)
+                #if os(macOS)
+                .labelsHidden()
+                #endif
             }
         }
     }
@@ -508,15 +449,6 @@ struct PlayerView: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    /// The timer's state; with minutes chosen, the time left, counting down as in Castro.
-    private var sleepCaption: Text {
-        switch player.sleepTimer {
-        case .off: Text("Sleep timer")
-        case .endOfChapter: Text("Sleeps at the end of the chapter")
-        case .until(let date, _): Text("Sleeps in ") + Text(timerInterval: Date.now...max(date, .now), countsDown: true)
-        }
     }
 }
 

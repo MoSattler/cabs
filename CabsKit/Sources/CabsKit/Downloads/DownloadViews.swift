@@ -84,12 +84,14 @@ struct DownloadsSection: View {
                         .foregroundStyle(Theme.secondary)
                 }
             }
+            #if os(iOS)
             Toggle("Download over cellular", isOn: $manager.overCellular)
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .frame(minHeight: 48)
                 .padding(.horizontal, 14)
                 .background(Theme.surface, in: .rect(cornerRadius: 14))
+            #endif
             if downloads.isEmpty {
                 Text("What is in the Queue is kept on this device, for listening without a connection.")
                     .font(.subheadline)

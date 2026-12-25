@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1](https://github.com/MoSattler/cabs/compare/v1.10.0...v1.10.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* Cabs for the Mac gets signed for TestFlight ([9abb2db](https://github.com/MoSattler/cabs/commit/9abb2db7f22372e323d81176f17d591fcc84611f))
+
 ## [1.10.0](https://github.com/MoSattler/cabs/compare/v1.9.0...v1.10.0) (2026-12-25)
 
 

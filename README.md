@@ -7,7 +7,8 @@
 **Your [Audiobookshelf](https://www.audiobookshelf.org) books and podcasts, in one queue.**
 
 An iPhone app for your own Audiobookshelf server.<br>
-New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.
+New episodes and books land in your Inbox. You pick what goes in the Queue, and the Queue is what plays next.<br>
+Cabs is an independent app, not affiliated with Audiobookshelf.
 
 <a href="https://apps.apple.com/app/cabs-player/id6840357021"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" height="48" alt="Download on the App Store"></a>
 

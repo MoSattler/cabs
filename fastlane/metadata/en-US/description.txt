@@ -27,4 +27,4 @@ Where you are is saved to your server, so you can carry on in the Audiobookshelf
 PRIVATE BY DESIGN
 Cabs talks to your own server, with no extra account, no ads and no tracking. Sign in with a password or single sign-on.
 
-Requires your own Audiobookshelf server.
+Requires your own Audiobookshelf server. Cabs is an independent app, not affiliated with Audiobookshelf.

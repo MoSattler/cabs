@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.10.0](https://github.com/MoSattler/cabs/compare/v1.9.0...v1.10.0) (2026-12-25)
+
+
+### Features
+
+* Cabs for the Mac in TestFlight, with a player in the menu bar ([a4af175](https://github.com/MoSattler/cabs/commit/a4af175458a6d4a520f09fed7fa7abc9c252c692))
+
+
+### Bug Fixes
+
+* Tapping a chapter on a book's page plays the book from there ([28f67d4](https://github.com/MoSattler/cabs/commit/28f67d42605a9bda23b09e8ed4ebc3ff035a6057))
+
 ## [1.9.0](https://github.com/MoSattler/cabs/compare/v1.8.3...v1.9.0) (2026-12-21)
 
 

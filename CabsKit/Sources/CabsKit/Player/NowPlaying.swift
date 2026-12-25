@@ -5,9 +5,7 @@ import MediaPlayer
 @MainActor
 final class NowPlaying {
     private weak var player: Player?
-    #if os(iOS)
     private var artwork: MPMediaItemArtwork?
-    #endif
 
     func connect(_ player: Player) {
         self.player = player
@@ -58,35 +56,29 @@ final class NowPlaying {
         ]
         // A running sleep timer takes the author's line, as in Castro.
         if let line = player.sleepNote ?? loaded.author { info[MPMediaItemPropertyArtist] = line }
-        #if os(iOS)
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
-        #endif
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
     }
 
     /// `own` is the episode's own picture, shown in place of the podcast's cover.
     func loadArtwork(for item: LibraryItem?, own: Data?, client: APIClient) {
-        #if os(iOS)
         artwork = nil
         guard let item else { return }
         Task {
             var data = own
             if data == nil { data = try? await client.cover(of: item, width: 600) }
-            guard let data, let image = UIImage(data: data) else { return }
+            guard let data, let image = PlatformImage(data: data) else { return }
             artwork = Self.artwork(image)
             if let player { update(from: player) }
         }
-        #endif
     }
 
-    #if os(iOS)
-    /// Built outside the main actor: iOS asks for the image on a background queue, and a closure
+    /// Built outside the main actor: the system asks for the image on a background queue, and a closure
     /// made on the main actor would be isolated to it and trap when called there.
-    private nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
+    private nonisolated static func artwork(_ image: PlatformImage) -> MPMediaItemArtwork {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
-    #endif
 
     func clear() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

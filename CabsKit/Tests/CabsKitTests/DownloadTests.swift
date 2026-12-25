@@ -406,7 +406,8 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await player.play(books[1])
         await player.stop()
 
-        #expect(server.requests.compactMap { $0.url?.path() } == [
+        // Now Playing asks for the covers alongside.
+        #expect(server.requests.compactMap { $0.url?.path() }.filter { !$0.hasSuffix("/cover") } == [
             "/api/items/\(books[0].id)/play", "/api/session/session-\(books[0].id)/close",
             "/api/items/\(books[1].id)/play", "/api/session/session-\(books[1].id)/close",
         ])

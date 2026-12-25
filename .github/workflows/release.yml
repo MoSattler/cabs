@@ -1,7 +1,7 @@
 # Releases Cabs (CONTRIBUTING.md › Release). release-please keeps a release PR open from the Conventional Commits
-# on main. Merging it tags the version and publishes a GitHub release, and the testflight job then builds
-# that version and uploads it to App Store Connect, where TestFlight gives it to the Me group with the version's
-# release notes under What to Test.
+# on main. Merging it tags the version and publishes a GitHub release, and the testflight jobs then build
+# that version for the iPhone and the Mac and upload both to App Store Connect, where TestFlight gives them to the Me
+# group with the version's release notes under What to Test.
 name: Release
 
 on:
@@ -24,8 +24,25 @@ jobs:
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
 
   testflight:
+    name: testflight (${{ matrix.platform }})
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    strategy:
+      # One platform's failure leaves the other's upload alone.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            signing: CODE_SIGNING_ALLOWED=NO
+            profile: APP_STORE_PROFILE
+            profile-file: cabs-app-store.mobileprovision
+            export-options: Config/ExportOptions.plist
+          # Exporting takes the sandbox's entitlements from the archive's signature, so this one gets a local one.
+          - platform: macOS
+            signing: CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
+            profile: MAC_APP_STORE_PROFILE
+            profile-file: cabs-mac-app-store.provisionprofile
+            export-options: Config/ExportOptions-macOS.plist
     runs-on: xcode-27
     # The signing certificate and the App Store Connect key live in this environment, which only main can use.
     environment: app-store
@@ -37,20 +54,22 @@ jobs:
         with:
           persist-credentials: false
 
-      # Built unsigned, so this step needs no credentials. Exporting signs it. The build number is the run's attempt,
-      # so a rerun uploads the version as a new build, and the What to Test step knows which build is this run's.
+      # Built without an identity, so this step needs no credentials. Exporting signs it. The build number is the run's
+      # attempt, so a rerun uploads the version as a new build, and the What to Test step knows which build is this run's.
       - name: Archive
         run: >-
           xcodebuild archive -project Cabs.xcodeproj -scheme Cabs -configuration Release
-          -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Cabs.xcarchive"
-          CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_ATTEMPT"
+          -destination generic/platform=${{ matrix.platform }} -archivePath "$RUNNER_TEMP/Cabs.xcarchive"
+          ${{ matrix.signing }} CURRENT_PROJECT_VERSION="$GITHUB_RUN_ATTEMPT"
 
       # From GitHub's "Sign Xcode applications" guide, with the profile where Xcode 16 and later keep profiles.
-      - name: Install the signing certificate and profile
+      - name: Install the signing certificates and profile
         env:
           DIST_CERT_P12: ${{ secrets.DIST_CERT_P12 }}
           DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
-          APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE }}
+          MAC_INSTALLER_CERT_P12: ${{ secrets.MAC_INSTALLER_CERT_P12 }}
+          MAC_INSTALLER_CERT_PASSWORD: ${{ secrets.MAC_INSTALLER_CERT_PASSWORD }}
+          PROFILE: ${{ secrets[matrix.profile] }}
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password="$(uuidgen)"
@@ -59,11 +78,16 @@ jobs:
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
           security import "$RUNNER_TEMP/certificate.p12" -P "$DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          # A Mac app goes up as an installer package, which is signed with a certificate of its own.
+          if [[ ${{ matrix.platform }} == macOS ]]; then
+            echo -n "$MAC_INSTALLER_CERT_P12" | base64 --decode -o "$RUNNER_TEMP/installer.p12"
+            security import "$RUNNER_TEMP/installer.p12" -P "$MAC_INSTALLER_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          fi
           security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain"
           security list-keychain -d user -s "$keychain"
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           mkdir -p "$profiles"
-          echo -n "$APP_STORE_PROFILE" | base64 --decode -o "$profiles/cabs-app-store.mobileprovision"
+          echo -n "$PROFILE" | base64 --decode -o "$profiles/${{ matrix.profile-file }}"
 
       - name: Sign and upload to TestFlight
         env:
@@ -73,7 +97,7 @@ jobs:
         run: |
           (umask 077 && printf '%s\n' "$ASC_KEY" > "$RUNNER_TEMP/AuthKey.p8")
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Cabs.xcarchive" \
-            -exportOptionsPlist Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist ${{ matrix.export-options }} -exportPath "$RUNNER_TEMP/export" \
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
@@ -85,4 +109,4 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: >-
           swift scripts/what-to-test.swift
-          "$RUNNER_TEMP/Cabs.xcarchive/Products/Applications/Cabs.app/Info.plist" CHANGELOG.md
+          "$RUNNER_TEMP/Cabs.xcarchive/Products/Applications/Cabs.app" CHANGELOG.md

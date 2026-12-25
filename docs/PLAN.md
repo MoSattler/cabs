@@ -102,7 +102,8 @@ Rules that keep it simple:
 - **One app target for both platforms**, as Apple recommends when both use SwiftUI. What only the Mac has is in `CabsKit/…/Mac`; the rest is shared.
 - **The menu bar player is an extra, not the app.** It can be turned off in Settings, and signing in happens in the window, since a menu bar window closes when it loses focus.
 - **Closing the window keeps playing; quitting stops** and waits up to three seconds for the server to hear where.
-- **Not released yet.** A Mac version on the App Store takes the place of the iPhone app on Macs, so it waits until its window does everything the iPhone app does.
+- **In TestFlight only.** Every release uploads a Mac build too, but a Mac version on the App Store takes the place of the iPhone app on Macs, so that waits until its window does everything the iPhone app does.
+- **The keychain is the one iOS has** (the data protection keychain), as Apple advises. It needs a provisioning profile, so debug builds use the login keychain.
 
 ## Inbox rules
 
@@ -127,7 +128,7 @@ Rules that keep it simple:
 | M5 ✅ | Downloads + offline playback + offline progress (sent when back online, unless the server has newer) | Airplane-mode listening syncs when back online |
 | M6 ✅ | Search, Settings (skip lengths, default speed), Dynamic Type | Search finds podcasts in the directory and adds them to the server |
 | M7 | CarPlay (needs Apple's CarPlay audio entitlement), widgets, background inbox refresh | Needs Xcode: new targets |
-| M8 | Mac app: ✅ menu bar player; a window laid out for the Mac, signing with the data protection keychain, and a Mac build in the release workflow are to do | Everything the iPhone app does works in a Mac window |
+| M8 | Mac app: ✅ menu bar player, a Mac build in each release; a window laid out for the Mac is to do | Everything the iPhone app does works in a Mac window |
 
 ## Risks to spike early (in M0/M2)
 

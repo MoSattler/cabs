@@ -53,11 +53,17 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 
     private var baseQuery: [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+        // The Mac has two keychains; Apple advises the one iOS has (TN3137). It needs a provisioning profile,
+        // which debug builds don't have.
+        #if os(macOS) && !DEBUG
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
     }
 }
 

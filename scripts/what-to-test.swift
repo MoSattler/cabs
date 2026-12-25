@@ -1,6 +1,6 @@
 // Fills in TestFlight's What to Test for a build release.yml uploaded, with that version's notes from CHANGELOG.md,
 // through the App Store Connect API (https://developer.apple.com/documentation/appstoreconnectapi).
-//   swift scripts/what-to-test.swift <the uploaded app's Info.plist> CHANGELOG.md
+//   swift scripts/what-to-test.swift <the uploaded Cabs.app> CHANGELOG.md
 // The API key comes from ASC_KEY (the .p8 file's text), ASC_KEY_ID and ASC_ISSUER_ID, as in release.yml.
 import CryptoKit
 import Foundation
@@ -99,13 +99,15 @@ extension Data {
 
 do {
     let arguments = CommandLine.arguments
-    guard arguments.count == 3 else { throw Failure("Usage: swift scripts/what-to-test.swift <Info.plist> CHANGELOG.md") }
-    let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: arguments[1])), format: nil)
-    guard let info = plist as? [String: Any], let bundleID = info["CFBundleIdentifier"] as? String,
+    guard arguments.count == 3 else { throw Failure("Usage: swift scripts/what-to-test.swift <Cabs.app> CHANGELOG.md") }
+    guard let info = Bundle(path: arguments[1])?.infoDictionary, let bundleID = info["CFBundleIdentifier"] as? String,
           let version = info["CFBundleShortVersionString"] as? String, let build = info["CFBundleVersion"] as? String
     else { throw Failure("\(arguments[1]) has no bundle ID, version or build") }
+    // The iPhone and Mac builds of a version can have the same number.
+    let platforms = info["CFBundleSupportedPlatforms"] as? [String] ?? []
+    let platform = platforms.contains("MacOSX") ? "MAC_OS" : "IOS"
     let notes = try releaseNotes(for: version, in: String(contentsOfFile: arguments[2], encoding: .utf8))
-    print("What to Test for \(version) (\(build)):\n\(notes)\n")
+    print("What to Test for \(version) (\(build), \(platform)):\n\(notes)\n")
 
     let environment = ProcessInfo.processInfo.environment
     guard let pem = environment["ASC_KEY"], let keyID = environment["ASC_KEY_ID"], let issuerID = environment["ASC_ISSUER_ID"]
@@ -119,6 +121,7 @@ do {
     for _ in 1...40 {
         buildID = try await api.ids("/v1/builds", [
             "filter[app]": app, "filter[preReleaseVersion.version]": version, "filter[version]": build,
+            "filter[preReleaseVersion.platform]": platform,
         ]).first
         if buildID != nil { break }
         print("Waiting for App Store Connect to list \(version) (\(build))…")

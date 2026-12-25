@@ -190,11 +190,11 @@ public final class Player {
 
     /// Starts `item` (or one of its episodes) where the person left off, at the top of the
     /// Queue; resumes it if it's already loaded. Requests run one after another, and one that
-    /// was overtaken by a newer request before it started is dropped. `paused` loads it without
-    /// starting.
-    func play(_ item: LibraryItem, episode: Episode? = nil, paused: Bool = false) async {
+    /// was overtaken by a newer request before it started is dropped. `time` plays from there
+    /// instead. `paused` loads it without starting.
+    func play(_ item: LibraryItem, episode: Episode? = nil, from time: Double? = nil, paused: Bool = false) async {
         queue.moveToTop(item, episode: episode)
-        await request(ProgressKey(itemID: item.id, episodeID: episode?.id)) { [self] in await begin(item, episode: episode, paused: paused) }
+        await request(ProgressKey(itemID: item.id, episodeID: episode?.id)) { [self] in await begin(item, episode: episode, from: time, paused: paused) }
     }
 
     /// Runs `load` for `key` after the loads asked for before it, unless a newer request
@@ -222,8 +222,9 @@ public final class Player {
         await play(first.item, episode: first.episode, paused: !isPlaying)
     }
 
-    private func begin(_ item: LibraryItem, episode: Episode?, paused: Bool = false) async {
+    private func begin(_ item: LibraryItem, episode: Episode?, from time: Double? = nil, paused: Bool = false) async {
         if isCurrent(item, episode: episode) {
+            if let time { await seek(to: time) }
             if !paused { resume() }
             return
         }
@@ -272,6 +273,7 @@ public final class Player {
                 start = min(show.skipIntro, max(duration - 1, 0))
             }
             startTime = start
+            if let time { start = time }
             Logger.playback.notice("Playing \(key.logID, privacy: .public) from \(local != nil ? "the download" : "the server", privacy: .public) at \(Log.seconds(start), privacy: .public)")
             await load(at: start)
             aimSleepTimer(at: currentTime) // a running sleep timer carries on into what was loaded

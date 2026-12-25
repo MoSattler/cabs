@@ -128,6 +128,33 @@ extension LiveServerTests {
         #expect(player.loaded == nil)
     }
 
+    /// Tapping a chapter on the book's page: loaded there rather than where the listener left
+    /// off, and moved there, playing, once the book is loaded.
+    @MainActor
+    @Test func playsBookFromAChapter() async throws {
+        let client = try await liveClient()
+        let pride = try await liveItem("Pride and Prejudice", client)
+        try await client.setProgress(itemID: pride.id, currentTime: 10, duration: 135)
+
+        let player = Player.forTests(client)
+        player.avPlayer.isMuted = true
+        await player.play(pride, from: 90)
+        #expect(player.errorMessage == nil)
+        #expect(player.isPlaying)
+        #expect(abs(player.currentTime - 90) < 1)
+        #expect(player.currentChapter?.title == "Chapter 3")
+
+        player.pause()
+        await player.play(pride, from: 45)
+        #expect(player.isPlaying)
+        #expect(abs(player.currentTime - 45) < 1)
+        #expect(player.currentChapter?.title == "Chapter 2")
+
+        await player.stop()
+        let saved = try #require(try await client.mediaProgress()[ProgressKey(itemID: pride.id)])
+        #expect(abs(saved.currentTime - 45) < 2, "server has \(saved.currentTime)")
+    }
+
     @MainActor
     @Test func playsEpisode() async throws {
         let client = try await liveClient()

@@ -133,6 +133,7 @@ struct BookDetailView: View {
         detail?.media.chapters?.first { $0.start <= time && time < $0.end }
     }
 
+    /// Tapping a chapter plays the book from there.
     private func chapterList(_ chapters: [Chapter]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -142,30 +143,36 @@ struct BookDetailView: View {
             }
             ForEach(chapters) { chapter in
                 let state = chapterState(chapter)
-                HStack(spacing: 12) {
-                    Group {
-                        switch state {
-                        case .done: Image(systemName: "checkmark")
-                        case .current: Image(systemName: "play.fill")
-                        case .upcoming: Color.clear
+                Button {
+                    Task { await player.play(item, from: chapter.start) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            switch state {
+                            case .done: Image(systemName: "checkmark")
+                            case .current: Image(systemName: "play.fill")
+                            case .upcoming: Color.clear
+                            }
                         }
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(state == .current ? Theme.accent : Theme.tertiary)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                        Text(chapter.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(state == .done ? Theme.secondary : state == .current ? Theme.accent : Theme.text)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        Text(Format.duration(chapter.end - chapter.start))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.secondary)
                     }
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(state == .current ? Theme.accent : Theme.tertiary)
-                    .frame(width: 22)
-                    .accessibilityHidden(true)
-                    Text(chapter.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(state == .done ? Theme.secondary : state == .current ? Theme.accent : Theme.text)
-                    Spacer()
-                    Text(Format.duration(chapter.end - chapter.start))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(Theme.secondary)
+                    .frame(minHeight: 48)
+                    .padding(.horizontal, 8)
+                    .background(state == .current ? Theme.surface : .clear, in: .rect(cornerRadius: 10))
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 48)
-                .padding(.horizontal, 8)
-                .background(state == .current ? Theme.surface : .clear, in: .rect(cornerRadius: 10))
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
                 .accessibilityValue(state.accessibilityValue)
             }
         }

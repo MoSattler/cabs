@@ -15,7 +15,8 @@ extension Image {
 #endif
 
 /// Square cover art. While the image is on its way the square is plain, so nothing is drawn
-/// that is replaced a moment later; when there is none it shows the title set in type, like
+/// that is replaced a moment later, except that the last cover of an item that has changed since
+/// stays until the new one is there; when there is none it shows the title set in type, like
 /// the design's placeholder covers. For an episode it shows the picture in the episode's own
 /// file: read on the device once the file is there, and from the server before that, with
 /// the podcast's cover in its place until it is known, and for good when the file has none.
@@ -99,8 +100,9 @@ struct CoverView: View {
         if let episode = downloadedEpisode, let player,
            await showOwn(player.downloads.episodeArtwork(for: episode), for: wanted) { return }
         guard wanted == loadKey else { return }
-        image = await cover()
-        guard wanted == loadKey else { return }
+        let cover = await cover()
+        guard !Task.isCancelled, wanted == loadKey else { return }
+        image = cover
         // On the server only: the cover stands in while the file is asked.
         if downloadedEpisode == nil, let episodeID {
             let key = ProgressKey(itemID: item.id, episodeID: episodeID)
@@ -120,34 +122,60 @@ struct CoverView: View {
         return true
     }
 
-    /// The book's or podcast's cover: from memory, the Caches folder or the server.
+    /// The book's or podcast's cover: from memory, the Caches folder or the server. While the
+    /// server is asked for a new one, and if it can't be, the last one is shown.
     private func cover() async -> PlatformImage? {
-        let key = cacheKey
-        if let cached = CoverMemoryCache.shared.object(forKey: key as NSString) { return cached }
-        var data = await CoverFiles.data(for: key)
-        if data == nil, let fetched = try? await client.cover(of: item, width: pixelWidth) {
-            data = fetched
-            await CoverFiles.save(fetched, for: key)
+        let key = cacheKey as NSString
+        if let cached = CoverMemoryCache.shared.object(forKey: key) { return cached }
+        guard item.hasCover else { return nil }
+        let kept = await CoverFiles.kept(for: item, width: pixelWidth)
+        var cover = kept.flatMap { PlatformImage(data: $0.data) }
+        if kept?.isCurrent != true {
+            if let cover, !Task.isCancelled { image = cover }
+            guard let fetched = try? await client.cover(of: item, width: pixelWidth) else { return cover }
+            await CoverFiles.keep(fetched, for: item, width: pixelWidth)
+            cover = PlatformImage(data: fetched)
         }
-        guard let data, let decoded = PlatformImage(data: data) else { return nil }
-        CoverMemoryCache.shared.setObject(decoded, forKey: key as NSString)
-        return decoded
+        if let cover { CoverMemoryCache.shared.setObject(cover, forKey: key) }
+        return cover
     }
 }
 
-/// Cover files in the Caches folder, which the system may empty when space runs low. The
-/// server sends no cache headers for covers, so the key (item, its `updatedAt`, size) decides
-/// when a cover is fetched again.
-private enum CoverFiles {
-    private static let folder = URL.cachesDirectory.appending(path: "Cabs/Covers", directoryHint: .isDirectory)
+/// Cover files in the Caches folder, which the system may empty when space runs low: the last one
+/// of each item and size. The server sends no cache headers for covers, so the item's `updatedAt`,
+/// which is part of the file's name, decides when a cover is fetched again.
+enum CoverFiles {
+    static let folder = URL.cachesDirectory.appending(path: "Cabs/Covers", directoryHint: .isDirectory)
 
-    static func data(for key: String) async -> Data? {
-        try? Data(contentsOf: folder.appending(path: key))
+    /// The last cover kept. It is current unless the item has changed since.
+    static func kept(for item: LibraryItem, width: Int) async -> (data: Data, isCurrent: Bool)? {
+        let date = Int(item.updatedAt)
+        if let data = try? Data(contentsOf: file(item.id, date, width)) { return (data, true) }
+        guard let last = dates(item.id, width).max(), let data = try? Data(contentsOf: file(item.id, last, width)) else { return nil }
+        return (data, last > date)
     }
 
-    static func save(_ data: Data, for key: String) async {
+    /// Keeps a cover in place of the item's former ones.
+    static func keep(_ data: Data, for item: LibraryItem, width: Int) async {
+        let date = Int(item.updatedAt)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: key), options: .atomic)
+        guard (try? data.write(to: file(item.id, date, width), options: .atomic)) != nil else { return }
+        for former in dates(item.id, width) where former < date {
+            try? FileManager.default.removeItem(at: file(item.id, former, width))
+        }
+    }
+
+    private static func file(_ id: String, _ date: Int, _ width: Int) -> URL {
+        folder.appending(path: "\(id)-\(date)-\(width)")
+    }
+
+    /// The dates there are files for.
+    private static func dates(_ id: String, _ width: Int) -> [Int] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        return names.compactMap { name in
+            guard name.hasPrefix("\(id)-"), name.hasSuffix("-\(width)") else { return nil }
+            return Int(name.dropFirst(id.count + 1).dropLast("-\(width)".count))
+        }
     }
 }
 

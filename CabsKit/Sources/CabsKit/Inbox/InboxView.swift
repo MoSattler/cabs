@@ -107,7 +107,7 @@ struct InboxView: View {
         // the finger, so the next triage can follow without waiting.
         let entries = inbox.visibleEntries(hiding: player.queue)
         let next = expanded == entry.id
-            ? entries.firstIndex(of: entry).flatMap { entries.indices.contains($0 + 1) ? entries[$0 + 1].id : nil }
+            ? entries.firstIndex { $0.id == entry.id }.flatMap { entries.indices.contains($0 + 1) ? entries[$0 + 1].id : nil }
             : nil
         withAnimation(next == nil ? .snappy(duration: 0.25) : nil) {
             expanded = next

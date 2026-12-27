@@ -99,8 +99,9 @@ public final class Session: Identifiable {
     }
 
     /// Brings the Queue in line with the server, which owns progress and what exists: what the
-    /// server no longer has leaves the Queue and the Inbox, what is finished or was removed
-    /// elsewhere leaves, and what is in progress (started here or anywhere else) is in the Queue.
+    /// server no longer has leaves the Queue and the Inbox, the rest takes over its titles, covers
+    /// and chapters, what is finished or was removed elsewhere leaves, and what is in progress
+    /// (started here or anywhere else) is in the Queue.
     /// What is paused in the player catches up with it too. Returns the server's progress, or nil
     /// when it can't be reached.
     @discardableResult
@@ -111,7 +112,7 @@ public final class Session: Identifiable {
             await player.reopenQueued()
             await player.catchUp()?.value
             guard let progress = try? await outbox.refresh(client: client) else { return nil }
-            await dropRemoved()
+            await refreshEntries()
             // What was played or queued here is newer than that, until the server has heard of it.
             queue.removePutAway(progress.filter { key, _ in
                 key != player.currentKey && key != player.loadingKey && !player.reopening.contains(key) && outbox.pending[key] == nil
@@ -129,22 +130,42 @@ public final class Session: Identifiable {
     }
 
     /// Asks the server about every entry of the Queue and the Inbox at once. One it no longer has
-    /// leaves both; one it can't answer for stays.
-    private func dropRemoved() async {
+    /// leaves both, the others take over what it says. One it can't answer for stays as it is.
+    private func refreshEntries() async {
         let client = self.client
-        let removed = await withTaskGroup(of: ProgressKey?.self) { group in
-            for key in Set(queue.entries.map(\.id) + inbox.entries.map(\.id)) {
-                group.addTask { (try? await client.exists(key)) == false ? key : nil }
+        let entries = Dictionary((queue.entries + inbox.entries).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // An episode's answer says nothing about its show. The list of the show's library does,
+        // without every show's episodes.
+        let libraries = Set(entries.values.filter { $0.episode != nil }.map(\.item.libraryId))
+        async let listed = {
+            var shows: [String: LibraryItem] = [:]
+            for library in libraries {
+                for show in (try? await client.allItems(in: library)) ?? [] { shows[show.id] = show }
             }
-            var removed: [ProgressKey] = []
-            for await key in group {
-                if let key { removed.append(key) }
+            return shows
+        }()
+        let answers = await withTaskGroup(of: (MediaEntry, APIClient.Found?).self) { group in
+            for (key, entry) in entries {
+                group.addTask { (entry, try? await client.find(key)) }
             }
-            return removed
+            var answers: [(MediaEntry, APIClient.Found?)] = []
+            for await answer in group { answers.append(answer) }
+            return answers
         }
-        for key in removed {
-            await player.drop(key)
+        let shows = await listed
+        var details: [ProgressKey: MediaDetails] = [:]
+        for (entry, answer) in answers {
+            switch answer {
+            case .nothing: await player.drop(entry.id)
+            case .book(let book): details[entry.id] = MediaDetails(item: book, episode: nil)
+            case .episode(let episode): details[entry.id] = MediaDetails(item: shows[entry.item.id] ?? entry.item, episode: episode)
+            case nil: break
+            }
         }
+        queue.update(details)
+        inbox.update(details)
+        downloads.update(details)
+        player.update(details)
     }
 
     private func keepQueueDownloaded() {

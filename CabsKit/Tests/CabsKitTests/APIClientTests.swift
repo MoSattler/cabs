@@ -17,19 +17,21 @@ import Testing
     @Test func onlyA404SaysSomethingIsGone() async throws {
         let server = StubServer { request in
             switch request.url!.path() {
-            case "/api/items/li_book", "/api/podcasts/li_show/episode/ep_kept": (200, Data())
+            case "/api/items/li_book": (200, try Fixture.data("book-expanded"))
+            case "/api/podcasts/li_show/episode/ep_kept": (200, StubServer.json(["id": "ep_kept", "libraryItemId": "li_show", "title": "Kept"]))
             case "/api/podcasts/li_show/episode/ep_down": (503, Data())
             default: (404, Data("Not Found".utf8))
             }
         }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
 
-        #expect(try await client.exists(ProgressKey(itemID: "li_book")))
-        #expect(try await !client.exists(ProgressKey(itemID: "li_gone")))
-        #expect(try await client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_kept")))
-        #expect(try await !client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_gone")))
+        #expect(try await client.find(ProgressKey(itemID: "li_book")) == .book(Fixture.decode(LibraryItem.self, "book-expanded")))
+        #expect(try await client.find(ProgressKey(itemID: "li_gone")) == .nothing)
+        guard case .episode(let kept) = try await client.find(ProgressKey(itemID: "li_show", episodeID: "ep_kept")) else { Issue.record("not an episode"); return }
+        #expect(kept.title == "Kept")
+        #expect(try await client.find(ProgressKey(itemID: "li_show", episodeID: "ep_gone")) == .nothing)
         await #expect(throws: CabsError.server(status: 503)) {
-            try await client.exists(ProgressKey(itemID: "li_show", episodeID: "ep_down"))
+            try await client.find(ProgressKey(itemID: "li_show", episodeID: "ep_down"))
         }
     }
 

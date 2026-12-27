@@ -26,6 +26,25 @@ public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// A book or an episode as the server has it now: its entry, and its chapters.
+struct MediaDetails: Sendable {
+    let entry: MediaEntry
+    private let chapters: [Chapter]
+    private let fileLengths: [Double]
+
+    init(item: LibraryItem, episode: Episode?) {
+        entry = MediaEntry(item: item, episode: episode)
+        chapters = (episode == nil ? item.media.chapters : episode?.chapters) ?? []
+        fileLengths = episode.map { [$0.length].compactMap(\.self) } ?? item.media.tracks?.map(\.duration) ?? []
+    }
+
+    /// The chapters for a copy whose files are this long, in order. They are times in the files,
+    /// so a copy of files that were replaced on the server since keeps its own: nil.
+    func chapters(forFiles lengths: [Double]) -> [Chapter]? {
+        lengths == fileLengths ? chapters : nil
+    }
+}
+
 /// The ordered list of what plays next. The first entry is what's playing (or plays next).
 /// Stored on this device, one file per account: Audiobookshelf playlists belong to a single
 /// library, so they can't hold books and episodes together.
@@ -92,6 +111,14 @@ public final class QueueStore {
 
     public func remove(_ id: ProgressKey) {
         entries.removeAll { $0.id == id }
+        save()
+    }
+
+    /// Takes over what the server now says about the entries: titles, covers.
+    func update(_ details: [ProgressKey: MediaDetails]) {
+        let updated = entries.map { details[$0.id]?.entry ?? $0 }
+        guard updated != entries else { return }
+        entries = updated
         save()
     }
 

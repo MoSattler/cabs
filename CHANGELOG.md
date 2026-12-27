@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.4](https://github.com/MoSattler/cabs/compare/v1.10.3...v1.10.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* Books and episodes that aren't downloaded play on after a server restart or a lost connection ([#70](https://github.com/MoSattler/cabs/issues/70)) ([fbec910](https://github.com/MoSattler/cabs/commit/fbec910858729233bf3b4fd3895177e574b17bce))
+* The Mac's menu bar shows the whole Queue after something has ended ([#67](https://github.com/MoSattler/cabs/issues/67)) ([c5c7c49](https://github.com/MoSattler/cabs/commit/c5c7c494b0a971d0e58a69f521b6eacdd4d14fde))
+
 ## [1.10.3](https://github.com/MoSattler/cabs/compare/v1.10.2...v1.10.3) (2026-12-27)
 
 

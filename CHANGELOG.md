@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.10.3](https://github.com/MoSattler/cabs/compare/v1.10.2...v1.10.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* The player recovers when your server couldn't send the audio, and keeps your place ([#65](https://github.com/MoSattler/cabs/issues/65)) ([6d051de](https://github.com/MoSattler/cabs/commit/6d051de5c8ecb59885b77de2d6547f6562b70ab0))
+* When the last book or episode in your Queue has ended, Play starts it over ([#66](https://github.com/MoSattler/cabs/issues/66)) ([89c1cd8](https://github.com/MoSattler/cabs/commit/89c1cd80ebad4786ba33a2b511d973035c719d30))
+* Your place syncs even if your server was slow or offline when you pressed Play ([#63](https://github.com/MoSattler/cabs/issues/63)) ([8a6ec96](https://github.com/MoSattler/cabs/commit/8a6ec96776fb0b00060c0cee61e22f4af21a5b3a))
+
 ## [1.10.2](https://github.com/MoSattler/cabs/compare/v1.10.1...v1.10.2) (2026-12-27)
 
 

@@ -126,7 +126,7 @@ final class AccountServer: Sendable {
     private func pausedMac() async throws -> (player: Player, stub: StubServer) {
         let stub = server.stub(), mac = try device("Mac", stub)
         await mac.play(book)
-        try await moment()
+        try await mac.listen()
         mac.pause()
         try await untilTold(stub, by: "/sync")
         return (mac, stub)
@@ -160,16 +160,16 @@ final class AccountServer: Sendable {
         let phone = try device("iPhone", server.stub())
         await phone.play(book)
         await phone.seek(to: 40)
-        try await moment()
+        try await phone.listen()
         await phone.stop()
         #expect((40...42).contains(server[book]?.time ?? 0))
     }
 
     private func moment() async throws { try await Task.sleep(for: .milliseconds(300)) }
 
-    private func until(_ isTrue: () -> Bool) async throws {
+    private func until(_ isTrue: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         for _ in 0..<200 where !isTrue() { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(isTrue())
+        #expect(isTrue(), sourceLocation: sourceLocation)
     }
 
     /// The places `stub`'s device told the server.
@@ -198,6 +198,7 @@ final class AccountServer: Sendable {
         mac.resume()
         #expect(mac.isPlaying, "doesn't wait for the server")
         try await until { mac.currentTime >= 40 }
+        try await mac.listen()
         mac.pause()
         await mac.stop()
 
@@ -215,7 +216,7 @@ final class AccountServer: Sendable {
 
         server.silence.withLock { $0 = "" }
         mac.resume()
-        try await moment()
+        try await mac.listen()
         mac.pause()
         try await moment()
         #expect(told(stub).count == before)
@@ -402,7 +403,7 @@ final class AccountServer: Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         let stub = server.stub(), mac = try await macPlayingAlone(from: 5, stub)
         await mac.catchUp()?.value
-        try await moment()
+        try await mac.listen()
         mac.pause()
         try await untilTold(stub, by: "/local")
         server.change(book.id) { $0.isHidden = true }
@@ -493,9 +494,8 @@ final class AccountServer: Sendable {
         try await until { (server[book]?.time ?? 0) > 30 }
         await mac.seek(to: 40)
         mac.pause()
-        try await until { (server[book]?.time ?? 0) >= 40 }
+        try await until { (server[book]?.time ?? 0) >= 40 && mac.outbox.pending.isEmpty }
 
-        #expect(mac.outbox.pending.isEmpty)
         let sent = stub.requests(to: "/api/session/local").compactMap(\.jsonBody)
         #expect(Set(sent.compactMap { $0["id"] as? String }).count == 1, "one session in the server's history")
         let listened = sent.compactMap { $0["timeListening"] as? Double }
@@ -526,7 +526,7 @@ final class AccountServer: Sendable {
         let stub = server.stub(), mac = try await macPlayingAlone(from: 5, stub)
         for _ in 0..<2 {
             await mac.catchUp()?.value
-            try await moment()
+            try await mac.listen()
             await mac.stop()
             server.silence.withLock { $0 = "/play" }
             await mac.play(book)
@@ -569,7 +569,7 @@ final class AccountServer: Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         let mac = try await macPlayingAlone(from: 5)
         await mac.catchUp()?.value
-        try await moment()
+        try await mac.listen()
         mac.pause()
         try await until { mac.outbox.pending.isEmpty && (server[book]?.time ?? 0) >= 5 }
         await mac.catchUp()?.value

@@ -127,6 +127,28 @@ for the end before seeking, so it showed the place dragged to while the audio pl
 
 Cabs no longer waits for it: every value is a seek, one at a time (`Scrubbing`).
 
+## Where `AVPlayer` leaves a seek unanswered
+
+The completion handler of `seek(to:toleranceBefore:toleranceAfter:)` is documented as called when
+the seek is done, or interrupted by another one or any other operation. It isn't when the audio
+doesn't come. Measured on macOS 26.6.2 on 2026-12-27, with missing files and with a server of our
+own:
+
+| The audio | The handler |
+|---|---|
+| The first a new player gets, and it fails | Called at once, before it has failed |
+| Any other that fails | Never called, not even once the player has moved on to something else |
+| The server takes the request and sends nothing | Never called; the item still says `.unknown` after 100 s |
+| Either of these, after `AVPlayerItem.cancelPendingSeeks()` | Called at once, with `finished` false |
+
+Until the seek is done, `currentTime()` can be 0. Cabs waited for the handler before anything else
+could play, and took that 0 for the place. So once something had been played, one stream without
+audio was enough: nothing played any more, and its place went back to the beginning, on the server
+too.
+
+Now Play doesn't wait for it, AVPlayer's time is the place only once the seek is done, and a file
+that fails or is taken off has its seeks cancelled.
+
 ## Proposed upstream reports
 
 Not filed, except D. Each claim was checked three ways: against a running 2.38.0, against the server source

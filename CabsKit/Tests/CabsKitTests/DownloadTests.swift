@@ -17,6 +17,13 @@ extension Player {
         player.avPlayer.isMuted = true
         return player
     }
+
+    /// Waits until a moment more of what plays was heard.
+    func listen(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let start = currentTime
+        for _ in 0..<200 where currentTime < start + 0.1 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(currentTime >= start + 0.1, sourceLocation: sourceLocation)
+    }
 }
 
 extension DownloadManager {
@@ -375,7 +382,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         #expect(player.loaded?.isLocal == true)
         #expect(player.isPlaying)
         #expect(abs(player.currentTime - 20) < 1, "starts where this device last knew it to be")
-        try await Task.sleep(for: .milliseconds(300))
+        try await player.listen()
         player.pause()
         await player.catchUp()?.value // gives up on the server
         #expect((outbox.pending[key]?.timeListening ?? 0) > 0, "the listening waits for the server")
@@ -388,7 +395,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let key = ProgressKey(itemID: books[0].id), server = server(), outbox = ProgressOutbox(fileURL: nil)
         let player = player(server, outbox: outbox)
         await player.play(books[0])
-        try await Task.sleep(for: .milliseconds(300))
+        try await player.listen()
         isSilent.withLock { $0 = true }
         player.pause()
 
@@ -409,7 +416,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let player = player(server, outbox: outbox)
         await player.play(books[0])
         #expect(abs(player.currentTime - 5) < 1, "starts where the server says")
-        try await Task.sleep(for: .milliseconds(300))
+        try await player.listen()
         isSilent.withLock { $0 = true }
 
         let asked = ContinuousClock.now

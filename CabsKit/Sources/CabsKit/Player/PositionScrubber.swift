@@ -36,11 +36,15 @@ struct PositionScrubber: View {
     }
 
     /// Sends the player where the scrubber says, if it says anywhere, and on to wherever the
-    /// scrubber has moved meanwhile. The whole run is one move.
+    /// scrubber has moved meanwhile. The whole run is one move, and ends with what it was in.
     private func go(to target: Double?) {
-        guard let target else { return }
+        guard let target, let key = player.currentKey else { return }
         Task {
             await player.scrub(to: target)
+            guard player.currentKey == key else {
+                scrub = Scrubbing()
+                return
+            }
             let start = scrub.start
             if let next = scrub.arrived(at: target) {
                 go(to: next)

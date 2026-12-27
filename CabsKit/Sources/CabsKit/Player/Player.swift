@@ -113,6 +113,9 @@ public final class Player {
     private var interruptedWhilePlaying = false
     let avPlayer = AVQueuePlayer()
     private var trackOfItem: [ObjectIdentifier: Int] = [:]
+    /// AVPlayer is on its way to `currentTime`, by the last of `seeks` it was sent on.
+    private var isSeeking = false
+    private var seeks = 0
     private var statusObservations: [NSKeyValueObservation] = []
     private var timeObserver: Any?
     private var waitingObservation: NSKeyValueObservation?
@@ -161,7 +164,7 @@ public final class Player {
             let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             Task { @MainActor in
                 self?.isWaitingForAudio = waiting
-                if waiting { await self?.moveToDownload() }
+                if waiting { self?.moveToDownload() } else { self?.updateNowPlaying() }
             }
         }
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
@@ -235,7 +238,7 @@ public final class Player {
 
     private func begin(_ item: LibraryItem, episode: Episode?, from time: Double? = nil, paused: Bool = false) async {
         if isCurrent(item, episode: episode) {
-            if let time { await seek(to: time) }
+            if let time { move(to: time) }
             if !paused { resume() }
             return
         }
@@ -290,7 +293,7 @@ public final class Player {
             reported = start
             if let time { start = time }
             Logger.playback.notice("Playing \(key.logID, privacy: .public) from \(local != nil ? "the download" : "the server", privacy: .public) at \(Log.seconds(start), privacy: .public)")
-            await load(at: start)
+            load(at: start)
             aimSleepTimer(at: currentTime) // a running sleep timer carries on into what was loaded
             if session == nil { catchUp() } // the server may know a newer position, and answer late
             if paused {
@@ -328,12 +331,14 @@ public final class Player {
         guard loaded != nil else { return }
         if trackOfItem.isEmpty {
             // After a failed load: fetch the audio again from where it stopped.
-            Task { await load(at: currentTime); start() }
+            load(at: currentTime)
+            start()
             return
         }
         if isAtEnd {
             // Finished: start over rather than sit at the end.
-            Task { await seek(to: 0); start() }
+            move(to: 0)
+            start()
             return
         }
         if let kind = sleepExtension.playPressed() {
@@ -416,27 +421,40 @@ public final class Player {
     }
 
     func seek(to time: Double) async {
-        let start = currentTime
-        await scrub(to: time)
-        finishMove(from: start)
+        await move(to: time)?.value
+        updateNowPlaying()
     }
 
     /// One step of a drag on the scrubber: a seek that the log and the server hear of only once
     /// the whole drag is done (`finishMove`).
     func scrub(to time: Double) async {
-        guard let timeline else { return }
+        await go(to: time)?.value
+        updateNowPlaying()
+    }
+
+    /// A whole move, for those who can't wait until AVPlayer has got there.
+    @discardableResult
+    private func move(to time: Double) -> Task<Void, Never>? {
+        let start = currentTime, arrival = go(to: time)
+        finishMove(from: start)
+        return arrival
+    }
+
+    /// `time` is the place from now on. The task ends when AVPlayer has got there too, or gives up
+    /// on the audio; as long as the server doesn't send any, that is never.
+    @discardableResult
+    private func go(to time: Double) -> Task<Void, Never>? {
+        guard let timeline else { return nil }
         dropQuestion()
         let target = timeline.clamp(time)
         let (track, offset) = timeline.locate(target)
         currentTime = target
-        if let current = avPlayer.currentItem, trackOfItem[ObjectIdentifier(current)] == track {
-            await avPlayer.seek(to: CMTime(seconds: offset, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
-        } else {
-            await load(at: target)
-            if isPlaying { avPlayer.play() }
-        }
-        aimSleepTimer(at: currentTime)
-        updateNowPlaying()
+        aimSleepTimer(at: target)
+        guard !trackOfItem.isEmpty else { return nil } // the audio failed: Play fetches it from here
+        if let current = avPlayer.currentItem, trackOfItem[ObjectIdentifier(current)] == track { return seek(toOffset: offset) }
+        let arrival = load(at: target)
+        if isPlaying { avPlayer.play() }
+        return arrival
     }
 
     /// The listener has moved from `start` to where the player is now. While it plays, the next
@@ -566,23 +584,29 @@ public final class Player {
         activateAudioSession()
         avPlayer.play()
         isPlaying = true
-        lastTick = Date()
+        lastTick = nil
         updateNowPlaying()
     }
 
     /// Takes every file off AVPlayer's queue. One still being fetched from a server that doesn't
     /// answer would keep the player waiting, even for the files that take its place.
     private func emptyQueue() {
-        for item in avPlayer.items() { item.asset.cancelLoading() }
+        for item in avPlayer.items() {
+            item.cancelPendingSeeks()
+            item.asset.cancelLoading()
+        }
         avPlayer.removeAllItems()
         trackOfItem = [:]
         statusObservations = []
+        isSeeking = false
     }
 
-    /// Queues the files from the one holding `time` to the end, positioned at `time`.
-    private func load(at time: Double) async {
+    /// Queues the files from the one holding `time` to the end, and sends AVPlayer to `time`. The
+    /// task ends as that of `go` does.
+    @discardableResult
+    private func load(at time: Double) -> Task<Void, Never>? {
         adoptDownload()
-        guard let timeline, trackURLs.count == timeline.tracks.count else { return }
+        guard let timeline, trackURLs.count == timeline.tracks.count else { return nil }
         emptyQueue()
         let (first, offset) = timeline.locate(time)
         for position in first..<timeline.tracks.count {
@@ -592,14 +616,26 @@ public final class Player {
             // An item that can't be loaded fails, and the queue then drops it without a word.
             statusObservations.append(item.observe(\.status) { [weak self] item, _ in
                 guard item.status == .failed else { return }
+                item.cancelPendingSeeks() // AVPlayer doesn't answer them by itself
                 let error = item.error?.logDescription
                 Task { @MainActor in self?.itemEnded(id, failed: true, error: error) }
             })
             avPlayer.insert(item, after: nil)
         }
         currentTime = timeline.clamp(time)
-        if offset > 0 {
-            await avPlayer.seek(to: CMTime(seconds: offset, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        return offset > 0 ? seek(toOffset: offset) : nil
+    }
+
+    /// Sends AVPlayer to `offset` in its current file. The time AVPlayer gives until it is there,
+    /// often 0, is not the place (`tick`).
+    private func seek(toOffset offset: Double) -> Task<Void, Never> {
+        seeks += 1
+        isSeeking = true
+        let (answer, continuation) = AsyncStream<Never>.makeStream()
+        avPlayer.seek(to: CMTime(seconds: offset, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { _ in continuation.finish() }
+        return Task { [seeks] in
+            for await _ in answer {}
+            if seeks == self.seeks { isSeeking = false }
         }
     }
 
@@ -610,9 +646,9 @@ public final class Player {
     }
 
     /// A stream that has to wait for its audio, or fails, carries on from the download.
-    private func moveToDownload() async {
+    private func moveToDownload() {
         guard hasDownloadToMoveTo else { return }
-        await load(at: currentTime)
+        load(at: currentTime)
         if isPlaying { avPlayer.play() }
     }
 
@@ -629,7 +665,7 @@ public final class Player {
     private func tick() {
         guard let timeline, let current = avPlayer.currentItem, let track = trackOfItem[ObjectIdentifier(current)] else { return }
         let seconds = current.currentTime().seconds
-        if seconds.isFinite {
+        if seconds.isFinite, !isSeeking {
             currentTime = timeline.clamp(timeline.tracks[track].startOffset + seconds)
         }
         if current.status == .failed {
@@ -654,11 +690,10 @@ public final class Player {
         guard let id, let position = trackOfItem[id], let timeline else { return }
         let at = end.map { " at \(Log.seconds($0.reached)) of AVPlayer's \(Log.seconds($0.length)) and the server's \(Log.seconds(timeline.tracks[position].duration))" } ?? ""
         if failed {
-            guard trackOfItem[id] != nil, errorMessage == nil else { return }
             Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed\(at, privacy: .public): \(error ?? "no reason given", privacy: .public)")
             if hasDownloadToMoveTo {
                 trackOfItem = [:]
-                Task { await moveToDownload() }
+                Task { moveToDownload() }
                 return
             }
             pause()
@@ -723,12 +758,14 @@ public final class Player {
     }
 
     /// Adds the wall-clock time since the last tick, which is what the server counts as listened.
+    /// The time spent waiting for audio isn't.
     private func countListening() {
         let now = Date()
         if isPlaying, let lastTick {
             listenedSinceSync += min(now.timeIntervalSince(lastTick), 5)
         }
-        lastTick = isPlaying ? now : nil
+        let isMoving = (avPlayer.currentItem?.timebase?.rate ?? 0) > 0
+        lastTick = isPlaying && isMoving ? now : nil
     }
 
     /// What the server hasn't heard yet about what is loaded.
@@ -880,9 +917,8 @@ public final class Player {
         reported = place
         guard abs(place - currentTime) > 1 else { return }
         Logger.playback.notice("Listened to elsewhere: from \(Log.seconds(self.currentTime), privacy: .public) to \(Log.seconds(place), privacy: .public)")
-        currentTime = place
-        // Not waited for: AVPlayer can leave a seek unanswered when the audio doesn't load.
-        Task { await scrub(to: place) }
+        go(to: place)
+        updateNowPlaying()
     }
 
     /// Put away elsewhere: nothing more is said about it from here, and it leaves the Queue and

@@ -87,13 +87,13 @@ private struct MenuBarSession: View {
     private enum List { case queue, inbox }
 
     var body: some View {
-        let queued = player.queue.entries
+        let next = player.upNext
         let new = inbox.visibleEntries(hiding: player.queue)
         VStack(spacing: 0) {
             Group {
                 if let loaded = player.loaded, let timeline = player.timeline {
                     playing(loaded, timeline: timeline)
-                } else if let first = queued.first {
+                } else if let first = player.queue.entries.first {
                     ready(first)
                 } else {
                     Text("Nothing in the Queue yet")
@@ -126,8 +126,7 @@ private struct MenuBarSession: View {
                 LazyVStack(spacing: 0) {
                     switch list {
                     case .queue:
-                        // The first entry is the one above.
-                        ForEach(queued.dropFirst()) { entry in
+                        ForEach(next) { entry in
                             MenuBarRow(entry: entry, detail: detail(entry), client: session.client) { play(entry) } actions: { queueActions(entry) }
                         }
                     case .inbox:
@@ -141,7 +140,7 @@ private struct MenuBarSession: View {
             }
             .frame(height: 260)
             .overlay {
-                if list == .queue ? queued.count < 2 : new.isEmpty {
+                if list == .queue ? next.isEmpty : new.isEmpty {
                     Text(list == .queue ? "Nothing up next" : "Inbox zero")
                         .foregroundStyle(Theme.secondary)
                 }

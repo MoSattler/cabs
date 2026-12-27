@@ -560,6 +560,22 @@ final class AccountServer: Sendable {
         await mac.stop()
     }
 
+    /// What comes next is the Queue without what the player shows, and only without that: what is
+    /// loaded, though it may have ended, or else the first entry.
+    @Test func upNextLeavesOutOnlyWhatIsShown() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await finishedMac()
+        mac.queue.add(books[1], at: .last)
+        #expect(mac.upNext.map(\.id.itemID) == [books[1].id])
+
+        await mac.play(books[1])
+        mac.queue.add(books[2], at: .last)
+        #expect(mac.upNext.map(\.id.itemID) == [books[2].id])
+
+        await mac.stop()
+        #expect(mac.upNext.map(\.id.itemID) == [books[2].id])
+    }
+
     /// Finished on the Mac, then started over on the iPhone: the Mac goes on where the iPhone is,
     /// with Play or when it comes to the front.
     @Test(arguments: [false, true]) func whatWasStartedOverElsewhereGoesOnFromThere(isPlayPressed: Bool) async throws {

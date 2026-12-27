@@ -248,6 +248,15 @@ extension LiveServerTests {
         await player.play(show, episode: episode)
         #expect((4...8).contains(player.currentTime), "resumed where it was: \(player.currentTime)")
 
+        // Played again after its end, it starts over: after the intro.
+        await player.seek(to: player.duration - 1)
+        for _ in 0..<40 where player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        player.resume()
+        for _ in 0..<40 where player.isAwaitingAudio { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(player.isPlaying)
+        #expect((15...18).contains(player.currentTime), "started over after the intro: \(player.currentTime)")
+        #expect(player.queue.contains(show, episode: episode))
+
         await player.play(try await liveItem("Moby-Dick", client))
         #expect(player.rate == Preferences.defaultRate)
         await player.stop()

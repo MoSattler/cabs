@@ -331,9 +331,10 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
 @Suite struct DownloadPlaybackTests {
     let books: [LibraryItem]
     let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
-    /// While set, the server is switched off: it answers nothing, and a request ends when it is
-    /// given up, as URLSession's do, or times out after three seconds.
-    let isSilent = OSAllocatedUnfairLock(initialState: false)
+    /// Switched off, the server is silent: a request ends when it is given up, as URLSession's
+    /// do, or once the test lets it time out.
+    enum Connection { case on, silent, timedOut }
+    let connection = OSAllocatedUnfairLock(initialState: Connection.on)
 
     /// The first two books of the fixture, both downloaded.
     init() throws {
@@ -343,11 +344,11 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
 
     /// A server that opens a session at 0:05 for each book and takes whatever it is told.
     func server() -> StubServer {
-        StubServer { [isSilent] request in
-            if isSilent.withLock({ $0 }) {
-                do { try await Task.sleep(for: .seconds(3)) } catch { throw URLError(.cancelled) }
-                throw URLError(.timedOut)
+        StubServer { [connection] request in
+            while connection.withLock({ $0 }) == .silent {
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { throw URLError(.cancelled) }
             }
+            if connection.withLock({ $0 }) == .timedOut { throw URLError(.timedOut) }
             let path = request.url?.pathComponents ?? []
             guard path.last == "play" else { return (200, Data("OK".utf8)) }
             return (200, StubServer.json([
@@ -364,6 +365,13 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         return player
     }
 
+    /// Plays `book` while the server is silent. If that waited for an answer, it wouldn't start.
+    func playWithoutAnAnswer(_ book: LibraryItem, in player: Player) async throws {
+        Task { await player.play(book) }
+        for _ in 0..<500 where !(player.isCurrent(book) && player.isPlaying) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(player.isCurrent(book) && player.isPlaying, "waits for the server")
+    }
+
     /// A server that is switched off refuses nothing: its requests just wait. A download
     /// doesn't wait with them.
     @Test func aDownloadPlaysAloneWhenTheServerDoesNotAnswer() async throws {
@@ -372,19 +380,17 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let outbox = ProgressOutbox(fileURL: nil)
         outbox.note(key, currentTime: 20)
         let player = player(server(), outbox: outbox)
-        isSilent.withLock { $0 = true }
+        connection.withLock { $0 = .silent }
 
-        let asked = ContinuousClock.now
-        await player.play(books[0])
+        try await playWithoutAnAnswer(books[0], in: player)
 
-        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
         #expect(player.errorMessage == nil)
         #expect(player.loaded?.isLocal == true)
-        #expect(player.isPlaying)
         #expect(abs(player.currentTime - 20) < 1, "starts where this device last knew it to be")
         try await player.listen()
         player.pause()
-        await player.catchUp()?.value // gives up on the server
+        connection.withLock { $0 = .timedOut }
+        await player.catchUp()?.value
         #expect((outbox.pending[key]?.timeListening ?? 0) > 0, "the listening waits for the server")
         await player.stop()
     }
@@ -394,16 +400,17 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         let key = ProgressKey(itemID: books[0].id), server = server(), outbox = ProgressOutbox(fileURL: nil)
         let player = player(server, outbox: outbox)
+        player.serverPatience = .seconds(3)
         await player.play(books[0])
         try await player.listen()
-        isSilent.withLock { $0 = true }
+        connection.withLock { $0 = .timedOut }
         player.pause()
 
         for _ in 0..<80 where outbox.pending[key] == nil { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .milliseconds(300))
         #expect((outbox.pending[key]?.timeListening ?? 0) > 0)
         #expect(server.requests(to: "/api/session/local").isEmpty)
-        isSilent.withLock { $0 = false }
+        connection.withLock { $0 = .on }
         await player.stop()
     }
 
@@ -417,15 +424,12 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await player.play(books[0])
         #expect(abs(player.currentTime - 5) < 1, "starts where the server says")
         try await player.listen()
-        isSilent.withLock { $0 = true }
+        connection.withLock { $0 = .silent }
 
-        let asked = ContinuousClock.now
-        await player.play(books[1])
+        try await playWithoutAnAnswer(books[1], in: player)
 
-        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
-        #expect(player.loaded?.key.itemID == books[1].id)
-        #expect(player.isPlaying)
         #expect(outbox.pending[first] == nil, "the first book's session is still being closed")
+        connection.withLock { $0 = .timedOut }
         for _ in 0..<80 where outbox.pending[first] == nil { try await Task.sleep(for: .milliseconds(100)) }
         #expect((outbox.pending[first]?.timeListening ?? 0) > 0)
         #expect(server.requests(to: "/api/session/session-\(books[0].id)/close").count == 1)
@@ -439,20 +443,17 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let player = player(server())
         await player.play(books[0])
         player.queue.add(books[1], episode: nil, at: .last, playing: player.currentKey)
-        isSilent.withLock { $0 = true }
+        connection.withLock { $0 = .silent }
         player.pause() // a sync the server never answers
         player.resume()
 
         player.markPlayed(ProgressKey(itemID: books[0].id))
         await Task.yield()
         #expect(player.loaded == nil, "still in the player")
-        let asked = ContinuousClock.now
-        await player.play(books[1])
+        try await playWithoutAnAnswer(books[1], in: player)
 
-        #expect(ContinuousClock.now - asked < .seconds(1.5), "waited for the server")
-        #expect(player.loaded?.key.itemID == books[1].id)
-        #expect(player.isPlaying)
         #expect(player.queue.entries.map(\.item.id) == [books[1].id])
+        connection.withLock { $0 = .timedOut }
         await player.stop()
     }
 

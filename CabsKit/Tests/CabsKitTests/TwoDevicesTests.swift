@@ -281,6 +281,7 @@ final class AccountServer: Sendable {
         await mac.seek(to: 59.5)
         try await until { mac.currentKey == key && mac.isPlaying }
         #expect(mac.outbox.finished == [other], "heard to the end")
+        #expect(mac.downloads.state(of: other) == .none)
         await mac.seek(to: 59.5)
         try await until { mac.queue.entries.isEmpty }
         #expect(mac.currentKey == key, "stays in the player: nothing comes after it")
@@ -329,6 +330,23 @@ final class AccountServer: Sendable {
         await mac.seek(to: 20)
         try await until { server[book]?.time == 20 }
         mac.resume()
+        try await moment()
+
+        #expect((20...22).contains(mac.currentTime))
+        await mac.stop()
+        #expect((20...22).contains(server[book]?.time ?? 0))
+    }
+
+    /// So does moving while the server is still being asked.
+    @Test(arguments: [false, true]) func aMoveBeforeTheAnswerCounts(isDragged: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await pausedMac()
+        try await iPhoneListensOn()
+
+        server.silence.withLock { $0 = "" }
+        mac.resume()
+        if isDragged { await mac.scrub(to: 20) } else { await mac.seek(to: 20) }
+        server.silence.withLock { $0 = nil }
         try await moment()
 
         #expect((20...22).contains(mac.currentTime))
@@ -474,6 +492,106 @@ final class AccountServer: Sendable {
         #expect(mac.isPlaying)
         #expect((52...54).contains(mac.currentTime))
         #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+
+    /// The Mac has heard the book to its end, with nothing after it in the Queue.
+    private func finishedMac() async throws -> (player: Player, stub: StubServer) {
+        let stub = server.stub(), mac = try device("Mac", stub)
+        mac.queue.remove(ProgressKey(itemID: books[1].id))
+        await mac.play(book)
+        await mac.seek(to: 59.5)
+        try await until { mac.queue.entries.isEmpty }
+        try await untilTold(stub, by: "/sync")
+        #expect(server[book]?.isFinished == true)
+        #expect(mac.currentKey == key, "stays in the player")
+        return (mac, stub)
+    }
+
+    /// Play then starts it over, back in the Queue, also from its page and without a connection.
+    @Test(arguments: [false, true], [false, true]) func playAfterTheEndStartsOver(isOffline: Bool, isFromItsPage: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await finishedMac()
+        if isOffline { server.silence.withLock { $0 = "" } }
+
+        if isFromItsPage { Task { await mac.play(book) } } else { mac.togglePlayPause() }
+        try await until { mac.isPlaying }
+        try await mac.listen()
+
+        #expect(mac.currentTime < 3)
+        #expect(mac.errorMessage == nil)
+        #expect(mac.queue.entries.map(\.id) == [key])
+        #expect(!mac.outbox.finished.contains(key))
+        mac.pause()
+        server.silence.withLock { $0 = nil }
+        try await until { server[book]?.isFinished == false }
+        #expect((server[book]?.time ?? 60) < 3)
+        await mac.stop()
+        #expect(mac.downloads.state(of: key) == .done, "it is in the Queue")
+    }
+
+    /// Moving back after the end works too, and Play goes on from there.
+    @Test func movingBackAfterTheEndGoesOnFromThere() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await finishedMac()
+
+        await mac.skip(by: -30)
+        try await until { server[book]?.isFinished == false }
+        #expect(mac.currentTime == 30)
+        mac.resume()
+        try await mac.listen()
+
+        #expect((30...33).contains(mac.currentTime))
+        #expect(mac.errorMessage == nil)
+        #expect(mac.queue.entries.map(\.id) == [key])
+        await mac.stop()
+    }
+
+    /// What was finished stays on the device only as long as it is in the player.
+    @Test(arguments: [false, true]) func whatWasFinishedLeavesTheDeviceWithThePlayer(byPlayingAnother: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await finishedMac()
+        #expect(mac.downloads.state(of: key) == .done)
+
+        if byPlayingAnother { await mac.play(books[1]) } else { await mac.stop() }
+
+        #expect(mac.downloads.state(of: key) == .none)
+        #expect(server[book]?.isFinished == true)
+        await mac.stop()
+    }
+
+    /// Finished on the Mac, then started over on the iPhone: the Mac goes on where the iPhone is,
+    /// with Play or when it comes to the front.
+    @Test(arguments: [false, true]) func whatWasStartedOverElsewhereGoesOnFromThere(isPlayPressed: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, stub) = try await finishedMac()
+        let before = told(stub).count
+        try await iPhoneListensOn()
+
+        if isPlayPressed { mac.resume() } else { await mac.catchUp()?.value }
+        try await until { mac.currentTime >= 40 && mac.currentTime < 50 }
+        #expect(mac.isPlaying == isPlayPressed)
+        await mac.stop()
+
+        #expect(told(stub).dropFirst(before).allSatisfy { $0 >= 40 }, "never sends an old place: \(told(stub))")
+        #expect((40...45).contains(server[book]?.time ?? 0))
+    }
+
+    /// That it was heard to the end elsewhere too is no reason not to start it over here.
+    @Test func whatWasFinishedTwiceStartsOver() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await finishedMac()
+        server.change(book.id) { $0.time = 60; $0.isFinished = true }
+
+        await mac.catchUp()?.value
+        #expect(mac.currentKey == key)
+        mac.resume()
+        await mac.catchUp()?.value
+        try await mac.listen()
+
+        #expect(mac.isPlaying)
+        #expect(mac.currentTime < 3)
+        #expect(mac.queue.entries.map(\.id) == [key])
         await mac.stop()
     }
 

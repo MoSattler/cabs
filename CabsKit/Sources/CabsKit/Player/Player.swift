@@ -66,6 +66,7 @@ public final class Player {
         let author: String?
         /// The book, or the episode's show.
         let item: LibraryItem
+        let episode: Episode?
         /// Playing downloaded files.
         var isLocal: Bool
 
@@ -91,7 +92,8 @@ public final class Player {
     var errorMessage: String?
 
     var duration: Double { timeline?.duration ?? 0 }
-    private var isAtEnd: Bool { currentTime >= duration - 0.5 }
+    private var isAtEnd: Bool { isEnd(currentTime) }
+    private func isEnd(_ time: Double) -> Bool { time >= duration - 0.5 }
     var currentChapter: Chapter? { timeline?.chapter(at: currentTime) }
 
     let queue: QueueStore
@@ -277,6 +279,7 @@ public final class Player {
                 title: session?.displayTitle ?? episode?.title ?? item.title,
                 author: session?.displayAuthor ?? item.author,
                 item: session?.libraryItem ?? item,
+                episode: episode,
                 isLocal: local != nil
             )
             if session != nil {
@@ -322,7 +325,9 @@ public final class Player {
     }
 
     /// Play, on something paused. It plays at once, and moves if it was listened to elsewhere.
+    /// What was heard to its end goes back in the Queue.
     func resume() {
+        if let loaded, !queue.contains(loaded.key) { queue.moveToTop(loaded.item, episode: loaded.episode) }
         catchUp()
         proceed()
     }
@@ -336,8 +341,10 @@ public final class Player {
             return
         }
         if isAtEnd {
-            // Finished: start over rather than sit at the end.
-            move(to: 0)
+            // Finished: start over rather than sit at the end, unless the server knows a newer place.
+            let end = currentTime
+            go(to: resumePoint(0))
+            finishMove(from: end)
             start()
             return
         }
@@ -428,6 +435,7 @@ public final class Player {
     /// One step of a drag on the scrubber: a seek that the log and the server hear of only once
     /// the whole drag is done (`finishMove`).
     func scrub(to time: Double) async {
+        dropQuestion()
         await go(to: time)?.value
         updateNowPlaying()
     }
@@ -435,6 +443,7 @@ public final class Player {
     /// A whole move, for those who can't wait until AVPlayer has got there.
     @discardableResult
     private func move(to time: Double) -> Task<Void, Never>? {
+        dropQuestion()
         let start = currentTime, arrival = go(to: time)
         finishMove(from: start)
         return arrival
@@ -445,7 +454,6 @@ public final class Player {
     @discardableResult
     private func go(to time: Double) -> Task<Void, Never>? {
         guard let timeline else { return nil }
-        dropQuestion()
         let target = timeline.clamp(time)
         let (track, offset) = timeline.locate(target)
         currentTime = target
@@ -519,7 +527,7 @@ public final class Player {
     func update(_ details: [ProgressKey: MediaDetails]) {
         guard let loaded, let timeline, let details = details[loaded.key] else { return }
         let entry = details.entry
-        let updated = Loaded(key: loaded.key, title: entry.title, author: entry.item.author, item: entry.item, isLocal: loaded.isLocal)
+        let updated = Loaded(key: loaded.key, title: entry.title, author: entry.item.author, item: entry.item, episode: entry.episode, isLocal: loaded.isLocal)
         let chapters = details.chapters(forFiles: timeline.tracks.map(\.duration)) ?? timeline.chapters
         guard updated != loaded || chapters != timeline.chapters else { return }
         self.loaded = updated
@@ -539,7 +547,6 @@ public final class Player {
         if inQueue { onFinish(key) }
         return Task {
             if currentKey == key { await stop() }
-            downloads.delete(key) // what is finished leaves the device
             guard (try? await client.markFinished(key)) != nil else { return }
             outbox.note(key, currentTime: nil)
         }
@@ -714,10 +721,11 @@ public final class Player {
         // The end is also the end of the last chapter.
         let slept = sleepTimerRanOut(atEnd: true)
         updateNowPlaying()
-        // Finished: off the Queue and the device, and on to what's next.
+        // Finished: off the Queue, and on to what's next. With nothing there it stays in the player
+        // and on the device, to be played again. A download still under way stops.
         if let finished = currentKey {
             queue.remove(finished)
-            downloads.delete(finished)
+            if downloads.localPlayback(for: finished) == nil { downloads.delete(finished) }
             onFinish(finished)
         }
         guard let next = queue.entries.first else { return }
@@ -854,6 +862,7 @@ public final class Player {
         self.session = nil
         self.loaded = nil
         timeline = nil
+        if !queue.contains(loaded.key) { downloads.delete(loaded.key) } // only what is in the Queue stays on the device
         guard let session else {
             if let news { keepForLater(news) }
             return nil
@@ -880,7 +889,7 @@ public final class Player {
     /// the server hears nothing from here, so an old place never takes a newer one's.
     @discardableResult
     func catchUp() -> Task<Void, Never>? {
-        guard question == nil, !isPlaying, let key = currentKey, queue.contains(key) else { return question }
+        guard question == nil, !isPlaying, let key = currentKey else { return question }
         sync() // a move not reported yet comes first
         let syncs = syncTask
         question = Task {
@@ -911,7 +920,8 @@ public final class Player {
             abs(place - reported) > 1 && abs(progress.currentTime - reported) > 1
         }
         settled = progress.lastUpdate
-        guard isNews else { return }
+        // Finished here too, it stays in the player, where Play starts it over.
+        guard isNews, !(progress.isFinished && isEnd(reported)) else { return }
         // Removed, it stays while it plays: listening puts it back in progress.
         if progress.isFinished || progress.isPutAway && !isPlaying { return await leave(progress.key) }
         reported = place
@@ -931,7 +941,6 @@ public final class Player {
         listenedSinceSync = 0
         reported = currentTime
         queue.remove(key)
-        downloads.delete(key)
         if wasPlaying, let next = queue.entries.first {
             Task { await play(next.item, episode: next.episode) }
         } else {

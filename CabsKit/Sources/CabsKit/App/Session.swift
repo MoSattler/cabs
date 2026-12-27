@@ -101,14 +101,15 @@ public final class Session: Identifiable {
 
     /// Brings the Queue in line with the server, which owns progress and what exists: what the
     /// server no longer has leaves the Queue and the Inbox, what is finished leaves, and what is
-    /// in progress (started here or anywhere else) is in the Queue. Returns the server's
-    /// progress, or nil when it can't be reached.
+    /// in progress (started here or anywhere else) is in the Queue. What is paused in the player
+    /// catches up with it too. Returns the server's progress, or nil when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
         if let syncing { return await syncing.value }
         let run = Task { () -> [ProgressKey: MediaProgress]? in
             defer { syncing = nil }
             await player.reopenQueued()
+            await player.catchUp()?.value
             guard let progress = try? await client.mediaProgress() else { return nil }
             await dropRemoved()
             queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })

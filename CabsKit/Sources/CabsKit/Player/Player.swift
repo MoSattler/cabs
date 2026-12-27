@@ -8,10 +8,12 @@ import os
 ///
 /// A multi-file book is one AVQueuePlayer item per file, starting at the file that holds the
 /// resume point; `Timeline` turns that into one time line. Position and real seconds listened
-/// go to the server every 15 seconds of listening, on pause, and when the session closes.
-/// Listening the server couldn't be told about (offline, or a failed sync) is kept in the
-/// outbox as a local session and sent later. Formats AVPlayer can't play come as one HLS
-/// stream that the server converts on the fly; AVPlayer plays that address as it is.
+/// go to the server every 15 seconds of listening, on pause, on a move while paused, and when
+/// the session closes, whenever there is something it hasn't heard. Listening the server
+/// couldn't be told about (offline, or a failed sync) is kept in the outbox as a local session
+/// and sent later. What is paused here and listened to elsewhere follows the server
+/// (`catchUp`). Formats AVPlayer can't play come as one HLS stream that the server converts on
+/// the fly; AVPlayer plays that address as it is.
 @MainActor
 @Observable
 public final class Player {
@@ -96,8 +98,9 @@ public final class Player {
     private let shows: ShowSettingsStore
     /// The server's listening session; nil when playing a download offline.
     private var session: PlaybackSession?
-    /// Where this item started playing; the start of a local session if one is needed.
-    private var startTime: Double = 0
+    /// Where the server, or the outbox in its place, last heard this item is; at first, where
+    /// it started.
+    private var reported: Double = 0
     private var trackURLs: [URL] = []
     /// The pictures and links of the chapters in the file being played, read from the file.
     private(set) var chapterArt: [ChapterArt] = []
@@ -114,6 +117,11 @@ public final class Player {
     private var lastTick: Date?
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
+    /// The server's date for this item's progress as this player last left it: anything later
+    /// was said elsewhere. nil while unknown.
+    private var settled: Double?
+    /// Asks the server whether this item was listened to elsewhere (see `catchUp`).
+    private var question: Task<Void, Never>?
     /// Where an end-of-chapter timer stops; nil when the chapter is the last one, whose end is
     /// the end of the episode or book (see `aimSleepTimer`).
     private var sleepAt: Double?
@@ -244,7 +252,7 @@ public final class Player {
             // server that doesn't answer, the download plays alone.
             let session = try await local == nil ? opening.value : answer(of: opening, within: serverPatience)
             if let session, local == nil, session.audioTracks.isEmpty {
-                try? await client.closeSession(session.id, currentTime: session.currentTime, timeListened: 0, duration: session.duration)
+                try? await client.closeSession(session.id)
                 throw CabsError.unsupportedAudioFormat
             }
             self.session = session
@@ -264,6 +272,12 @@ public final class Player {
                 item: session?.libraryItem ?? item,
                 isLocal: local != nil
             )
+            if session != nil {
+                syncTask = Task {
+                    let date = await lastUpdate(of: key)
+                    if currentKey == key { settled = date }
+                }
+            }
             let show = episode == nil ? nil : shows.settings(for: item.id)
             setRate(show?.speed ?? Preferences.defaultRate)
             // Listening that still couldn't be sent is newer than what the server has; with
@@ -272,7 +286,7 @@ public final class Player {
             if let show, start < 1 {
                 start = min(show.skipIntro, max(duration - 1, 0))
             }
-            startTime = start
+            reported = start
             if let time { start = time }
             Logger.playback.notice("Playing \(key.logID, privacy: .public) from \(local != nil ? "the download" : "the server", privacy: .public) at \(Log.seconds(start), privacy: .public)")
             await load(at: start)
@@ -280,7 +294,7 @@ public final class Player {
             if paused {
                 updateNowPlaying()
             } else {
-                resume()
+                proceed()
             }
             nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
             loadChapterArt(for: key)
@@ -295,7 +309,13 @@ public final class Player {
         }
     }
 
+    /// Play, on something paused. It plays at once, and moves if it was listened to elsewhere.
     func resume() {
+        catchUp()
+        proceed()
+    }
+
+    private func proceed() {
         guard loaded != nil else { return }
         if trackOfItem.isEmpty {
             // After a failed load: fetch the audio again from where it stopped.
@@ -387,15 +407,16 @@ public final class Player {
     }
 
     func seek(to time: Double) async {
-        guard let timeline else { return }
-        Self.logMove(from: currentTime, to: timeline.clamp(time))
+        let start = currentTime
         await scrub(to: time)
+        finishMove(from: start)
     }
 
-    /// One step of a drag on the scrubber: a seek the log leaves out, as the scrubber logs the
-    /// whole drag as one move.
+    /// One step of a drag on the scrubber: a seek that the log and the server hear of only once
+    /// the whole drag is done (`finishMove`).
     func scrub(to time: Double) async {
         guard let timeline else { return }
+        dropQuestion()
         let target = timeline.clamp(time)
         let (track, offset) = timeline.locate(target)
         currentTime = target
@@ -409,8 +430,12 @@ public final class Player {
         updateNowPlaying()
     }
 
-    static func logMove(from start: Double, to target: Double) {
-        Logger.playback.notice("Moved from \(Log.seconds(start), privacy: .public) to \(Log.seconds(target), privacy: .public)")
+    /// The listener has moved from `start` to where the player is now. While it plays, the next
+    /// sync says so; paused, the server hears it at once.
+    func finishMove(from start: Double) {
+        guard loaded != nil else { return }
+        Logger.playback.notice("Moved from \(Log.seconds(start), privacy: .public) to \(Log.seconds(self.currentTime), privacy: .public)")
+        if !isPlaying { sync() }
     }
 
     func setRate(_ rate: Float) {
@@ -508,6 +533,7 @@ public final class Player {
     // MARK: Engine
 
     private func start() {
+        guard loaded != nil else { return }
         // A timer that ran out during a pause must not stop playback again right away.
         if case .until(let date, _) = sleepTimer, date <= Date() { sleepTimer = .off }
         activateAudioSession()
@@ -586,7 +612,10 @@ public final class Player {
         // Pauses from outside (calls, unplugged headphones) arrive as audio session
         // notifications; the player's own status also reads paused between two files.
         countListening()
-        if listenedSinceSync >= Self.syncInterval { sync() }
+        if listenedSinceSync >= Self.syncInterval {
+            dropQuestion() // no answer by now: what is heard here counts
+            sync()
+        }
         checkSleepTimer()
         if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
@@ -617,6 +646,7 @@ public final class Player {
         currentTime = timeline.duration
         isPlaying = false
         lastTick = nil
+        dropQuestion()
         sync()
         // The end is also the end of the last chapter.
         let slept = sleepTimerRanOut(atEnd: true)
@@ -636,7 +666,7 @@ public final class Player {
                 if let kind = slept ?? sleepTimerRanOut() {
                     sleepExtension.timerStopped(kind)
                 } else {
-                    resume()
+                    proceed()
                 }
             }
         }
@@ -673,39 +703,55 @@ public final class Player {
         lastTick = isPlaying ? now : nil
     }
 
+    /// What the server hasn't heard yet about what is loaded.
+    private struct News {
+        let key: ProgressKey
+        let title: String
+        let startTime: Double
+        let currentTime: Double
+        let duration: Double
+        let listened: Double
+    }
+
+    /// The listening and the move since the server last heard, which then count as said. nil if
+    /// there were none, and as long as it isn't known whether the place here is an old one.
+    private func takeNews() -> News? {
+        guard question == nil, let loaded, listenedSinceSync > 0 || abs(currentTime - reported) > 1 else { return nil }
+        let news = News(key: loaded.key, title: loaded.title, startTime: reported, currentTime: currentTime, duration: duration, listened: listenedSinceSync)
+        listenedSinceSync = 0
+        reported = currentTime
+        return news
+    }
+
     /// Sends the position and the time listened since the last sync. Syncs run one after
     /// another, so an older position never lands after a newer one. What can't be sent (no
     /// session, no connection, or the server no longer has the session) goes to the outbox.
     private func sync() {
         guard let loaded else { return }
-        let listened = listenedSinceSync
-        listenedSinceSync = 0
-        let time = currentTime, duration = self.duration, startTime = self.startTime, client = self.client
-        outbox.note(loaded.key, currentTime: time)
-        guard let session else {
-            keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
-            return
-        }
+        outbox.note(loaded.key, currentTime: currentTime)
+        guard let news = takeNews() else { return }
+        guard let session else { return keepForLater(news) }
         let previous = syncTask
         syncTask = Task {
             await previous?.value
+            var date: Double?
             do {
-                try await client.syncSession(session.id, currentTime: time, timeListened: listened, duration: duration)
+                try await client.syncSession(session.id, currentTime: news.currentTime, timeListened: news.listened, duration: news.duration)
+                if currentKey == news.key, !isPlaying { date = await lastUpdate(of: news.key) }
             } catch {
-                keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
+                keepForLater(news)
             }
+            if currentKey == news.key { settled = date }
         }
     }
 
-    /// Opening and closing without listening or moving leaves nothing to send. `startTime` is
-    /// where `loaded` started playing: by now something else may be loaded.
-    private func keepForLater(_ loaded: Loaded, from startTime: Double, currentTime: Double, duration: Double, listened: Double) {
-        guard listened > 0 || abs(currentTime - startTime) > 1 else { return }
-        outbox.record(loaded.key, title: loaded.title, startTime: startTime, currentTime: currentTime, duration: duration, listened: listened)
+    private func keepForLater(_ news: News) {
+        outbox.record(news.key, title: news.title, startTime: news.startTime, currentTime: news.currentTime, duration: news.duration, listened: news.listened)
     }
 
     /// Unloads what is loaded, at once. Its session is closed afterwards, behind the syncs still
     /// on their way; the task ends once the server knows where it stopped, or the outbox does.
+    /// With nothing new since the last sync no place is sent: the server may have a newer one.
     private func unload() -> Task<Void, Never>? {
         guard let loaded else { return nil }
         if isPlaying {
@@ -713,30 +759,107 @@ public final class Player {
             countListening()
             isPlaying = false
         }
-        let listened = listenedSinceSync
+        outbox.note(loaded.key, currentTime: currentTime)
+        let news = takeNews()
+        dropQuestion()
         listenedSinceSync = 0
-        let time = currentTime, duration = self.duration, startTime = self.startTime, client = self.client
-        let session = self.session, syncs = syncTask
-        outbox.note(loaded.key, currentTime: time)
+        let client = self.client, session = self.session, syncs = syncTask
         emptyQueue()
         trackURLs = []
         chapterArt = []
         sleepExtension.forget()
         syncTask = nil
+        settled = nil
         self.session = nil
         self.loaded = nil
         timeline = nil
         guard let session else {
-            keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
+            if let news { keepForLater(news) }
             return nil
         }
         return Task {
             await syncs?.value
-            do {
-                try await client.closeSession(session.id, currentTime: time, timeListened: listened, duration: duration)
-            } catch {
-                keepForLater(loaded, from: startTime, currentTime: time, duration: duration, listened: listened)
+            guard let news else {
+                try? await client.closeSession(session.id)
+                return
             }
+            do {
+                try await client.closeSession(session.id, currentTime: news.currentTime, timeListened: news.listened, duration: news.duration)
+            } catch {
+                keepForLater(news)
+            }
+        }
+    }
+
+    // MARK: Listened to elsewhere
+
+    /// Asks the server whether what is paused here was listened to elsewhere since this player
+    /// last told it anything, and follows: to the place reached there, or, if it was finished
+    /// there, off the Queue. Until the answer is there the server hears nothing from here, so an
+    /// old place never takes a newer one's.
+    @discardableResult
+    func catchUp() -> Task<Void, Never>? {
+        guard question == nil, !isPlaying, let key = currentKey, queue.contains(key) else { return question }
+        sync() // a move not reported yet comes first
+        let syncs = syncTask
+        question = Task {
+            await syncs?.value
+            // So does listening kept for later: the server decides which is newer.
+            await outbox.flush(client: client, deviceID: deviceID)
+            let progress = try? await client.mediaProgress(of: key)
+            guard !Task.isCancelled else { return }
+            question = nil
+            if let progress, outbox.pending[key] == nil { await follow(progress) }
+            if !isPlaying { sync() }
+        }
+        return question
+    }
+
+    /// Gives up on the answer: the listener has moved, or listened on, so the place here counts.
+    private func dropQuestion() {
+        question?.cancel()
+        question = nil
+    }
+
+    private func follow(_ progress: MediaProgress) async {
+        let isNews = if let settled, let date = progress.lastUpdate { date > settled } else { abs(progress.currentTime - reported) > 1 }
+        settled = progress.lastUpdate
+        guard isNews, let timeline else { return }
+        if progress.isFinished { return await leave(progress.key) }
+        let place = timeline.clamp(progress.currentTime)
+        reported = place
+        guard abs(place - currentTime) > 1 else { return }
+        Logger.playback.notice("Listened to elsewhere: from \(Log.seconds(self.currentTime), privacy: .public) to \(Log.seconds(place), privacy: .public)")
+        currentTime = place
+        // Not waited for: AVPlayer can leave a seek unanswered when the audio doesn't load.
+        Task { await scrub(to: place) }
+    }
+
+    /// Finished elsewhere: nothing more is said about it from here, and it leaves the Queue and
+    /// the device. If Play was pressed, that goes to the next entry.
+    private func leave(_ key: ProgressKey) async {
+        Logger.playback.notice("Finished elsewhere: \(key.logID, privacy: .public)")
+        let wasPlaying = isPlaying
+        avPlayer.pause()
+        isPlaying = false
+        listenedSinceSync = 0
+        reported = currentTime
+        queue.remove(key)
+        downloads.delete(key)
+        if wasPlaying, let next = queue.entries.first {
+            Task { await play(next.item, episode: next.episode) }
+        } else {
+            await stop()
+        }
+    }
+
+    /// When the server last changed the progress on `key`, by its own clock; 0 if there is none
+    /// yet, nil if it can't be asked.
+    private func lastUpdate(of key: ProgressKey) async -> Double? {
+        do {
+            return try await client.mediaProgress(of: key)?.lastUpdate ?? 0
+        } catch {
+            return nil
         }
     }
 

@@ -65,7 +65,8 @@ Browse:
 Playback & progress:
 
 - `POST /api/items/:id/play[/:episodeId]` → playback session (tracks, chapters, start time)
-- `POST /api/session/:id/sync` every ~15 s and on pause · `POST /api/session/:id/close`
+- `POST /api/session/:id/sync` every ~15 s, on pause and on a move while paused · `POST /api/session/:id/close`, with a position only if the server hasn't heard it
+- `GET /api/me/progress/:id[/:episodeId]` for what is paused here, on Play and on each refresh: listened to elsewhere since?
 - Offline: `POST /api/session/local-all` to upload sessions recorded without network
 - `PATCH /api/me/progress/:id[/:episodeId]` for mark finished / reset · `POST /api/me/item/:id/bookmark`
 
@@ -92,6 +93,7 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 Rules that keep it simple:
 
 - **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
+- **What is paused here follows the server.** Listened to elsewhere since, it moves to the place reached there; finished there, it leaves the player and the Queue. "Since" goes by the server's own date for the progress (`lastUpdate`) after this device's last word, never by the device's clock. Play starts the audio at once and asks alongside; until the answer is there, nothing is sent. Without anything listened to or moved here, no place is ever sent.
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
 - **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished. What the server no longer has leaves the Queue, the Inbox and the device: each sync asks about every entry, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off the server's Continue Listening list, so it stays out until it is listened to again.

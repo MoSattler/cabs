@@ -87,6 +87,11 @@ extension APIClient {
         _ = try await send("api/session/\(sessionID)/close", method: "POST", json: SyncBody(currentTime: currentTime, timeListened: timeListened, duration: duration))
     }
 
+    /// Closes a session with nothing to report: the server keeps the position it has.
+    public func closeSession(_ sessionID: String) async throws {
+        _ = try await send("api/session/\(sessionID)/close", method: "POST")
+    }
+
     /// A book's bookmarks, in order.
     public func bookmarks(itemID: String) async throws -> [Bookmark] {
         let all = try await send("api/me").decode(MePayload.self).bookmarks ?? []

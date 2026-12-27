@@ -21,7 +21,8 @@ here and reported upstream instead of being patched over in the app.
 | Sign in with `x-return-tokens`, refresh on 401 with `x-refresh-token`, sign out | JWT discussion |
 | SSO: `/auth/openid` with PKCE, cookies kept, provider page in a browser, `/auth/openid/callback` | API reference, "OAuth2 Authorization Request" and "OAuth2 Callback" |
 | Libraries, items, personalized shelves, recent episodes, search, item detail, covers (`width` only) | API reference |
-| Start a session, sync it, close it | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" |
+| Start a session, sync it, close it; closed without sync data when the server has heard everything, so it keeps the position it has | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" (the sync data is optional) |
+| Notice that what is paused here was listened to elsewhere: its progress, asked for on Play and on each refresh | API reference, "Get a Media Progress"; the official apps ask on Play too |
 | Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
 | Bookmarks | API reference, "Create a Bookmark", "Remove a Bookmark" |
 | Unsubscribe: `DELETE /api/items/<item>`, with `hard=1` to delete the files too, after checking `permissions.delete` | API reference, "Delete a Library Item" |

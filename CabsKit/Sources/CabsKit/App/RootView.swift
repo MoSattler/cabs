@@ -38,7 +38,6 @@ struct MainTabView: View {
     @State private var libraryPath = NavigationPath()
 
     enum Tab { case queue, inbox, library, search }
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let client = session.client
@@ -102,9 +101,7 @@ struct MainTabView: View {
             if isEmpty { showsPlayer = false }
         }
         .task { await session.refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await session.refresh() } }
-        }
+        .onComingToFront { await session.refresh() }
         .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

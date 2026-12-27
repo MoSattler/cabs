@@ -104,6 +104,7 @@ Rules that keep it simple:
 - **One app target for both platforms**, as Apple recommends when both use SwiftUI. What only the Mac has is in `CabsKit/…/Mac`; the rest is shared.
 - **The menu bar player is an extra, not the app.** It can be turned off in Settings, and signing in happens in the window, since a menu bar window closes when it loses focus.
 - **Closing the window keeps playing; quitting stops** and waits up to three seconds for the server to hear where.
+- **Going back to the window counts as coming to the front**, as opening the app does on iPhone: Cabs asks the server what changed. The scene's phase alone doesn't tell, since the window can be seen while another app is in use.
 - **In TestFlight only.** Every release uploads a Mac build too, but a Mac version on the App Store takes the place of the iPhone app on Macs, so that waits until its window does everything the iPhone app does.
 - **The keychain is the one iOS has** (the data protection keychain), as Apple advises. It needs a provisioning profile, so debug builds use the login keychain.
 

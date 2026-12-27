@@ -15,7 +15,6 @@ struct LibraryView: View {
     @AppStorage("libraryKind") private var kind = LibraryModel.Kind.podcasts
     @Environment(Player.self) private var player
     @Environment(Unsubscriber.self) private var unsubscriber
-    @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel, client: APIClient, path: Binding<NavigationPath>) {
         self.app = app
@@ -32,8 +31,8 @@ struct LibraryView: View {
                 .task {
                     if !model.hasLoaded { await model.load() }
                 }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, model.hasLoaded { Task { await model.load() } }
+                .onComingToFront {
+                    if model.hasLoaded { await model.load() }
                 }
                 .onChange(of: unsubscriber.removed) { _, removed in model.forget(removed) }
                 .navigationTitle("Library")

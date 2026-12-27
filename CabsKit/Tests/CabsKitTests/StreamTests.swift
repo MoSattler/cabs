@@ -132,6 +132,31 @@ import Testing
         await player.stop()
     }
 
+    /// Heard to its end, a stream plays again from the server. Its download, which was still under
+    /// way, isn't needed any more until then.
+    @Test func aStreamStartsOverAfterItsEnd() async throws {
+        let device = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
+        defer { for folder in [root, device] { try? FileManager.default.removeItem(at: folder) } }
+        let track = DownloadManager.Download.Track(index: 1, startOffset: 0, duration: 120, path: "", fileName: "1.mp3", size: 100, isDone: false)
+        let download = DownloadManager.Download(entry: MediaEntry(item: books[0], episode: nil), chapters: [], duration: 120, folder: "book", tracks: [track])
+        try FileManager.default.createDirectory(at: device, withIntermediateDirectories: true)
+        try JSONEncoder().encode([download]).write(to: device.appending(path: "downloads.json"))
+        let player = player(try server(), downloads: device)
+        await player.play(books[0])
+        #expect(player.downloads.state(of: download.id) != .none)
+
+        await player.seek(to: 119)
+        try await until("it ends") { player.queue.entries.isEmpty }
+        #expect(!player.isPlaying)
+        #expect(player.downloads.state(of: download.id) == .none)
+        player.resume()
+
+        try await until("it starts over") { player.isPlaying && (0.2..<3).contains(player.currentTime) }
+        #expect(player.queue.entries.map(\.id) == [download.id])
+        #expect(player.errorMessage == nil)
+        await player.stop()
+    }
+
     /// Audio that never arrives doesn't fail either. Meanwhile it can be paused and moved in, and
     /// anything else plays.
     @Test func aSilentServerHoldsNothingUp() async throws {

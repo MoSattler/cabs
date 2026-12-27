@@ -11,13 +11,15 @@ final class AccountServer: Sendable {
     struct Record {
         var time = 0.0
         var isFinished = false
+        /// Taken off Continue Listening.
+        var isHidden = false
         /// One more with each change, as the server's clock would have it.
         var lastUpdate = 0.0
     }
 
     private let records = OSAllocatedUnfairLock(initialState: [String: Record]())
-    /// While set, nothing gets an answer.
-    let isSilent = OSAllocatedUnfairLock(initialState: false)
+    /// While set, requests whose path ends in it get no answer. "" is all of them.
+    let silence = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let page = try! Fixture.data("items-page")
 
     subscript(_ item: LibraryItem) -> Record? { records.withLock { $0[item.id] } }
@@ -33,18 +35,18 @@ final class AccountServer: Sendable {
     private func json(_ id: String, _ record: Record) -> [String: Any] {
         [
             "id": "progress-\(id)", "libraryItemId": id, "episodeId": NSNull(), "duration": 60, "progress": record.time / 60,
-            "currentTime": record.time, "isFinished": record.isFinished, "lastUpdate": record.lastUpdate, "hideFromContinueListening": false,
+            "currentTime": record.time, "isFinished": record.isFinished, "lastUpdate": record.lastUpdate, "hideFromContinueListening": record.isHidden,
         ]
     }
 
     private func reach(_ time: Double, in id: String) {
         guard records.withLock({ $0[id]?.time }) != time else { return }
-        change(id) { $0.time = time; $0.isFinished = 60 - time < 10 }
+        change(id) { $0.time = time; $0.isFinished = 60 - time < 10; $0.isHidden = false }
     }
 
     func stub() -> StubServer {
         StubServer { [self] request in
-            while isSilent.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            while let end = silence.withLock({ $0 }), request.url?.path().hasSuffix(end) == true { try await Task.sleep(for: .milliseconds(10)) }
             let path = request.url?.pathComponents ?? [], body = request.jsonBody
             let all = records.withLock { $0 }
             switch (request.httpMethod, path.dropFirst(2).first, path.last) {
@@ -54,9 +56,16 @@ final class AccountServer: Sendable {
                 let items = try JSONSerialization.jsonObject(with: page) as? [String: Any]
                 let started = (items?["results"] as? [[String: Any]])?.filter { all[$0["id"] as? String ?? ""].map { !$0.isFinished && $0.time > 0 } == true }
                 return (200, StubServer.json(["libraryItems": started ?? []]))
+            case (_, "me", "remove-from-continue-listening"):
+                change(String(path[4].dropFirst("progress-".count))) { $0.isHidden = true }
+                return (200, Data())
             case ("PATCH", "me", let id?):
-                let isFinished = body?["isFinished"] as? Bool == true
-                change(id) { $0.isFinished = isFinished }
+                let isFinished = body?["isFinished"] as? Bool, isHidden = body?["hideFromContinueListening"] as? Bool
+                change(id) {
+                    if isFinished == false, $0.isFinished { $0.time = 0 }
+                    $0.isFinished = isFinished ?? $0.isFinished
+                    $0.isHidden = isHidden ?? $0.isHidden
+                }
                 return (200, Data())
             case ("GET", "me", let id?):
                 return records.withLock { $0[id] }.map { (200, StubServer.json(json(id, $0))) } ?? (404, Data())
@@ -98,13 +107,23 @@ final class AccountServer: Sendable {
         return player
     }
 
+    private func session() -> Session {
+        let stub = server.stub()
+        return Session(client: APIClient(credentials: stub.credentials(), store: InMemoryCredentialStore(), transport: stub.transport), storage: .temporary)
+    }
+
     /// The Mac has heard the start of the book, and paused.
     private func pausedMac() async throws -> (player: Player, stub: StubServer) {
         let stub = server.stub(), mac = try device("Mac", stub)
         await mac.play(book)
         try await moment()
         mac.pause()
-        try await until { server[book] != nil }
+        // It tells the server, and then asks for the date that this has given the progress.
+        try await until {
+            let paths = stub.requests.compactMap { $0.url?.path() }
+            guard let told = paths.lastIndex(where: { $0.hasSuffix("/sync") }) else { return false }
+            return paths[told...].contains("/api/me/progress/\(book.id)")
+        }
         try await moment()
         return (mac, stub)
     }
@@ -114,11 +133,11 @@ final class AccountServer: Sendable {
         let mac = try device("Mac", server.stub())
         mac.serverPatience = .milliseconds(100)
         mac.outbox.note(key, currentTime: place)
-        server.isSilent.withLock { $0 = true }
+        server.silence.withLock { $0 = "" }
         await mac.play(book)
         #expect(mac.isPlaying)
         #expect((place...place + 1).contains(mac.currentTime))
-        server.isSilent.withLock { $0 = false }
+        server.silence.withLock { $0 = nil }
         return mac
     }
 
@@ -180,13 +199,13 @@ final class AccountServer: Sendable {
         try await iPhoneListensOn()
         let before = told(stub).count
 
-        server.isSilent.withLock { $0 = true }
+        server.silence.withLock { $0 = "" }
         mac.resume()
         try await moment()
         mac.pause()
         try await moment()
         #expect(told(stub).count == before)
-        server.isSilent.withLock { $0 = false }
+        server.silence.withLock { $0 = nil }
         try await until { mac.currentTime >= 40 }
         try await until { told(stub).count > before }
 
@@ -199,7 +218,7 @@ final class AccountServer: Sendable {
     /// first played.
     @Test func anArrivalBringsItsPlace() async throws {
         server.change(book.id) { $0.time = 25 }
-        let mac = Session(client: APIClient(credentials: server.stub().credentials(), store: InMemoryCredentialStore(), transport: server.stub().transport), storage: .temporary)
+        let mac = session()
 
         await mac.syncQueue()
 
@@ -292,6 +311,70 @@ final class AccountServer: Sendable {
         #expect(mac.downloads.state(of: key) == .none)
         await mac.stop()
         #expect(server[book]?.isFinished == true)
+    }
+
+    /// Taken off the Queue on the iPhone, a started book leaves the Mac's too, and its player.
+    /// Queued again on the Mac, it is back on both, at its place.
+    @Test(arguments: [false, true]) func whatWasRemovedElsewhereLeaves(isLoaded: Bool) async throws {
+        server.change(book.id) { $0.time = 5 }
+        let mac = session(), phone = session()
+        await mac.syncQueue()
+        await phone.syncQueue()
+        if isLoaded { await mac.player.play(book, paused: true) }
+
+        await phone.player.removeFromQueue(key).value
+        await mac.syncQueue()
+        #expect(mac.queue.entries.isEmpty)
+        #expect(mac.player.loaded == nil)
+
+        await mac.player.enqueue(MediaEntry(item: book, episode: nil), at: .last).value
+        await mac.syncQueue()
+        await phone.syncQueue()
+        #expect(mac.queue.contains(key))
+        #expect(phone.queue.contains(key))
+        #expect(server[book]?.time == 5)
+        await mac.end()
+        await phone.end()
+    }
+
+    /// Play on a book that was removed elsewhere means it is wanted again.
+    @Test func playingKeepsWhatWasRemovedElsewhere() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        server.change(book.id) { $0.time = 5 }
+        let (mac, _) = try await pausedMac()
+        server.change(book.id) { $0.isHidden = true }
+
+        mac.resume()
+        await mac.catchUp()?.value
+        #expect(mac.isPlaying)
+        #expect(mac.currentKey == key)
+        try await moment()
+        mac.pause()
+
+        try await until { server[book]?.isHidden == false }
+        #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+
+    /// Played on the Mac since it was removed, but the server hasn't heard of it: the book is
+    /// still being opened, or was heard without a connection.
+    @Test(arguments: [false, true]) func aSyncKeepsWhatWasPlayedSince(isOffline: Bool) async throws {
+        server.change(book.id) { $0.time = 5; $0.isHidden = true }
+        let mac = session()
+        if isOffline {
+            mac.queue.add(book, at: .last)
+            mac.outbox.record(key, title: book.title, startTime: 5, currentTime: 9, duration: 60, listened: 4)
+        } else {
+            server.silence.withLock { $0 = "/play" }
+            Task { await mac.player.play(book) }
+            try await until { mac.player.loadingKey == key }
+        }
+
+        await mac.syncQueue()
+
+        #expect(mac.queue.contains(key))
+        server.silence.withLock { $0 = nil }
+        await mac.end()
     }
 
     /// The server takes a pause close to the end for the end. That is no reason to take the book

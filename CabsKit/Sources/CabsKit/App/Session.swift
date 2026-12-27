@@ -99,9 +99,10 @@ public final class Session: Identifiable {
     }
 
     /// Brings the Queue in line with the server, which owns progress and what exists: what the
-    /// server no longer has leaves the Queue and the Inbox, what is finished leaves, and what is
-    /// in progress (started here or anywhere else) is in the Queue. What is paused in the player
-    /// catches up with it too. Returns the server's progress, or nil when it can't be reached.
+    /// server no longer has leaves the Queue and the Inbox, what is finished or was removed
+    /// elsewhere leaves, and what is in progress (started here or anywhere else) is in the Queue.
+    /// What is paused in the player catches up with it too. Returns the server's progress, or nil
+    /// when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
         if let syncing { return await syncing.value }
@@ -112,7 +113,10 @@ public final class Session: Identifiable {
             guard let progress = try? await client.mediaProgress() else { return nil }
             outbox.remember(progress)
             await dropRemoved()
-            queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
+            // What was played or queued here is newer than that, until the server has heard of it.
+            queue.removePutAway(progress.filter { key, _ in
+                key != player.currentKey && key != player.loadingKey && !player.reopening.contains(key) && outbox.pending[key] == nil
+            })
             let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
             // The server's list is cut at `limit`, newest first; every unfinished record covers it.
             if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {

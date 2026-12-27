@@ -119,11 +119,12 @@ public actor APIClient {
         _ = try await send(progressPath(key), method: "PATCH", json: Body())
     }
 
-    /// Marks a book or an episode that was heard to the end as not finished; the server then
-    /// puts it back at its start. Anything else is left as it is ("Create/Update Media Progress").
-    public func startOverIfFinished(_ key: ProgressKey) async throws {
-        struct Body: Encodable { let isFinished = false }
-        guard try await mediaProgress(of: key)?.isFinished == true else { return }
+    /// Puts a book or an episode that was put away back in progress. The server puts one heard to
+    /// the end back at its start; the other keeps its position. Anything else is left as it is
+    /// ("Create/Update Media Progress").
+    public func reopen(_ key: ProgressKey) async throws {
+        struct Body: Encodable { let isFinished = false, hideFromContinueListening = false }
+        guard try await mediaProgress(of: key)?.isPutAway == true else { return }
         _ = try await send(progressPath(key), method: "PATCH", json: Body())
     }
 

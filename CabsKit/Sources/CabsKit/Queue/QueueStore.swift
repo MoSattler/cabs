@@ -97,10 +97,10 @@ public final class QueueStore {
         save()
     }
 
-    /// Drops entries finished anywhere (another device, the web app).
-    func removeFinished(_ progress: [ProgressKey: MediaProgress]) {
+    /// Drops entries finished or removed anywhere (another device, the web app).
+    func removePutAway(_ progress: [ProgressKey: MediaProgress]) {
         let before = entries.count
-        entries.removeAll { progress[$0.id]?.isFinished == true }
+        entries.removeAll { progress[$0.id]?.isPutAway == true }
         if entries.count != before { save() }
     }
 

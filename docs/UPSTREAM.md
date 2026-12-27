@@ -24,6 +24,7 @@ here and reported upstream instead of being patched over in the app.
 | Start a session, sync it, close it; closed without sync data when the server has heard everything, so it keeps the position it has | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" (the sync data is optional) |
 | Notice that what is paused here was listened to elsewhere: its progress, asked for on Play and on each refresh | API reference, "Get a Media Progress"; the official apps ask on Play too |
 | Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
+| Take a started item off the Queue everywhere, and put it back: `remove-from-continue-listening`, and `hideFromContinueListening` in `PATCH /api/me/progress/<item>` | API reference, "Remove an Item From Continue Listening", "Create/Update Media Progress" |
 | Bookmarks | API reference, "Create a Bookmark", "Remove a Bookmark" |
 | Unsubscribe: `DELETE /api/items/<item>`, with `hard=1` to delete the files too, after checking `permissions.delete` | API reference, "Delete a Library Item" |
 | Notice a book or episode removed from the server: 404 from `GET /api/items/<item>` or `GET /api/podcasts/<item>/episode/<episode>` | API reference, "Get a Library Item", "Get a Podcast Episode" |

@@ -136,8 +136,8 @@ public final class Player {
     #if os(iOS)
     private let announcer = Announcer()
     #endif
-    /// Entries put in the Queue that the server may still call finished. Until it has been
-    /// told otherwise, a sync must not take them off the Queue for that.
+    /// Entries put in the Queue that the server may still call finished or removed. Until it has
+    /// been told otherwise, a sync must not take them off the Queue for that.
     private(set) var reopening: Set<ProgressKey> = []
     private var nowPlayingChapterID: Int?
     private var nowPlayingSleepNote: String?
@@ -478,7 +478,7 @@ public final class Player {
         queue.remove(key)
         return Task {
             if currentKey == key { await stop() }
-            guard let progress = try? await client.mediaProgress()[key], progress.isInProgress else { return }
+            guard let progress = try? await client.mediaProgress()[key], progress.isInProgress, !queue.contains(key) else { return }
             try? await client.removeFromContinueListening(progressID: progress.id)
         }
     }
@@ -507,8 +507,8 @@ public final class Player {
         }
     }
 
-    /// Puts an entry in the Queue. One that was heard to the end is to be heard again, so the
-    /// server is told it is unfinished; it then starts over.
+    /// Puts an entry in the Queue. If it was put away before, the server is told that it is in
+    /// progress again. One heard to the end then starts over.
     @discardableResult
     func enqueue(_ entry: MediaEntry, at position: QueueStore.Position) -> Task<Void, Never> {
         queue.add(entry.item, episode: entry.episode, at: position, playing: currentKey)
@@ -520,7 +520,7 @@ public final class Player {
     /// next sync.
     func reopenQueued() async {
         for key in reopening {
-            guard (try? await client.startOverIfFinished(key)) != nil else { continue }
+            guard (try? await client.reopen(key)) != nil else { continue }
             reopening.remove(key)
         }
     }
@@ -801,8 +801,8 @@ public final class Player {
 
     /// Asks the server whether what is paused here, or starts without having heard from it, was
     /// listened to elsewhere since this device last knew, and follows: to the place reached
-    /// there, or, if it was finished there, off the Queue. Until the answer is there the server
-    /// hears nothing from here, so an old place never takes a newer one's.
+    /// there, or, if it was finished or removed there, off the Queue. Until the answer is there
+    /// the server hears nothing from here, so an old place never takes a newer one's.
     @discardableResult
     func catchUp() -> Task<Void, Never>? {
         guard question == nil, !isPlaying, let key = currentKey, queue.contains(key) else { return question }
@@ -837,7 +837,8 @@ public final class Player {
         }
         settled = progress.lastUpdate
         guard isNews else { return }
-        if progress.isFinished { return await leave(progress.key) }
+        // Removed, it stays while it plays: listening puts it back in progress.
+        if progress.isFinished || progress.isPutAway && !isPlaying { return await leave(progress.key) }
         reported = place
         guard abs(place - currentTime) > 1 else { return }
         Logger.playback.notice("Listened to elsewhere: from \(Log.seconds(self.currentTime), privacy: .public) to \(Log.seconds(place), privacy: .public)")
@@ -846,10 +847,10 @@ public final class Player {
         Task { await scrub(to: place) }
     }
 
-    /// Finished elsewhere: nothing more is said about it from here, and it leaves the Queue and
+    /// Put away elsewhere: nothing more is said about it from here, and it leaves the Queue and
     /// the device. If Play was pressed, that goes to the next entry.
     private func leave(_ key: ProgressKey) async {
-        Logger.playback.notice("Finished elsewhere: \(key.logID, privacy: .public)")
+        Logger.playback.notice("Put away elsewhere: \(key.logID, privacy: .public)")
         let wasPlaying = isPlaying
         avPlayer.pause()
         isPlaying = false

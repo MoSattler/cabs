@@ -51,7 +51,7 @@ import Testing
         #expect(titles(queue) == ["A Study in Scarlet", "Moby-Dick"])
 
         let finished = try! Fixture.decode(MediaProgress.self, "finished-progress", replacing: books[1].id)
-        queue.removeFinished([finished.key: finished])
+        queue.removePutAway([finished.key: finished])
         #expect(titles(queue) == ["Moby-Dick"])
     }
 
@@ -396,7 +396,7 @@ extension Fixture {
 
 extension LiveServerTests {
     /// What is in progress on the server shows up in the Queue; removing it there is told to
-    /// the server, so it stays out until it is listened to again.
+    /// the server, so it stays out, on another device too, until it is queued or listened to again.
     @MainActor
     @Test func theQueueFollowsWhatIsInProgress() async throws {
         let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
@@ -406,14 +406,23 @@ extension LiveServerTests {
         let key = ProgressKey(itemID: frankenstein.id)
         try await client.setProgress(itemID: frankenstein.id, currentTime: 20, duration: 60)
 
-        let session = Session(client: client, storage: .temporary)
+        let session = Session(client: client, storage: .temporary), other = Session(client: client, storage: .temporary)
         await session.syncQueue()
+        await other.syncQueue()
         #expect(session.queue.contains(key), "started elsewhere: in the Queue")
 
         await session.player.removeFromQueue(key).value
         #expect(try await client.mediaProgress()[key]?.hideFromContinueListening == true)
         await session.syncQueue()
+        await other.syncQueue()
         #expect(!session.queue.contains(key), "removed: stays out")
+        #expect(!other.queue.contains(key), "removed elsewhere: leaves")
+
+        await other.player.enqueue(MediaEntry(item: frankenstein, episode: nil), at: .last).value
+        #expect(try await client.mediaProgress(of: key)?.currentTime == 20)
+        await session.syncQueue()
+        #expect(session.queue.contains(key), "queued again elsewhere: back")
+        await session.player.removeFromQueue(key).value
 
         try await client.setProgress(itemID: frankenstein.id, currentTime: 25, duration: 60)
         await session.syncQueue()

@@ -4,7 +4,8 @@ import Testing
 @testable import CabsKit
 
 /// Stands in for the server and keeps one account's progress on it, by the rules read in
-/// Audiobookshelf 2.38.0 (`syncSession`, `closeSession`, `MediaProgress.applyProgressUpdate`).
+/// Audiobookshelf 2.38.0 (`syncSession`, `closeSession`, `syncLocalSession`,
+/// `MediaProgress.applyProgressUpdate`).
 /// Every item is a minute long.
 final class AccountServer: Sendable {
     struct Record {
@@ -15,7 +16,7 @@ final class AccountServer: Sendable {
     }
 
     private let records = OSAllocatedUnfairLock(initialState: [String: Record]())
-    /// While set, asking for the progress on one item gets no answer.
+    /// While set, nothing gets an answer.
     let isSilent = OSAllocatedUnfairLock(initialState: false)
     private let page = try! Fixture.data("items-page")
 
@@ -43,6 +44,7 @@ final class AccountServer: Sendable {
 
     func stub() -> StubServer {
         StubServer { [self] request in
+            while isSilent.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
             let path = request.url?.pathComponents ?? [], body = request.jsonBody
             let all = records.withLock { $0 }
             switch (request.httpMethod, path.dropFirst(2).first, path.last) {
@@ -57,7 +59,6 @@ final class AccountServer: Sendable {
                 change(id) { $0.isFinished = isFinished }
                 return (200, Data())
             case ("GET", "me", let id?):
-                while isSilent.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
                 return records.withLock { $0[id] }.map { (200, StubServer.json(json(id, $0))) } ?? (404, Data())
             case (_, "items", "play"):
                 let record = all[path[3]] ?? Record()
@@ -65,8 +66,9 @@ final class AccountServer: Sendable {
                     "id": path[3], "libraryItemId": path[3], "displayTitle": "A book", "duration": 60, "currentTime": record.isFinished ? 0 : record.time,
                     "chapters": [], "audioTracks": [["index": 1, "startOffset": 0, "duration": 60]], "playMethod": 0,
                 ] as [String: Any]))
-            case (_, "session", _):
-                if let time = body?["currentTime"] as? Double { reach(time, in: path[3]) }
+            case (_, "session", let last):
+                let id = last == "local" ? body?["libraryItemId"] as? String : path[3]
+                if let id, let time = body?["currentTime"] as? Double { reach(time, in: id) }
                 return (200, Data())
             default:
                 return (200, Data())
@@ -105,6 +107,19 @@ final class AccountServer: Sendable {
         try await until { server[book] != nil }
         try await moment()
         return (mac, stub)
+    }
+
+    /// The Mac plays the book without the server, which took too long to answer and now does.
+    private func macPlayingAlone(from place: Double) async throws -> Player {
+        let mac = try device("Mac", server.stub())
+        mac.serverPatience = .milliseconds(100)
+        mac.outbox.note(key, currentTime: place)
+        server.isSilent.withLock { $0 = true }
+        await mac.play(book)
+        #expect(mac.isPlaying)
+        #expect((place...place + 1).contains(mac.currentTime))
+        server.isSilent.withLock { $0 = false }
+        return mac
     }
 
     /// The iPhone goes on from there to 0:40.
@@ -180,6 +195,51 @@ final class AccountServer: Sendable {
         await mac.stop()
     }
 
+    /// A book started on the iPhone arrives with its place, in case there is no server when it is
+    /// first played.
+    @Test func anArrivalBringsItsPlace() async throws {
+        server.change(book.id) { $0.time = 25 }
+        let mac = Session(client: APIClient(credentials: server.stub().credentials(), store: InMemoryCredentialStore(), transport: server.stub().transport), storage: .temporary)
+
+        await mac.syncQueue()
+
+        #expect(mac.queue.contains(key))
+        #expect(mac.outbox.startPosition(for: key) == 25)
+        await mac.end()
+    }
+
+    /// Started without the server, the book is where the server says once it answers: the iPhone
+    /// had reached 0:40, or had finished it.
+    @Test(arguments: [false, true]) func aLateAnswerCounts(isFinished: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        server.change(book.id) { $0.time = 40; $0.isFinished = isFinished }
+        let mac = try await macPlayingAlone(from: 5)
+
+        if isFinished {
+            try await until { mac.currentKey?.itemID == books[1].id && mac.isPlaying }
+            #expect(!mac.queue.contains(key))
+        } else {
+            try await until { mac.currentTime >= 40 }
+        }
+        await mac.stop()
+        #expect(mac.outbox.pending[key]?.currentTime ?? 40 >= 40, "the old place is never sent")
+        #expect(mac.outbox.pending[key] == nil || !isFinished)
+    }
+
+    /// A book finished long ago is heard again. That a slow server still calls it finished when
+    /// it answers doesn't end that.
+    @Test func aLateAnswerLeavesWhatIsHeardAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        server.change(book.id) { $0.time = 60; $0.isFinished = true }
+        let mac = try await macPlayingAlone(from: 0)
+        await mac.catchUp()?.value
+
+        #expect(mac.isPlaying)
+        #expect((0...2).contains(mac.currentTime))
+        #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+
     /// Moving on the device says where to go on, whatever the server would have answered.
     @Test func aMoveWhilePausedIsSentAtOnce() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
@@ -235,14 +295,17 @@ final class AccountServer: Sendable {
     }
 
     /// The server takes a pause close to the end for the end. That is no reason to take the book
-    /// away from the one who paused it.
-    @Test func aPauseCloseToTheEndKeepsTheBook() async throws {
+    /// away from the one who paused it. `isAlone`: it was started without the server.
+    @Test(arguments: [false, true]) func aPauseCloseToTheEndKeepsTheBook(isAlone: Bool) async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let (mac, _) = try await pausedMac()
+        server.change(book.id) { $0.time = 5 }
+        let mac = try await isAlone ? macPlayingAlone(from: 5) : pausedMac().player
+        await mac.catchUp()?.value
+        mac.pause()
         await mac.seek(to: 52)
-        try await until { server[book]?.isFinished == true }
 
         await mac.catchUp()?.value
+        #expect(server[book]?.isFinished == true)
         #expect(mac.currentKey == key)
         mac.resume()
         try await moment()

@@ -282,15 +282,13 @@ public final class Player {
             setRate(show?.speed ?? Preferences.defaultRate)
             // Listening that still couldn't be sent is newer than what the server has; with
             // no server at all, the last position this device knows.
-            var start = outbox.pending[key]?.currentTime ?? session?.currentTime ?? outbox.startPosition(for: key) ?? 0
-            if let show, start < 1 {
-                start = min(show.skipIntro, max(duration - 1, 0))
-            }
+            var start = resumePoint(outbox.pending[key]?.currentTime ?? session?.currentTime ?? outbox.startPosition(for: key) ?? 0)
             reported = start
             if let time { start = time }
             Logger.playback.notice("Playing \(key.logID, privacy: .public) from \(local != nil ? "the download" : "the server", privacy: .public) at \(Log.seconds(start), privacy: .public)")
             await load(at: start)
             aimSleepTimer(at: currentTime) // a running sleep timer carries on into what was loaded
+            if session == nil { catchUp() } // the server may know a newer position, and answer late
             if paused {
                 updateNowPlaying()
             } else {
@@ -307,6 +305,13 @@ public final class Player {
             Logger.playback.error("Couldn't play \(key.logID, privacy: .public): \(error.logDescription, privacy: .public)")
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// Where to go on from `position`: at the very start, after the intro that the show's
+    /// settings skip.
+    private func resumePoint(_ position: Double) -> Double {
+        guard position < 1, let key = currentKey, key.episodeID != nil else { return position }
+        return min(shows.settings(for: key.itemID).skipIntro, max(duration - 1, 0))
     }
 
     /// Play, on something paused. It plays at once, and moves if it was listened to elsewhere.
@@ -720,6 +725,7 @@ public final class Player {
         let news = News(key: loaded.key, title: loaded.title, startTime: reported, currentTime: currentTime, duration: duration, listened: listenedSinceSync)
         listenedSinceSync = 0
         reported = currentTime
+        settled = nil // it changes with this
         return news
     }
 
@@ -793,10 +799,10 @@ public final class Player {
 
     // MARK: Listened to elsewhere
 
-    /// Asks the server whether what is paused here was listened to elsewhere since this player
-    /// last told it anything, and follows: to the place reached there, or, if it was finished
-    /// there, off the Queue. Until the answer is there the server hears nothing from here, so an
-    /// old place never takes a newer one's.
+    /// Asks the server whether what is paused here, or starts without having heard from it, was
+    /// listened to elsewhere since this device last knew, and follows: to the place reached
+    /// there, or, if it was finished there, off the Queue. Until the answer is there the server
+    /// hears nothing from here, so an old place never takes a newer one's.
     @discardableResult
     func catchUp() -> Task<Void, Never>? {
         guard question == nil, !isPlaying, let key = currentKey, queue.contains(key) else { return question }
@@ -821,12 +827,17 @@ public final class Player {
         question = nil
     }
 
+    /// Without the server's date for what this player knows, the place tells whether there is
+    /// news. Something finished starts over, so one that starts from the beginning here is no news.
     private func follow(_ progress: MediaProgress) async {
-        let isNews = if let settled, let date = progress.lastUpdate { date > settled } else { abs(progress.currentTime - reported) > 1 }
+        guard let timeline else { return }
+        let place = timeline.clamp(resumePoint(progress.resumeTime))
+        let isNews = if let settled, let date = progress.lastUpdate { date > settled } else {
+            abs(place - reported) > 1 && abs(progress.currentTime - reported) > 1
+        }
         settled = progress.lastUpdate
-        guard isNews, let timeline else { return }
+        guard isNews else { return }
         if progress.isFinished { return await leave(progress.key) }
-        let place = timeline.clamp(progress.currentTime)
         reported = place
         guard abs(place - currentTime) > 1 else { return }
         Logger.playback.notice("Listened to elsewhere: from \(Log.seconds(self.currentTime), privacy: .public) to \(Log.seconds(place), privacy: .public)")

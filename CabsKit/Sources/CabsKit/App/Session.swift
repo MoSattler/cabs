@@ -92,7 +92,6 @@ public final class Session: Identifiable {
             defer { refreshing = nil }
             await outbox.flush(client: client, deviceID: deviceID)
             guard let progress = await syncQueue() else { return }
-            outbox.remember(progress, for: downloads.keys)
             try? await inbox.refresh(client: client, queue: queue, progress: progress)
         }
         refreshing = run
@@ -111,6 +110,7 @@ public final class Session: Identifiable {
             await player.reopenQueued()
             await player.catchUp()?.value
             guard let progress = try? await client.mediaProgress() else { return nil }
+            outbox.remember(progress)
             await dropRemoved()
             queue.removeFinished(progress.filter { $0.key != player.currentKey && !player.reopening.contains($0.key) })
             let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }

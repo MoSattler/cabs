@@ -215,21 +215,29 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         #expect(Array(outbox.pending.keys) == [key])
     }
 
-    @Test func remembersServerPositionsForOfflineStarts() {
+    @Test func remembersServerPositionsForOfflineStarts() async {
         let outbox = ProgressOutbox(fileURL: nil)
-        let finished = ProgressKey(itemID: "done")
+        let finished = ProgressKey(itemID: "done"), waiting = ProgressKey(itemID: "waiting")
+        outbox.record(waiting, title: "Heard offline", startTime: 0, currentTime: 90, duration: 500, listened: 90)
         outbox.remember([
             key: MediaProgress(id: "p1", libraryItemId: "item1", episodeId: nil, duration: 500, progress: 0.4, currentTime: 200, isFinished: false, lastUpdate: 1, hideFromContinueListening: false),
             finished: MediaProgress(id: "p2", libraryItemId: "done", episodeId: nil, duration: 500, progress: 1, currentTime: 500, isFinished: true, lastUpdate: 1, hideFromContinueListening: false),
-        ], for: [key, finished, ProgressKey(itemID: "never-started")])
+            waiting: MediaProgress(id: "p3", libraryItemId: "waiting", episodeId: nil, duration: 500, progress: 0.1, currentTime: 50, isFinished: false, lastUpdate: 1, hideFromContinueListening: false),
+        ])
         #expect(outbox.startPosition(for: key) == 200)
-        #expect(outbox.startPosition(for: finished) == 0, "finished items start over")
+        #expect(outbox.startPosition(for: finished) == nil, "finished items start over")
         #expect(outbox.startPosition(for: ProgressKey(itemID: "never-started")) == nil)
-        #expect(outbox.pending.isEmpty, "remembering is not something to send")
+        #expect(outbox.startPosition(for: waiting) == 90, "what the server hasn't heard is newer")
+        #expect(Array(outbox.pending.keys) == [waiting], "remembering is not something to send")
 
         outbox.note(key, currentTime: 230)
         #expect(outbox.startPosition(for: key) == 230, "where the player got to wins")
+        #expect(Array(outbox.pending.keys) == [waiting])
+
+        let server = StubServer { _ in (200, Data("OK".utf8)) }
+        await outbox.flush(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), deviceID: "device-1")
         #expect(outbox.pending.isEmpty)
+        #expect(outbox.startPosition(for: waiting) == 90, "still true once the server knows")
     }
 
     @Test func survivesRelaunch() {
@@ -300,6 +308,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         #expect(abs(player.currentTime - 20) < 1, "starts where this device last knew it to be")
         try await Task.sleep(for: .milliseconds(300))
         player.pause()
+        await player.catchUp()?.value // gives up on the server
         #expect((outbox.pending[key]?.timeListening ?? 0) > 0, "the listening waits for the server")
         await player.stop()
     }
@@ -454,7 +463,7 @@ extension LiveServerTests {
         try await client.setProgress(itemID: pride.id, currentTime: 43, duration: 135)
         let statsBefore = try await client.send("api/me/listening-stats").decode(ListeningStats.self).totalTime
         let outbox = ProgressOutbox(fileURL: nil)
-        outbox.remember(try await client.mediaProgress(), for: [key])
+        outbox.remember(try await client.mediaProgress())
         let player = Player.forTests(offline, downloads: DownloadManager.forTests(offline, root: root), outbox: outbox)
 
         await player.play(pride)

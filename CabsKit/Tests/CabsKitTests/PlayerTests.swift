@@ -91,6 +91,18 @@ import Testing
         #expect(server.requests[0].httpMethod == "POST")
         #expect(server.requests[0].httpBody == nil)
     }
+
+    /// A proxy may say that it can't reach the server, or refuse the question. Neither means that
+    /// the session is gone, and the second not even that the server is out of reach.
+    @Test(arguments: [(200, true), (404, false), (405, true), (502, nil)] as [(Int, Bool?)])
+    func onlyA404SaysThatASessionIsGone(status: Int, isThere: Bool?) async throws {
+        let server = StubServer { _ in (status, Data()) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+
+        #expect((try? await client.hasSession("s1")) == isThere)
+        #expect(server.requests[0].url?.path() == "/api/session/s1")
+        #expect(server.requests[0].httpMethod == "HEAD")
+    }
 }
 
 extension LiveServerTests {
@@ -138,6 +150,30 @@ extension LiveServerTests {
 
         await player.stop()
         #expect(player.loaded == nil)
+    }
+
+    /// The server closes a session, as it does with all of them when it restarts: here because the
+    /// same device opens another. What was streamed in it goes on in a new one.
+    @MainActor
+    @Test func playsOnAfterTheServerClosedTheSession() async throws {
+        let client = try await liveClient()
+        let pride = try await liveItem("Pride and Prejudice", client), other = try await liveItem("Moby-Dick", client)
+        try await client.setProgress(itemID: pride.id, currentTime: 10, duration: 135)
+        let player = Player.forTests(client)
+        await player.play(pride)
+        let session = try await client.startPlayback(itemID: other.id, episodeID: nil, deviceID: "cabs-tests")
+        #expect(try await client.hasSession(session.id))
+
+        await player.seek(to: 100)
+        for _ in 0..<40 where player.currentTime < 100.5 { try await Task.sleep(for: .milliseconds(250)) }
+        #expect((100.5...110).contains(player.currentTime), "goes on from there: \(player.currentTime)")
+        #expect(player.isPlaying)
+        #expect(player.errorMessage == nil)
+        #expect(try await !client.hasSession(session.id), "the new session closed the other one")
+
+        await player.stop()
+        let saved = try #require(try await client.mediaProgress()[ProgressKey(itemID: pride.id)])
+        #expect((100.5...110).contains(saved.currentTime), "server has \(saved.currentTime)")
     }
 
     /// Tapping a chapter on the book's page: loaded there rather than where the listener left

@@ -13,7 +13,8 @@ import os
 /// (started offline, or with a server slow to answer) is kept in the outbox as a local session,
 /// which is sent just as often. So is what a session couldn't deliver. What is paused here and
 /// listened to elsewhere follows the server (`catchUp`). Formats AVPlayer can't play come as one
-/// HLS stream that the server converts on the fly; AVPlayer plays that address as it is.
+/// HLS stream that the server converts on the fly; AVPlayer plays that address as it is. A stream
+/// whose session the server has given up goes on in a new one (`recover`).
 @MainActor
 @Observable
 public final class Player {
@@ -49,7 +50,8 @@ public final class Player {
     }
     /// How much is listened to between two syncs, in seconds.
     var syncInterval: Double = 15
-    /// How long a download waits for the server to open its session before it plays alone.
+    /// How long a download waits for the server to open its session before it plays alone, and a
+    /// stream for its audio before it asks the server about its session.
     var serverPatience: Duration = .seconds(3)
 
     /// A chapter's picture, decoded for the screen, and its link.
@@ -77,9 +79,14 @@ public final class Player {
     private(set) var timeline: Timeline?
     /// Whether the person wants it playing; the audio may still be buffering.
     private(set) var isPlaying = false
-    /// Wanted playing, while AVPlayer waits for audio to arrive (streaming over a slow connection).
+    /// Wanted playing, while AVPlayer has no audio to play (streaming over a slow connection).
     var isBuffering: Bool { isPlaying && isWaitingForAudio }
     private var isWaitingForAudio = false
+    /// Wanted playing, while AVPlayer waits, or only says that it plays.
+    private var isOutOfAudio: Bool { isPlaying && (avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate || isSilent) }
+    /// AVPlayer has none of the audio at its place. In a stream that was moved beyond what it had
+    /// fetched, its clock can run on like that.
+    private var isSilent: Bool { streamed != nil && avPlayer.currentItem?.isPlaybackBufferEmpty != false }
     /// The book or episode the latest play request is for, until it has loaded: the server
     /// may take a while to open its session, even for a download.
     private(set) var loadingKey: ProgressKey?
@@ -102,6 +109,10 @@ public final class Player {
     private let shows: ShowSettingsStore
     /// The server's listening session; nil when playing a download offline.
     private var session: PlaybackSession?
+    /// The session the audio comes from; nil when playing a download.
+    private var streamed: PlaybackSession? { loaded?.isLocal == false ? session : nil }
+    /// Looks for another way to the audio of a stream (see `recover`).
+    private var recovery: Task<Void, Never>?
     /// Where the server, or the outbox in its place, last heard this item is; at first, where
     /// it started.
     private var reported: Double = 0
@@ -164,12 +175,8 @@ public final class Player {
         #if os(iOS)
         announce = { [announcer] in await announcer.say($0) }
         #endif
-        waitingObservation = avPlayer.observe(\.timeControlStatus) { [weak self] player, _ in
-            let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-            Task { @MainActor in
-                self?.isWaitingForAudio = waiting
-                if waiting { self?.moveToDownload() } else { self?.updateNowPlaying() }
-            }
+        waitingObservation = avPlayer.observe(\.timeControlStatus) { [weak self] _, _ in
+            Task { @MainActor in self?.audioChanged() }
         }
         timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -267,21 +274,14 @@ public final class Player {
             // A session keeps the server up to date even for downloads; offline, or with a
             // server that doesn't answer, the download plays alone.
             let session = try await local == nil ? opening.value : answer(of: opening, within: serverPatience)
-            if let session, local == nil, session.audioTracks.isEmpty {
-                try? await client.closeSession(session.id)
-                throw CabsError.unsupportedAudioFormat
-            }
-            self.session = session
-            outbox.beginSession(for: key)
             if let local {
                 timeline = Timeline(tracks: local.tracks, chapters: local.download.chapters, duration: local.download.duration)
                 trackURLs = local.urls
             } else if let session {
-                // Direct play: one track per file. Transcode: one track, the server's HLS stream.
-                let timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
-                trackURLs = try timeline.tracks.map { try client.audioURL(session: session, track: $0) }
-                self.timeline = timeline
+                try await stream(from: session)
             }
+            self.session = session
+            outbox.beginSession(for: key)
             loaded = Loaded(
                 key: key,
                 title: session?.displayTitle ?? episode?.title ?? item.title,
@@ -323,6 +323,18 @@ public final class Player {
             Logger.playback.error("Couldn't play \(key.logID, privacy: .public): \(error.logDescription, privacy: .public)")
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// Takes the audio from `session`. Direct play: one track per file. Transcode: one track, the
+    /// server's HLS stream. A session without audio is closed again.
+    private func stream(from session: PlaybackSession) async throws {
+        guard !session.audioTracks.isEmpty else {
+            try? await client.closeSession(session.id)
+            throw CabsError.unsupportedAudioFormat
+        }
+        let timeline = Timeline(tracks: session.audioTracks, chapters: session.chapters, duration: session.duration)
+        trackURLs = try timeline.tracks.map { try client.audioURL(session: session, track: $0) }
+        self.timeline = timeline
     }
 
     /// Where to go on from `position`: at the very start, after the intro that the show's
@@ -660,11 +672,76 @@ public final class Player {
         return downloads.localPlayback(for: loaded.key) != nil
     }
 
-    /// A stream that has to wait for its audio, or fails, carries on from the download.
-    private func moveToDownload() {
-        guard hasDownloadToMoveTo else { return }
+    /// Gets a stream going again that has to wait for its audio, or `failed`: from the download, if
+    /// there is one by now, or else from the server.
+    private func recover(failed: Bool) {
+        guard failed || recovery == nil else { return }
+        recovery?.cancel()
+        recovery = Task {
+            if failed, !hasDownloadToMoveTo, let session = streamed {
+                let isThere = try? await client.hasSession(session.id)
+                guard !Task.isCancelled else { return }
+                if isThere == false { await replace(session) }
+                if isThere == true, trackOfItem.isEmpty { giveUp() }
+            }
+            await waitForAudio()
+            guard !Task.isCancelled else { return }
+            recovery = nil
+            if hasDownloadToMoveTo { reload() }
+        }
+    }
+
+    /// Asks the server about the session for as long as the audio is late. The server forgets its
+    /// sessions when it restarts, and drops one that wasn't used for 36 hours. AVPlayer doesn't
+    /// notice; and when it can't reach the server, it tries once more half a minute later, or runs
+    /// on in silence. So the audio is fetched again as soon as the server answers.
+    private func waitForAudio() async {
+        while !hasDownloadToMoveTo, (try? await Task.sleep(for: serverPatience)) != nil, isBuffering, let session = streamed {
+            let isThere = try? await client.hasSession(session.id)
+            guard !Task.isCancelled, isBuffering else { continue }
+            switch isThere {
+            case nil: emptyQueue()
+            case false: await replace(session)
+            default: if trackOfItem.isEmpty { reload() }
+            }
+        }
+    }
+
+    /// Opens a new session for the stream in place of `old`, and goes on in it.
+    private func replace(_ old: PlaybackSession) async {
+        while isLoading { await playTask?.value } // it may be something else that loads
+        guard streamed?.id == old.id, let key = currentKey else { return }
+        await request(key) { [self] in
+            sync() // the server hears the place first: it converts from there
+            await syncTask?.value
+            do {
+                let new = try await client.startPlayback(itemID: key.itemID, episodeID: key.episodeID, deviceID: deviceID)
+                guard streamed?.id == old.id else {
+                    try? await client.closeSession(new.id)
+                    return
+                }
+                try await stream(from: new)
+                session = new
+                Logger.playback.notice("The server no longer had the session of \(key.logID, privacy: .public): on in a new one at \(Log.seconds(self.currentTime), privacy: .public)")
+                reload()
+            } catch {
+                Logger.playback.error("No new session for \(key.logID, privacy: .public): \(error.logDescription, privacy: .public)")
+                if streamed?.id == old.id { giveUp() }
+            }
+        }
+    }
+
+    /// Fetches the audio again, from where the player is.
+    private func reload() {
         load(at: currentTime)
         if isPlaying { avPlayer.play() }
+    }
+
+    /// Stops without audio. Pressing Play fetches it again.
+    private func giveUp() {
+        pause()
+        emptyQueue()
+        errorMessage = "Playback stopped: the server didn't send the audio. Try again."
     }
 
     /// From its download on, the audio needs no server. The session stays, and keeps the
@@ -677,10 +754,18 @@ public final class Player {
         Logger.playback.notice("Moved \(key.logID, privacy: .public) from the server to the download at \(Log.seconds(self.currentTime), privacy: .public)")
     }
 
+    /// AVPlayer started or stopped, ran out of audio or got some again.
+    private func audioChanged() {
+        isWaitingForAudio = isOutOfAudio
+        countListening()
+        if isWaitingForAudio { recover(failed: false) } else { updateNowPlaying() }
+    }
+
     private func tick() {
         guard let timeline, let current = avPlayer.currentItem, let track = trackOfItem[ObjectIdentifier(current)] else { return }
+        if isWaitingForAudio != isOutOfAudio { audioChanged() }
         let seconds = current.currentTime().seconds
-        if seconds.isFinite, !isSeeking {
+        if seconds.isFinite, !isSeeking, !isSilent {
             currentTime = timeline.clamp(timeline.tracks[track].startOffset + seconds)
         }
         if current.status == .failed {
@@ -706,14 +791,8 @@ public final class Player {
         let at = end.map { " at \(Log.seconds($0.reached)) of AVPlayer's \(Log.seconds($0.length)) and the server's \(Log.seconds(timeline.tracks[position].duration))" } ?? ""
         if failed {
             Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed\(at, privacy: .public): \(error ?? "no reason given", privacy: .public)")
-            if hasDownloadToMoveTo {
-                trackOfItem = [:]
-                Task { moveToDownload() }
-                return
-            }
-            pause()
-            trackOfItem = [:] // nothing playable is queued any more; pressing play loads it again
-            errorMessage = "Playback stopped: the server didn't send the audio. Try again."
+            emptyQueue() // or AVPlayer goes on with the next file
+            if streamed == nil { giveUp() } else { recover(failed: true) }
             return
         }
         Logger.playback.notice("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) ended\(at, privacy: .public), \(self.loaded?.isLocal == true ? "from the download" : "streamed", privacy: .public)")
@@ -780,7 +859,7 @@ public final class Player {
         if isPlaying, let lastTick {
             listenedSinceSync += min(now.timeIntervalSince(lastTick), 5)
         }
-        let isMoving = (avPlayer.currentItem?.timebase?.rate ?? 0) > 0
+        let isMoving = (avPlayer.currentItem?.timebase?.rate ?? 0) > 0 && !isWaitingForAudio
         lastTick = isPlaying && isMoving ? now : nil
     }
 
@@ -859,6 +938,8 @@ public final class Player {
         outbox.note(loaded.key, currentTime: isAtEnd ? nil : currentTime)
         let news = takeNews()
         dropQuestion()
+        recovery?.cancel()
+        recovery = nil
         listenedSinceSync = 0
         let client = self.client, session = self.session, syncs = syncTask
         emptyQueue()

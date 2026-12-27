@@ -22,6 +22,7 @@ here and reported upstream instead of being patched over in the app.
 | SSO: `/auth/openid` with PKCE, cookies kept, provider page in a browser, `/auth/openid/callback` | API reference, "OAuth2 Authorization Request" and "OAuth2 Callback" |
 | Libraries, items, personalized shelves, recent episodes, search, item detail, covers (`width` only) | API reference |
 | Start a session, sync it, close it; closed without sync data when the server has heard everything, so it keeps the position it has | API reference, "Play a Library Item or Podcast Episode", "Sync an Open Session", "Close an Open Session" (the sync data is optional) |
+| Notice that the session of a stream is gone, and open a new one: 404 from `/api/session/<session>`, asked with HEAD, as the answer to GET holds the whole podcast | API reference, "Get an Open Session". The server forgets its sessions when it restarts and drops one that wasn't used for 36 hours; a note in its code (`CronManager.js`) asks clients to open a closed one again |
 | Notice that what is paused here was listened to elsewhere: its progress, asked for on Play and on each refresh | API reference, "Get a Media Progress"; the official apps ask on Play too |
 | Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
 | Take a started item off the Queue everywhere, and put it back: `remove-from-continue-listening`, and `hideFromContinueListening` in `PATCH /api/me/progress/<item>` | API reference, "Remove an Item From Continue Listening", "Create/Update Media Progress" |
@@ -148,6 +149,31 @@ too.
 
 Now Play doesn't wait for it, AVPlayer's time is the place only once the seek is done, and a file
 that fails or is taken off has its seeks cancelled.
+
+## Where `AVPlayer` gives up on a stream
+
+An address that answers 404 from the start fails at once (`NSURLErrorDomain -1100`). One that did
+send audio and then doesn't any more never fails. Measured with a bare AVPlayer on macOS 26.6.2 on
+2026-12-27, with MP3s sent at 1.5 to 10 times the speed they play at, whose connection was cut after
+a few seconds:
+
+| From then on the address | AVPlayer, once it has played what it had |
+|---|---|
+| Answers 404 | Has asked up to ten times. Waits (`.waitingToPlayAtSpecifiedRate`) without an error, and doesn't ask again, not after `pause()` and `play()` either |
+| Can't be reached for 12 to 30 s, then sends audio | Asks again about 30 s after the cut, and plays on |
+| Can't be reached for 50 s, then sends audio | Has asked once, after those 30 s. Waits for good, like after a 404 |
+
+Moved during that time to a place it hadn't fetched, it either waits, and asks again after 30 s, or
+says that it plays (`.playing`) while its clock runs on without a sound, at about three quarters of
+the speed. Then it asks every half second, so the audio is there soon after the server is, but
+starts wherever the clock is by then: after 60 s without a connection, 45 s of a book were left out.
+All that time `AVPlayerItem.isPlaybackBufferEmpty` is true. It never was in about 1,900 checks while
+there was sound, with files on the device, streams and a converted one.
+
+So a stream never played again after a restart of the server or a minute without a connection, and
+said nothing. Now playing with an empty buffer counts as waiting, and the server is asked about the
+session for as long as a stream has no audio. When it answers, the audio is fetched again from the
+same place, in a new session if the old one is gone.
 
 ## Proposed upstream reports
 

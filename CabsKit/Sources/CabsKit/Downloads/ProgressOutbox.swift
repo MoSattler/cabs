@@ -2,12 +2,13 @@ import Foundation
 import Observation
 import os
 
-/// Listening the server hasn't heard about: done with no connection, or whose sync failed.
+/// Listening the server hasn't heard about: done without a session, or whose sync failed.
 /// Each book or episode has at most one such session waiting. It is sent with
 /// `POST /api/session/local`, Audiobookshelf's way to sync sessions recorded on a device: the
-/// server adds the time listened to its history and updates the position unless it has a newer
-/// one. The outbox also knows where everything stands, from the server and from playing here: the
-/// screens show it, and offline playback starts there. Stored per account.
+/// server keeps the time listened in its history and updates the position unless it has a newer
+/// one. While the listening goes on, the same session is sent again and grows there. The outbox
+/// also knows where everything stands, from the server and from playing here: the screens show
+/// it, and offline playback starts there. Stored per account.
 @MainActor
 @Observable
 public final class ProgressOutbox {
@@ -28,11 +29,16 @@ public final class ProgressOutbox {
     }
 
     private(set) var pending: [ProgressKey: LocalSession] = [:]
+    /// What was sent of sessions that may still grow. Not stored.
+    private var sent: [ProgressKey: LocalSession] = [:]
     /// Last known position per book or episode: from the server, or from playing here.
     private var known: [ProgressKey: Double] = [:]
     /// Heard to the end or marked as played: it starts over, so it has no position. Not stored.
     private(set) var finished: Set<ProgressKey> = []
     private let fileURL: URL?
+    /// The latest pass of `flush`, and the one that hasn't begun.
+    private var lastPass: Task<Void, Never>?
+    private var nextPass: Task<Void, Never>?
 
     /// `fileURL` nil keeps the outbox in memory only (tests, previews).
     public init(fileURL: URL?) {
@@ -77,6 +83,11 @@ public final class ProgressOutbox {
         save()
     }
 
+    /// Listening to `key` begins: what was sent of it before was another session.
+    func beginSession(for key: ProgressKey) {
+        sent[key] = nil
+    }
+
     /// Listening the server didn't get: `listened` more seconds, now at `currentTime`.
     /// `startTime` is where it began; it is used when this starts a new session.
     func record(_ key: ProgressKey, title: String, startTime: Double, currentTime: Double, duration: Double, listened: Double, at now: Date = Date()) {
@@ -84,7 +95,7 @@ public final class ProgressOutbox {
         // the server compares with its own.
         if listened <= 0, let waiting = pending[key], abs(waiting.currentTime - currentTime) < 0.5 { return }
         let timestamp = (now.timeIntervalSince1970 * 1000).rounded()
-        var session = pending[key] ?? LocalSession(
+        var session = pending[key] ?? sent[key] ?? LocalSession(
             id: UUID().uuidString.lowercased(), title: title, startTime: startTime,
             startedAt: timestamp - listened * 1000, currentTime: currentTime, duration: duration,
             timeListening: 0, updatedAt: timestamp
@@ -98,9 +109,23 @@ public final class ProgressOutbox {
         save()
     }
 
-    /// Sends what's waiting. A session that grew while it was being sent stays, and updates the
-    /// same session on the server next time.
+    /// Sends what's waiting, in passes that run one after another, so nothing old arrives after
+    /// something newer. All who ask during one share the next.
     func flush(client: APIClient, deviceID: String) async {
+        if let nextPass { return await nextPass.value }
+        let pass = Task { [lastPass] in
+            await lastPass?.value
+            nextPass = nil
+            await send(client: client, deviceID: deviceID)
+        }
+        lastPass = pass
+        nextPass = pass
+        await pass.value
+    }
+
+    /// A session that grew while it was being sent stays, and updates the same session on the
+    /// server next time. When the server can't be reached, all of them wait.
+    private func send(client: APIClient, deviceID: String) async {
         for (key, session) in pending {
             do {
                 try await client.syncLocalSession(session, key: key, deviceID: deviceID)
@@ -109,8 +134,10 @@ public final class ProgressOutbox {
                 Logger.playback.notice("Dropped listening on \(key.logID, privacy: .public): the server no longer has it")
             } catch {
                 Logger.playback.notice("Listening on \(key.logID, privacy: .public) not sent yet: \(error.logDescription, privacy: .public)")
+                if case CabsError.network = error { return }
                 continue
             }
+            sent[key] = session
             if pending[key] == session {
                 pending[key] = nil
                 save()

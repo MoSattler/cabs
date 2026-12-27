@@ -9,11 +9,11 @@ import os
 /// A multi-file book is one AVQueuePlayer item per file, starting at the file that holds the
 /// resume point; `Timeline` turns that into one time line. Position and real seconds listened
 /// go to the server every 15 seconds of listening, on pause, on a move while paused, and when
-/// the session closes, whenever there is something it hasn't heard. Listening the server
-/// couldn't be told about (offline, or a failed sync) is kept in the outbox as a local session
-/// and sent later. What is paused here and listened to elsewhere follows the server
-/// (`catchUp`). Formats AVPlayer can't play come as one HLS stream that the server converts on
-/// the fly; AVPlayer plays that address as it is.
+/// the session closes, whenever there is something it hasn't heard. Listening without a session
+/// (started offline, or with a server slow to answer) is kept in the outbox as a local session,
+/// which is sent just as often. So is what a session couldn't deliver. What is paused here and
+/// listened to elsewhere follows the server (`catchUp`). Formats AVPlayer can't play come as one
+/// HLS stream that the server converts on the fly; AVPlayer plays that address as it is.
 @MainActor
 @Observable
 public final class Player {
@@ -47,7 +47,8 @@ public final class Player {
     static func nearestSpeed(to rate: Float) -> Float {
         speeds.min { abs($0 - rate) < abs($1 - rate) } ?? 1
     }
-    static let syncInterval: Double = 15
+    /// How much is listened to between two syncs, in seconds.
+    var syncInterval: Double = 15
     /// How long a download waits for the server to open its session before it plays alone.
     var serverPatience: Duration = .seconds(3)
 
@@ -118,8 +119,9 @@ public final class Player {
     private var lastTick: Date?
     private var listenedSinceSync: Double = 0
     private var syncTask: Task<Void, Never>?
-    /// The server's date for this item's progress as this player last left it: anything later
-    /// was said elsewhere. nil while unknown.
+    private var syncsUnderWay = 0
+    /// The server's date for this item's progress as this player last left it: any other was
+    /// given elsewhere. nil while unknown.
     private var settled: Double?
     /// Asks the server whether this item was listened to elsewhere (see `catchUp`).
     private var question: Task<Void, Never>?
@@ -257,6 +259,7 @@ public final class Player {
                 throw CabsError.unsupportedAudioFormat
             }
             self.session = session
+            outbox.beginSession(for: key)
             if let local {
                 timeline = Timeline(tracks: local.tracks, chapters: local.download.chapters, duration: local.download.duration)
                 trackURLs = local.urls
@@ -551,6 +554,7 @@ public final class Player {
         sleepAt = nil
         nowPlaying.clear()
         await farewell?.value
+        await outbox.flush(client: client, deviceID: deviceID)
     }
 
     // MARK: Engine
@@ -635,9 +639,10 @@ public final class Player {
         // Pauses from outside (calls, unplugged headphones) arrive as audio session
         // notifications; the player's own status also reads paused between two files.
         countListening()
-        if listenedSinceSync >= Self.syncInterval {
+        if listenedSinceSync >= syncInterval {
             dropQuestion() // no answer by now: what is heard here counts
-            sync()
+            // Through a session, the next sync waits until the last is done, and then has it all.
+            if session == nil || syncsUnderWay == 0 { sync() }
         }
         checkSleepTimer()
         if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
@@ -748,25 +753,40 @@ public final class Player {
     }
 
     /// Sends the position and the time listened since the last sync. Syncs run one after
-    /// another, so an older position never lands after a newer one. What can't be sent (no
-    /// session, no connection, or the server no longer has the session) goes to the outbox.
+    /// another, so an older position never lands after a newer one. What can't be sent through a
+    /// session (there is none, no connection, or the server no longer has it) goes into the
+    /// outbox, which is sent if there is a connection.
     private func sync() {
         guard let loaded else { return }
         outbox.note(loaded.key, currentTime: isAtEnd ? nil : currentTime)
         guard let news = takeNews() else { return }
-        guard let session else { return keepForLater(news) }
+        if session == nil { keepForLater(news) }
         let previous = syncTask
-        syncTask = Task {
-            await previous?.value
+        syncsUnderWay += 1
+        syncTask = Task { [session] in
             var date: Double?
-            do {
-                try await client.syncSession(session.id, currentTime: news.currentTime, timeListened: news.listened, duration: news.duration)
-                if currentKey == news.key, !isPlaying { date = await lastUpdate(of: news.key) }
-            } catch {
-                keepForLater(news)
+            if await tell(news, through: session, after: previous), currentKey == news.key, !isPlaying {
+                date = await lastUpdate(of: news.key)
             }
             if currentKey == news.key { settled = date }
+            syncsUnderWay -= 1
         }
+    }
+
+    /// Whether the server knows the news now.
+    private func tell(_ news: News, through session: PlaybackSession?, after previous: Task<Void, Never>?) async -> Bool {
+        if let session {
+            await previous?.value
+            do {
+                try await client.syncSession(session.id, currentTime: news.currentTime, timeListened: news.listened, duration: news.duration)
+                return true
+            } catch {
+                keepForLater(news)
+                if case CabsError.network = error { return false }
+            }
+        }
+        await outbox.flush(client: client, deviceID: deviceID)
+        return outbox.pending[news.key] == nil
     }
 
     private func keepForLater(_ news: News) {
@@ -850,7 +870,7 @@ public final class Player {
     private func follow(_ progress: MediaProgress) async {
         guard let timeline else { return }
         let place = timeline.clamp(resumePoint(progress.resumeTime))
-        let isNews = if let settled, let date = progress.lastUpdate { date > settled } else {
+        let isNews = if let settled, let date = progress.lastUpdate { date != settled } else {
             abs(place - reported) > 1 && abs(progress.currentTime - reported) > 1
         }
         settled = progress.lastUpdate

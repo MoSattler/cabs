@@ -203,7 +203,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let gone = ProgressKey(itemID: "gone")
         let server = StubServer { request in
             if request.jsonBody?["libraryItemId"] as? String == "gone" { return (500, Data("Media item not found".utf8)) }
-            throw URLError(.notConnectedToInternet)
+            return (503, Data())
         }
         let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
         let outbox = ProgressOutbox(fileURL: nil)
@@ -213,6 +213,54 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await outbox.flush(client: client, deviceID: "device-1")
 
         #expect(Array(outbox.pending.keys) == [key])
+    }
+
+    /// Every request to a server that doesn't answer takes half a minute to fail. So one is
+    /// enough for all that waits, and for all who ask at the time.
+    @Test func withoutAConnectionOneAttemptIsEnough() async {
+        let server = StubServer { _ in throw URLError(.timedOut) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let outbox = ProgressOutbox(fileURL: nil), keys = ["item1", "item2", "item3"].map { ProgressKey(itemID: $0) }
+        for key in keys { outbox.record(key, title: "Moby-Dick", startTime: 0, currentTime: 30, duration: 500, listened: 30) }
+
+        let asking = (0..<3).map { _ in Task { await outbox.flush(client: client, deviceID: "device-1") } }
+        for task in asking { await task.value }
+
+        #expect(server.requests.count == 1)
+        #expect(Set(outbox.pending.keys) == Set(keys))
+    }
+
+    /// More is listened to while a session is on its way: that follows in a request of its own,
+    /// however many ask for it, and adds to the same session on the server.
+    @Test func whatIsHeardWhileSendingFollows() async {
+        let isAnswering = OSAllocatedUnfairLock(initialState: false)
+        let server = StubServer { _ in
+            while !isAnswering.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+            return (200, Data("OK".utf8))
+        }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+        let outbox = ProgressOutbox(fileURL: nil)
+        outbox.record(key, title: "Moby-Dick", startTime: 0, currentTime: 15, duration: 500, listened: 15)
+        let first = Task { await outbox.flush(client: client, deviceID: "device-1") }
+        while server.requests.isEmpty { await Task.yield() }
+        outbox.record(key, title: "Moby-Dick", startTime: 15, currentTime: 30, duration: 500, listened: 15)
+        let later = (0..<3).map { _ in Task { await outbox.flush(client: client, deviceID: "device-1") } }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(server.requests.count == 1, "one at a time")
+        isAnswering.withLock { $0 = true }
+        await first.value
+        for task in later { await task.value }
+
+        #expect(outbox.pending.isEmpty)
+        outbox.record(key, title: "Moby-Dick", startTime: 30, currentTime: 45, duration: 500, listened: 15)
+        await outbox.flush(client: client, deviceID: "device-1")
+        let bodies = server.requests.compactMap(\.jsonBody)
+        #expect(bodies.compactMap { $0["timeListening"] as? Double } == [15, 30, 45])
+        #expect(Set(bodies.compactMap { $0["id"] as? String }).count == 1)
+
+        outbox.beginSession(for: key)
+        outbox.record(key, title: "Moby-Dick", startTime: 45, currentTime: 60, duration: 500, listened: 15)
+        #expect(outbox.pending[key]?.timeListening == 15, "a session of its own")
     }
 
     @Test func remembersServerPositionsForOfflineStarts() async {
@@ -334,6 +382,24 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await player.stop()
     }
 
+    /// When a sync can't reach the server, the outbox can't either, and isn't tried.
+    @Test func aSyncThatFailsIsKeptForLater() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = ProgressKey(itemID: books[0].id), server = server(), outbox = ProgressOutbox(fileURL: nil)
+        let player = player(server, outbox: outbox)
+        await player.play(books[0])
+        try await Task.sleep(for: .milliseconds(300))
+        isSilent.withLock { $0 = true }
+        player.pause()
+
+        for _ in 0..<80 where outbox.pending[key] == nil { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect((outbox.pending[key]?.timeListening ?? 0) > 0)
+        #expect(server.requests(to: "/api/session/local").isEmpty)
+        isSilent.withLock { $0 = false }
+        await player.stop()
+    }
+
     /// The server goes away while a book plays. The next download plays without waiting for
     /// the first one's session to close, and where the first one stopped is kept for later.
     @Test func theNextDownloadDoesNotWaitForTheLastSessionToClose() async throws {
@@ -437,6 +503,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         let server = server()
         let player = player(server)
+        player.serverPatience = .seconds(3)
         await player.play(books[0])
         await player.play(books[1])
         await player.stop()

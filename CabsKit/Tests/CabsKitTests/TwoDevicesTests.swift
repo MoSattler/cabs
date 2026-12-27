@@ -13,22 +13,28 @@ final class AccountServer: Sendable {
         var isFinished = false
         /// Taken off Continue Listening.
         var isHidden = false
-        /// One more with each change, as the server's clock would have it.
+        /// When it last changed: by the server's clock, or, from a session recorded on a device,
+        /// by the device's.
         var lastUpdate = 0.0
     }
 
     private let records = OSAllocatedUnfairLock(initialState: [String: Record]())
+    /// The server's clock, in milliseconds. It moves on by one with each change, so it is behind
+    /// the devices' clocks.
+    private let clock = OSAllocatedUnfairLock(initialState: Date().timeIntervalSince1970 * 1000)
     /// While set, requests whose path ends in it get no answer. "" is all of them.
     let silence = OSAllocatedUnfairLock<String?>(initialState: nil)
+    /// Since it was restarted, it knows none of the sessions it opened before.
+    let isRestarted = OSAllocatedUnfairLock(initialState: false)
     private let page = try! Fixture.data("items-page")
 
     subscript(_ item: LibraryItem) -> Record? { records.withLock { $0[item.id] } }
 
-    func change(_ id: String, _ change: @Sendable (inout Record) -> Void) {
+    func change(_ id: String, at date: Double? = nil, _ change: @Sendable (inout Record) -> Void) {
+        let now = clock.withLock { $0 += 1; return $0 }
         records.withLock { records in
-            let last = records.values.map(\.lastUpdate).max() ?? 0
             change(&records[id, default: Record()])
-            records[id]?.lastUpdate = last + 1
+            records[id]?.lastUpdate = date ?? now
         }
     }
 
@@ -39,9 +45,11 @@ final class AccountServer: Sendable {
         ]
     }
 
-    private func reach(_ time: Double, in id: String) {
-        guard records.withLock({ $0[id]?.time }) != time else { return }
-        change(id) { $0.time = time; $0.isFinished = 60 - time < 10; $0.isHidden = false }
+    /// `date` comes with a session recorded on a device; what changed later than that stays.
+    private func reach(_ time: Double, in id: String, at date: Double? = nil) {
+        let record = self.records.withLock { $0[id] }
+        guard record?.time != time, date.map({ $0 >= record?.lastUpdate ?? 0 }) ?? true else { return }
+        change(id, at: date) { $0.time = time; $0.isFinished = 60 - time < 10; $0.isHidden = false }
     }
 
     func stub() -> StubServer {
@@ -76,8 +84,10 @@ final class AccountServer: Sendable {
                     "chapters": [], "audioTracks": [["index": 1, "startOffset": 0, "duration": 60]], "playMethod": 0,
                 ] as [String: Any]))
             case (_, "session", let last):
-                let id = last == "local" ? body?["libraryItemId"] as? String : path[3]
-                if let id, let time = body?["currentTime"] as? Double { reach(time, in: id) }
+                let isLocal = last == "local"
+                guard isLocal || !isRestarted.withLock({ $0 }) else { return (404, Data()) }
+                let id = isLocal ? body?["libraryItemId"] as? String : path[3]
+                if let id, let time = body?["currentTime"] as? Double { reach(time, in: id, at: body?["updatedAt"] as? Double) }
                 return (200, Data())
             default:
                 return (200, Data())
@@ -118,19 +128,23 @@ final class AccountServer: Sendable {
         await mac.play(book)
         try await moment()
         mac.pause()
-        // It tells the server, and then asks for the date that this has given the progress.
-        try await until {
-            let paths = stub.requests.compactMap { $0.url?.path() }
-            guard let told = paths.lastIndex(where: { $0.hasSuffix("/sync") }) else { return false }
-            return paths[told...].contains("/api/me/progress/\(book.id)")
-        }
-        try await moment()
+        try await untilTold(stub, by: "/sync")
         return (mac, stub)
     }
 
+    /// A paused device tells the server, and then asks for the date that this has given the progress.
+    private func untilTold(_ stub: StubServer, by request: String) async throws {
+        try await until {
+            let paths = stub.requests.compactMap { $0.url?.path() }
+            guard let told = paths.lastIndex(where: { $0.hasSuffix(request) }) else { return false }
+            return paths[told...].contains("/api/me/progress/\(book.id)")
+        }
+        try await moment()
+    }
+
     /// The Mac plays the book without the server, which took too long to answer and now does.
-    private func macPlayingAlone(from place: Double) async throws -> Player {
-        let mac = try device("Mac", server.stub())
+    private func macPlayingAlone(from place: Double, _ stub: StubServer? = nil) async throws -> Player {
+        let mac = try device("Mac", stub ?? server.stub())
         mac.serverPatience = .milliseconds(100)
         mac.outbox.note(key, currentTime: place)
         server.silence.withLock { $0 = "" }
@@ -264,7 +278,7 @@ final class AccountServer: Sendable {
         #expect((20...22).contains(mac.outbox.startPosition(for: key) ?? 0), "where it was left for the other")
 
         await mac.seek(to: 59.5)
-        try await until { mac.currentKey == key }
+        try await until { mac.currentKey == key && mac.isPlaying }
         #expect(mac.outbox.finished == [other], "heard to the end")
         await mac.seek(to: 59.5)
         try await until { mac.queue.entries.isEmpty }
@@ -383,6 +397,22 @@ final class AccountServer: Sendable {
         await phone.end()
     }
 
+    /// So does a book that was played here without a session.
+    @Test func whatWasPlayedWithoutASessionLeavesToo() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = server.stub(), mac = try await macPlayingAlone(from: 5, stub)
+        await mac.catchUp()?.value
+        try await moment()
+        mac.pause()
+        try await untilTold(stub, by: "/local")
+        server.change(book.id) { $0.isHidden = true }
+
+        await mac.catchUp()?.value
+
+        #expect(mac.loaded == nil)
+        #expect(!mac.queue.contains(key))
+    }
+
     /// Play on a book that was removed elsewhere means it is wanted again.
     @Test func playingKeepsWhatWasRemovedElsewhere() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
@@ -443,6 +473,111 @@ final class AccountServer: Sendable {
         #expect(mac.isPlaying)
         #expect((52...54).contains(mac.currentTime))
         #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+
+    /// Listening without a session reaches the server while it goes on: started before the server
+    /// answered (`isAlone`), or after a restart, which ends its sessions.
+    @Test(arguments: [false, true]) func theServerHearsWhatIsPlayedWithoutASession(isAlone: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        server.change(book.id) { $0.time = 5 }
+        let stub = server.stub()
+        let mac = try await isAlone ? macPlayingAlone(from: 5, stub) : device("Mac", stub)
+        mac.syncInterval = 0.5
+        server.isRestarted.withLock { $0 = true }
+        await mac.play(book)
+
+        try await until { (server[book]?.time ?? 0) > 6 }
+        #expect(mac.isPlaying)
+        await mac.seek(to: 30)
+        try await until { (server[book]?.time ?? 0) > 30 }
+        await mac.seek(to: 40)
+        mac.pause()
+        try await until { (server[book]?.time ?? 0) >= 40 }
+
+        #expect(mac.outbox.pending.isEmpty)
+        let sent = stub.requests(to: "/api/session/local").compactMap(\.jsonBody)
+        #expect(Set(sent.compactMap { $0["id"] as? String }).count == 1, "one session in the server's history")
+        let listened = sent.compactMap { $0["timeListening"] as? Double }
+        #expect(listened.count > 2 && listened == listened.sorted(), "it has all that was listened to: \(listened)")
+        await mac.stop()
+    }
+
+    /// Stopping (removing it, quitting) tells the server where, with or without a session.
+    @Test(arguments: [false, true]) func theServerHearsWhereItStopsWithoutASession(isAlone: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        server.change(book.id) { $0.time = 5 }
+        let mac = try await isAlone ? macPlayingAlone(from: 5) : device("Mac", server.stub())
+        await mac.play(book)
+        await mac.catchUp()?.value
+        server.isRestarted.withLock { $0 = true }
+        await mac.seek(to: 30)
+        try await moment()
+
+        await mac.stop()
+
+        #expect((30...32).contains(server[book]?.time ?? 0))
+        #expect(mac.outbox.pending.isEmpty)
+    }
+
+    /// Played again later, it is another session in the server's history.
+    @Test func eachListenIsASession() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = server.stub(), mac = try await macPlayingAlone(from: 5, stub)
+        for _ in 0..<2 {
+            await mac.catchUp()?.value
+            try await moment()
+            await mac.stop()
+            server.silence.withLock { $0 = "/play" }
+            await mac.play(book)
+            server.silence.withLock { $0 = nil }
+        }
+        await mac.catchUp()?.value
+        await mac.stop()
+
+        let sent = stub.requests(to: "/api/session/local").compactMap { $0.jsonBody?["id"] as? String }
+        #expect(Set(sent).count == sent.count && sent.count >= 2)
+    }
+
+    /// Syncs don't pile up while the server doesn't answer: once it does, it hears the latest.
+    /// Until then, what is played without a session is kept as it goes on.
+    @Test(arguments: [false, true]) func aSilentServerHearsTheLatest(isAlone: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = server.stub(), mac = try await isAlone ? macPlayingAlone(from: 5, stub) : device("Mac", stub)
+        mac.syncInterval = 0.1
+        await mac.play(book)
+        await mac.catchUp()?.value
+        let syncs = { stub.requests.count { $0.url?.path().hasPrefix("/api/session/") == true } }
+        server.silence.withLock { $0 = "" }
+        try await moment()
+        let before = syncs(), place = mac.currentTime
+        try await Task.sleep(for: .seconds(2))
+        #expect(syncs() - before <= 1, "one at a time")
+        if isAlone { #expect((mac.outbox.pending[key]?.currentTime ?? 0) > place + 1) }
+
+        await mac.seek(to: 30)
+        server.silence.withLock { $0 = nil }
+
+        try await until { (server[book]?.time ?? 0) > 30 }
+        #expect(syncs() - before <= 5, "sent \(syncs() - before) syncs")
+        await mac.stop()
+    }
+
+    /// What a session recorded here gives the progress is this device's date. The server's clock
+    /// is behind, so what is listened to elsewhere afterwards has an earlier one.
+    @Test func whatIsHeardElsewhereCountsWhenThisClockIsAhead() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mac = try await macPlayingAlone(from: 5)
+        await mac.catchUp()?.value
+        try await moment()
+        mac.pause()
+        try await until { mac.outbox.pending.isEmpty && (server[book]?.time ?? 0) >= 5 }
+        await mac.catchUp()?.value
+        try await iPhoneListensOn()
+
+        await mac.catchUp()?.value
+
+        #expect((40...42).contains(mac.currentTime))
         await mac.stop()
     }
 }

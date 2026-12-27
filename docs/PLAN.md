@@ -84,7 +84,7 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 │                Timeline (one time line over several files) · NowPlaying · player screens
 ├─ Queue/        QueueStore (ordered list) · Queue screen
 ├─ Inbox/        InboxStore (new-item detection, triage) · ShowSettingsStore · Inbox screen
-├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening)
+├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening, where everything stands)
 ├─ Library/      library, book and podcast screens · Search/ · Settings/ · Connect/
 ├─ Mac/          the Mac's scenes (window, menu bar, Settings) · menu bar player
 └─ Storage/      Keychain. Everything else per account is a JSON file in Application Support
@@ -93,6 +93,7 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 Rules that keep it simple:
 
 - **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
+- **Every screen shows the same place.** `ProgressOutbox` has it: the server's last answer, and what was heard, finished or queued again here since. No screen keeps a copy, so a refresh reaches all of them.
 - **What is paused here follows the server.** Listened to elsewhere since, it moves to the place reached there; finished or removed there, it leaves the player and the Queue. "Since" goes by the server's own date for the progress (`lastUpdate`) after this device's last word, never by the device's clock. Play starts the audio at once and asks alongside; until the answer is there, nothing is sent. Without anything listened to or moved here, no place is ever sent.
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.

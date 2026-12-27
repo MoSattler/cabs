@@ -85,11 +85,12 @@ import Testing
         let waiting = try #require(inbox.entries.first)
         let other = MediaEntry(item: show, episode: show.media.episodes![1])
 
-        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played"])
-        #expect(EntryActions(entry: other, player: player, inbox: inbox, isPlayed: true).all().map(\.id) == ["Play", "Play Next", "Play Last"])
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all.map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played"])
+        player.outbox.note(other.id, currentTime: nil)
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all.map(\.id) == ["Play", "Play Next", "Play Last"])
         player.queue.add(show, episode: other.episode, at: .last)
-        #expect(EntryActions(entry: other, player: player, inbox: inbox).all().map(\.id) == ["Play", "Mark as Played", "Remove from Queue"])
-        let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all()
+        #expect(EntryActions(entry: other, player: player, inbox: inbox).all.map(\.id) == ["Play", "Mark as Played", "Remove from Queue"])
+        let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all
         #expect(actions.map(\.id) == ["Play", "Play Next", "Play Last", "Mark as Played", "Archive"])
 
         actions.last?.run()
@@ -109,11 +110,10 @@ import Testing
         let waiting = try #require(inbox.entries.first)
         let episodeID = try #require(waiting.episode?.id)
 
-        await withCheckedContinuation { changed in
-            let actions = EntryActions(entry: waiting, player: player, inbox: inbox).all { changed.resume() }
-            actions.first { $0.id == "Mark as Played" }!.run()
-            #expect(inbox.entries.isEmpty)
-        }
+        EntryActions(entry: waiting, player: player, inbox: inbox).all.first { $0.id == "Mark as Played" }!.run()
+        #expect(inbox.entries.isEmpty)
+        for _ in 0..<200 where !player.outbox.finished.contains(waiting.id) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(player.outbox.finished == [waiting.id], "shown as played once the server knows")
         let request = try #require(server.requests(to: "/api/me/progress/\(show.id)/\(episodeID)").first)
         #expect(request.httpMethod == "PATCH")
         #expect(request.jsonBody?["isFinished"] as? Bool == true)

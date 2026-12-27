@@ -8,10 +8,10 @@ struct BookDetailView: View {
 
     @Environment(Player.self) private var player
     @State private var detail: LibraryItem?
-    @State private var progress: MediaProgress?
     @State private var errorMessage: String?
 
     private var book: LibraryItem { detail ?? item }
+    private var key: ProgressKey { ProgressKey(itemID: item.id) }
 
     var body: some View {
         ScrollView {
@@ -84,7 +84,7 @@ struct BookDetailView: View {
 
     private var playButton: some View {
         let isCurrent = player.isCurrent(item)
-        let started = progress.map { !$0.isFinished && $0.currentTime > 0 } ?? false
+        let started = (player.outbox.startPosition(for: key) ?? 0) > 0
         let title = isCurrent && player.isPlaying ? "Pause" : (isCurrent || started ? "Resume" : "Play")
         return Button {
             if isCurrent {
@@ -115,10 +115,11 @@ struct BookDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Where the listener is: live from the player while this book is loaded, else as last saved.
+    /// Where the listener is: live from the player while this book is loaded, else as last known.
     private var position: (time: Double, finished: Bool)? {
         if player.isCurrent(item) { return (player.currentTime, false) }
-        return progress.map { ($0.currentTime, $0.isFinished) }
+        if player.outbox.finished.contains(key) { return (book.media.duration ?? 0, true) }
+        return player.outbox.startPosition(for: key).map { ($0, false) }
     }
 
     private func progressText(_ position: (time: Double, finished: Bool)) -> String {
@@ -199,10 +200,8 @@ struct BookDetailView: View {
     private func load() async {
         do {
             async let detail = client.item(item.id)
-            async let progress = client.mediaProgress()
-            let (loaded, allProgress) = try await (detail, progress)
-            self.detail = loaded
-            self.progress = allProgress[ProgressKey(itemID: item.id)]
+            async let progress = player.outbox.refresh(client: client)
+            (self.detail, _) = try await (detail, progress)
             errorMessage = nil
         } catch is CancellationError {
             return
@@ -229,7 +228,6 @@ struct PodcastDetailView: View {
     @Environment(EpisodeFetcher.self) private var fetcher
     @Environment(\.dismiss) private var dismiss
     @State private var detail: LibraryItem?
-    @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var errorMessage: String?
     /// The feed episode whose buttons are open (one the server doesn't have yet).
     @State private var expandedInFeed: String?
@@ -258,7 +256,7 @@ struct PodcastDetailView: View {
                 switch (filter, row) {
                 case (.newest, _), (.oldest, _): true
                 case (.queued, .held(let entry)): player.queue.contains(entry.id)
-                case (.played, .held(let entry)): progress[entry.id]?.isFinished == true
+                case (.played, .held(let entry)): player.outbox.finished.contains(entry.id)
                 case (.queued, .inFeed), (.played, .inFeed): false
                 }
             }
@@ -453,7 +451,7 @@ struct PodcastDetailView: View {
         // What is in the Queue is to be heard, also when it was heard before.
         if player.queue.contains(entry.id) { return .queued }
         if inbox.entries.contains(where: { $0.id == entry.id }) { return .inbox }
-        return progress[entry.id]?.isFinished == true ? .played : nil
+        return player.outbox.finished.contains(entry.id) ? .played : nil
     }
 
     private func state(of episode: FeedEpisode) -> EpisodeFetcher.State? {
@@ -476,10 +474,7 @@ struct PodcastDetailView: View {
 
     private func actions(for entry: MediaEntry) -> [RowActionBar.Action] {
         // The row of buttons stays open after a tap; it closes when the entry is tapped again.
-        EntryActions(entry: entry, player: player, inbox: inbox, isPlayed: progress[entry.id]?.isFinished == true).all {
-            progress[entry.id] = nil
-            Task { await load() }
-        }
+        EntryActions(entry: entry, player: player, inbox: inbox).all
     }
 
     /// Pulled down: the server looks in the feed for new episodes now, as its schedule would,
@@ -493,8 +488,8 @@ struct PodcastDetailView: View {
     private func load() async {
         do {
             async let detail = client.item(item.id)
-            async let progress = client.mediaProgress()
-            (self.detail, self.progress) = try await (detail, progress)
+            async let progress = player.outbox.refresh(client: client)
+            (self.detail, _) = try await (detail, progress)
             errorMessage = nil
         } catch is CancellationError {
             return
@@ -517,12 +512,8 @@ struct EntryActions {
     let entry: MediaEntry
     let player: Player
     let inbox: InboxStore
-    /// Heard to the end, as the server last said: there is nothing left to mark.
-    var isPlayed = false
 
-    /// `afterChange` runs once the server has heard of a change to where the entry stands:
-    /// marked as played, or queued again after having been played.
-    func all(afterChange: @escaping () -> Void = {}) -> [RowActionBar.Action] {
+    var all: [RowActionBar.Action] {
         let isLoaded = player.currentKey == entry.id
         let pauses = isLoaded && player.isPlaying
         let play = RowActionBar.Action(pauses ? "Pause" : "Play", pauses ? "pause.fill" : "play.fill", isLoading: player.loadingKey == entry.id) {
@@ -535,10 +526,7 @@ struct EntryActions {
         let markPlayed = RowActionBar.Action("Mark as Played", "checkmark") {
             // Finished, it has nothing left to wait for in the Inbox.
             inbox.remove(entry.id)
-            Task {
-                await player.markPlayed(entry.id).value
-                afterChange()
-            }
+            player.markPlayed(entry.id)
         }
         if player.queue.contains(entry.id) {
             return [play, markPlayed, .init("Remove from Queue", "xmark") {
@@ -553,18 +541,12 @@ struct EntryActions {
         return [
             play,
             .init("Play Next", "text.line.first.and.arrowtriangle.forward") {
-                Task {
-                    await player.enqueue(entry, at: .next).value
-                    afterChange()
-                }
+                player.enqueue(entry, at: .next)
             },
             .init("Play Last", "text.line.last.and.arrowtriangle.forward") {
-                Task {
-                    await player.enqueue(entry, at: .last).value
-                    afterChange()
-                }
+                player.enqueue(entry, at: .last)
             },
-        ] + [isPlayed ? nil : markPlayed, archive].compactMap(\.self)
+        ] + [player.outbox.finished.contains(entry.id) ? nil : markPlayed, archive].compactMap(\.self)
     }
 }
 
@@ -578,7 +560,6 @@ struct EpisodeDetailView: View {
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
     @Environment(\.openInLibrary) private var openInLibrary
-    @State private var progress: MediaProgress?
 
     private var entry: MediaEntry { MediaEntry(item: podcast, episode: episode) }
 
@@ -650,13 +631,12 @@ struct EpisodeDetailView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
-            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox, isPlayed: progress?.isFinished == true).all { Task { await load() } })
+            RowActionBar(actions: EntryActions(entry: entry, player: player, inbox: inbox).all)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
         }
         .inlineNavigationTitle("")
-        .task { await load() }
-        .onChange(of: player.isPlaying) { Task { await load() } }
+        .task { _ = try? await player.outbox.refresh(client: client) }
     }
 
     /// "18m • 36.2 MB"
@@ -672,10 +652,10 @@ struct EpisodeDetailView: View {
         var statuses: [(text: String, symbol: String)] = []
         if player.currentKey == entry.id {
             statuses.append((player.isPlaying ? "Playing" : "Paused", "waveform"))
-        } else if progress?.isFinished == true {
+        } else if player.outbox.finished.contains(entry.id) {
             statuses.append(("Played", "checkmark.circle.fill"))
-        } else if let progress, progress.currentTime > 0 {
-            statuses.append((Format.duration(progress.remaining) + " left", "clock"))
+        } else if let position = player.outbox.startPosition(for: entry.id), position > 0, let left = entry.remaining(from: position) {
+            statuses.append((Format.duration(left) + " left", "clock"))
         }
         if player.queue.contains(entry.id) { statuses.append(("In Queue", Theme.queueSymbol)) }
         switch player.downloads.state(of: entry.id) {
@@ -686,9 +666,5 @@ struct EpisodeDetailView: View {
         case .none: break
         }
         return statuses
-    }
-
-    private func load() async {
-        progress = try? await client.mediaProgress()[entry.id]
     }
 }

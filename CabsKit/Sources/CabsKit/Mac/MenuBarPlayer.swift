@@ -82,7 +82,6 @@ private struct MenuBarSession: View {
     @Environment(Player.self) private var player
     @Environment(InboxStore.self) private var inbox
     @State private var scrub = Scrubbing()
-    @State private var progress: [ProgressKey: MediaProgress] = [:]
     @State private var list = List.queue
 
     private enum List { case queue, inbox }
@@ -149,7 +148,6 @@ private struct MenuBarSession: View {
             }
         }
         .task { await session.refresh() }
-        .task { if let fresh = await session.syncQueue() { progress = fresh } }
     }
 
     // MARK: The player
@@ -293,8 +291,8 @@ private struct MenuBarSession: View {
 
     /// "7h 02m remaining • Jane Austen", as in the Queue.
     private func detail(_ entry: MediaEntry) -> String {
-        let saved = progress[entry.id]
-        let time = entry.remaining(after: saved).map { Format.duration($0) + ((saved?.resumeTime ?? 0) > 0 ? " remaining" : "") }
+        let position = player.outbox.startPosition(for: entry.id)
+        let time = entry.remaining(from: position).map { Format.duration($0) + ((position ?? 0) > 0 ? " remaining" : "") }
         return [time, entry.origin].compactMap(\.self).joined(separator: " • ")
     }
 

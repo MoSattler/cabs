@@ -43,7 +43,7 @@ struct MainTabView: View {
         let client = session.client
         let player = session.player
         TabView(selection: $tab) {
-            QueueView(client: client, sync: session.syncQueue) { tab = .library }
+            QueueView(client: client, sync: { await session.syncQueue() }) { tab = .library }
                 .miniPlayerInset(client: client) { showsPlayer = true }
                 .environment(\.openInLibrary, openInLibrary)
                 .tabItem { Label("Queue", systemImage: Theme.queueSymbol) }

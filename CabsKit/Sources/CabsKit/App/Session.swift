@@ -110,8 +110,7 @@ public final class Session: Identifiable {
             defer { syncing = nil }
             await player.reopenQueued()
             await player.catchUp()?.value
-            guard let progress = try? await client.mediaProgress() else { return nil }
-            outbox.remember(progress)
+            guard let progress = try? await outbox.refresh(client: client) else { return nil }
             await dropRemoved()
             // What was played or queued here is newer than that, until the server has heard of it.
             queue.removePutAway(progress.filter { key, _ in

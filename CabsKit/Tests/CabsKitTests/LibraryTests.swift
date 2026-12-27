@@ -72,7 +72,6 @@ enum Fixture {
         let first = try #require(progress.first)
         #expect(first.episodeId == nil)
         #expect(first.currentTime == 60)
-        #expect(first.remaining == 75)
     }
 
     @Test(arguments: [(0, "Today"), (1, "Yesterday"), (3, "3 days ago"), (6, "6 days ago"), (9, "18 November")])

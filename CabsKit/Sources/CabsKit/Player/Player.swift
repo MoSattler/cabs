@@ -204,6 +204,12 @@ public final class Player {
 
     var currentKey: ProgressKey? { loaded?.key }
 
+    /// The Queue without what the player shows: what is loaded, or else the first entry.
+    var upNext: [MediaEntry] {
+        let shown = currentKey ?? queue.entries.first?.id
+        return queue.entries.filter { $0.id != shown }
+    }
+
     /// Starts `item` (or one of its episodes) where the person left off, at the top of the
     /// Queue; resumes it if it's already loaded. Requests run one after another, and one that
     /// was overtaken by a newer request before it started is dropped. `time` plays from there

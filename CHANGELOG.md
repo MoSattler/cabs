@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.10.2](https://github.com/MoSattler/cabs/compare/v1.10.1...v1.10.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* Keep your newest place when a book or episode is still paused on another device ([#56](https://github.com/MoSattler/cabs/issues/56)) ([f8434a8](https://github.com/MoSattler/cabs/commit/f8434a8981dc1a6977718e27c8595e6f1c32153f))
+* Removing something from the Queue removes it on your other devices too ([#59](https://github.com/MoSattler/cabs/issues/59)) ([413bcc3](https://github.com/MoSattler/cabs/commit/413bcc318c1a5229b1af68e221afdb4c4d3a0089))
+* Start where you left off when a download plays offline or your server is slow ([#58](https://github.com/MoSattler/cabs/issues/58)) ([e847396](https://github.com/MoSattler/cabs/commit/e84739600cb9765a147133f951c4f11d1d1449a6))
+* The Mac app checks your server when you go back to its window ([#60](https://github.com/MoSattler/cabs/issues/60)) ([613dc53](https://github.com/MoSattler/cabs/commit/613dc537bc5c22bd7c698e83af012c37626b933a))
+* Time left is up to date in the Queue and on open pages when you return to the app ([#61](https://github.com/MoSattler/cabs/issues/61)) ([555c998](https://github.com/MoSattler/cabs/commit/555c9988f31172bd8f37fdc7ede2bcde2d8d82d7))
+* Titles, covers and chapters changed on your server show in the Queue, Inbox and downloads too ([#62](https://github.com/MoSattler/cabs/issues/62)) ([8e263d7](https://github.com/MoSattler/cabs/commit/8e263d7d327d7da3fdbba4d852c55032aa291197))
+
 ## [1.10.1](https://github.com/MoSattler/cabs/compare/v1.10.0...v1.10.1) (2026-12-25)
 
 

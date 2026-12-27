@@ -103,25 +103,32 @@ public actor APIClient {
         return try await send("api/me/items-in-progress", query: [URLQueryItem(name: "limit", value: String(limit))]).decode(Payload.self).libraryItems
     }
 
+    /// The signed-in user's progress on one book or episode, nil if it was never started ("Get a
+    /// Media Progress").
+    public func mediaProgress(of key: ProgressKey) async throws -> MediaProgress? {
+        do {
+            return try await send(progressPath(key)).decode(MediaProgress.self)
+        } catch CabsError.server(status: 404, _) {
+            return nil
+        }
+    }
+
     /// Marks a book or an episode as finished ("Create/Update Media Progress").
     public func markFinished(_ key: ProgressKey) async throws {
         struct Body: Encodable { let isFinished = true }
-        let path = ["api/me/progress", key.itemID, key.episodeID].compactMap(\.self).joined(separator: "/")
-        _ = try await send(path, method: "PATCH", json: Body())
+        _ = try await send(progressPath(key), method: "PATCH", json: Body())
     }
 
     /// Marks a book or an episode that was heard to the end as not finished; the server then
-    /// puts it back at its start. Anything else is left as it is ("Get a Media Progress",
-    /// "Create/Update Media Progress").
+    /// puts it back at its start. Anything else is left as it is ("Create/Update Media Progress").
     public func startOverIfFinished(_ key: ProgressKey) async throws {
         struct Body: Encodable { let isFinished = false }
-        let path = ["api/me/progress", key.itemID, key.episodeID].compactMap(\.self).joined(separator: "/")
-        do {
-            guard try await send(path).decode(MediaProgress.self).isFinished else { return }
-        } catch CabsError.server(status: 404, _) {
-            return // never listened to
-        }
-        _ = try await send(path, method: "PATCH", json: Body())
+        guard try await mediaProgress(of: key)?.isFinished == true else { return }
+        _ = try await send(progressPath(key), method: "PATCH", json: Body())
+    }
+
+    private func progressPath(_ key: ProgressKey) -> String {
+        ["api/me/progress", key.itemID, key.episodeID].compactMap(\.self).joined(separator: "/")
     }
 
     /// "Remove an Item From Continue Listening": the server stops counting it as in progress

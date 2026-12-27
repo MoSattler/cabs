@@ -23,6 +23,18 @@ extension DownloadManager {
     static func forTests(_ client: APIClient, root: URL = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")) -> DownloadManager {
         DownloadManager(client: client, root: root, configuration: .default)
     }
+
+    /// Puts `books` into `root` as finished downloads, each a minute of silence.
+    static func storeSilence(for books: [LibraryItem], in root: URL) throws {
+        let downloads = try books.map { book in
+            let folder = root.appending(path: book.id, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: try TestMP3.file(seconds: 60, frames: []), to: folder.appending(path: "1.mp3"))
+            let track = Download.Track(index: 1, startOffset: 0, duration: 60, path: "", fileName: "1.mp3", size: nil, isDone: true)
+            return Download(entry: MediaEntry(item: book, episode: nil), chapters: [], duration: 60, folder: book.id, tracks: [track])
+        }
+        try JSONEncoder().encode(downloads).write(to: root.appending(path: "downloads.json"))
+    }
 }
 
 @MainActor
@@ -242,14 +254,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
     /// The first two books of the fixture, both downloaded.
     init() throws {
         books = Array(try Fixture.decode(ItemsPage.self, "items-page").results.prefix(2))
-        let downloads = try books.map { book in
-            let folder = root.appending(path: book.id, directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: try TestMP3.file(seconds: 60, frames: []), to: folder.appending(path: "1.mp3"))
-            let track = DownloadManager.Download.Track(index: 1, startOffset: 0, duration: 60, path: "", fileName: "1.mp3", size: nil, isDone: true)
-            return DownloadManager.Download(entry: MediaEntry(item: book, episode: nil), chapters: [], duration: 60, folder: book.id, tracks: [track])
-        }
-        try JSONEncoder().encode(downloads).write(to: root.appending(path: "downloads.json"))
+        try DownloadManager.storeSilence(for: books, in: root)
     }
 
     /// A server that opens a session at 0:05 for each book and takes whatever it is told.
@@ -406,8 +411,8 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await player.play(books[1])
         await player.stop()
 
-        // Now Playing asks for the covers alongside.
-        #expect(server.requests.compactMap { $0.url?.path() }.filter { !$0.hasSuffix("/cover") } == [
+        // Now Playing asks for the covers alongside, and the player for the progress on each.
+        #expect(server.requests.compactMap { $0.url?.path() }.filter { !$0.hasSuffix("/cover") && !$0.hasPrefix("/api/me/progress/") } == [
             "/api/items/\(books[0].id)/play", "/api/session/session-\(books[0].id)/close",
             "/api/items/\(books[1].id)/play", "/api/session/session-\(books[1].id)/close",
         ])

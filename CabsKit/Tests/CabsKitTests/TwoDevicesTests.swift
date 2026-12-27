@@ -1,0 +1,255 @@
+import Foundation
+import os
+import Testing
+@testable import CabsKit
+
+/// Stands in for the server and keeps one account's progress on it, by the rules read in
+/// Audiobookshelf 2.38.0 (`syncSession`, `closeSession`, `MediaProgress.applyProgressUpdate`).
+/// Every item is a minute long.
+final class AccountServer: Sendable {
+    struct Record {
+        var time = 0.0
+        var isFinished = false
+        /// One more with each change, as the server's clock would have it.
+        var lastUpdate = 0.0
+    }
+
+    private let records = OSAllocatedUnfairLock(initialState: [String: Record]())
+    /// While set, asking for the progress on one item gets no answer.
+    let isSilent = OSAllocatedUnfairLock(initialState: false)
+    private let page = try! Fixture.data("items-page")
+
+    subscript(_ item: LibraryItem) -> Record? { records.withLock { $0[item.id] } }
+
+    func change(_ id: String, _ change: @Sendable (inout Record) -> Void) {
+        records.withLock { records in
+            let last = records.values.map(\.lastUpdate).max() ?? 0
+            change(&records[id, default: Record()])
+            records[id]?.lastUpdate = last + 1
+        }
+    }
+
+    private func json(_ id: String, _ record: Record) -> [String: Any] {
+        [
+            "id": "progress-\(id)", "libraryItemId": id, "episodeId": NSNull(), "duration": 60, "progress": record.time / 60,
+            "currentTime": record.time, "isFinished": record.isFinished, "lastUpdate": record.lastUpdate, "hideFromContinueListening": false,
+        ]
+    }
+
+    private func reach(_ time: Double, in id: String) {
+        guard records.withLock({ $0[id]?.time }) != time else { return }
+        change(id) { $0.time = time; $0.isFinished = 60 - time < 10 }
+    }
+
+    func stub() -> StubServer {
+        StubServer { [self] request in
+            let path = request.url?.pathComponents ?? [], body = request.jsonBody
+            let all = records.withLock { $0 }
+            switch (request.httpMethod, path.dropFirst(2).first, path.last) {
+            case (_, "me", "me"):
+                return (200, StubServer.json(["mediaProgress": all.map { json($0.key, $0.value) }]))
+            case (_, "me", "items-in-progress"):
+                let items = try JSONSerialization.jsonObject(with: page) as? [String: Any]
+                let started = (items?["results"] as? [[String: Any]])?.filter { all[$0["id"] as? String ?? ""].map { !$0.isFinished && $0.time > 0 } == true }
+                return (200, StubServer.json(["libraryItems": started ?? []]))
+            case ("PATCH", "me", let id?):
+                let isFinished = body?["isFinished"] as? Bool == true
+                change(id) { $0.isFinished = isFinished }
+                return (200, Data())
+            case ("GET", "me", let id?):
+                while isSilent.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+                return records.withLock { $0[id] }.map { (200, StubServer.json(json(id, $0))) } ?? (404, Data())
+            case (_, "items", "play"):
+                let record = all[path[3]] ?? Record()
+                return (200, StubServer.json([
+                    "id": path[3], "libraryItemId": path[3], "displayTitle": "A book", "duration": 60, "currentTime": record.isFinished ? 0 : record.time,
+                    "chapters": [], "audioTracks": [["index": 1, "startOffset": 0, "duration": 60]], "playMethod": 0,
+                ] as [String: Any]))
+            case (_, "session", _):
+                if let time = body?["currentTime"] as? Double { reach(time, in: path[3]) }
+                return (200, Data())
+            default:
+                return (200, Data())
+            }
+        }
+    }
+}
+
+/// One account on two devices: what the Mac, with a book paused in its player, makes of what the
+/// iPhone does with that book.
+@MainActor
+@Suite struct TwoDevicesTests {
+    let books = try! Fixture.decode(ItemsPage.self, "items-page").results
+    let server = AccountServer()
+    let root = FileManager.default.temporaryDirectory.appending(path: "cabs-devices-\(UUID().uuidString)")
+
+    var book: LibraryItem { books[0] }
+    var key: ProgressKey { ProgressKey(itemID: book.id) }
+
+    /// A player with the first two books downloaded and queued.
+    private func device(_ name: String, _ stub: StubServer) throws -> Player {
+        let root = root.appending(path: name), books = Array(books.prefix(2))
+        try DownloadManager.storeSilence(for: books, in: root)
+        let client = APIClient(credentials: stub.credentials(), store: InMemoryCredentialStore(), transport: stub.transport)
+        let player = Player.forTests(client, downloads: DownloadManager.forTests(client, root: root))
+        for book in books { player.queue.add(book, at: .last) }
+        return player
+    }
+
+    /// The Mac has heard the start of the book, and paused.
+    private func pausedMac() async throws -> (player: Player, stub: StubServer) {
+        let stub = server.stub(), mac = try device("Mac", stub)
+        await mac.play(book)
+        try await moment()
+        mac.pause()
+        try await until { server[book] != nil }
+        try await moment()
+        return (mac, stub)
+    }
+
+    /// The iPhone goes on from there to 0:40.
+    private func iPhoneListensOn() async throws {
+        let phone = try device("iPhone", server.stub())
+        await phone.play(book)
+        await phone.seek(to: 40)
+        try await moment()
+        await phone.stop()
+        #expect((40...42).contains(server[book]?.time ?? 0))
+    }
+
+    private func moment() async throws { try await Task.sleep(for: .milliseconds(300)) }
+
+    private func until(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<200 where !isTrue() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(isTrue())
+    }
+
+    /// The places `stub`'s device told the server.
+    private func told(_ stub: StubServer) -> [Double] {
+        stub.requests.filter { $0.url?.path().hasPrefix("/api/session/") == true }.compactMap { $0.jsonBody?["currentTime"] as? Double }
+    }
+
+    @Test(arguments: [false, true]) func closingWhatIsPausedLeavesANewerPlaceAlone(byPlayingAnother: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await pausedMac()
+        try await iPhoneListensOn()
+        let place = server[book]?.time
+
+        if byPlayingAnother { await mac.play(books[1]) }
+        await mac.stop()
+
+        #expect(server[book]?.time == place)
+    }
+
+    @Test func playPicksUpANewerPlace() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, stub) = try await pausedMac()
+        try await iPhoneListensOn()
+        let before = told(stub).count
+
+        mac.resume()
+        #expect(mac.isPlaying, "doesn't wait for the server")
+        try await until { mac.currentTime >= 40 }
+        mac.pause()
+        await mac.stop()
+
+        #expect(told(stub).count > before)
+        #expect(told(stub).dropFirst(before).allSatisfy { $0 >= 40 }, "never sends the old place: \(told(stub))")
+    }
+
+    /// Play, and Pause before the server has answered: only once it is known whether the place is
+    /// an old one is anything sent.
+    @Test func nothingIsSentBeforeTheServerHasAnswered() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, stub) = try await pausedMac()
+        try await iPhoneListensOn()
+        let before = told(stub).count
+
+        server.isSilent.withLock { $0 = true }
+        mac.resume()
+        try await moment()
+        mac.pause()
+        try await moment()
+        #expect(told(stub).count == before)
+        server.isSilent.withLock { $0 = false }
+        try await until { mac.currentTime >= 40 }
+        try await until { told(stub).count > before }
+
+        #expect(told(stub).last ?? 0 >= 40)
+        #expect(!mac.isPlaying)
+        await mac.stop()
+    }
+
+    /// Moving on the device says where to go on, whatever the server would have answered.
+    @Test func aMoveWhilePausedIsSentAtOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await pausedMac()
+        try await iPhoneListensOn()
+
+        await mac.seek(to: 20)
+        try await until { server[book]?.time == 20 }
+        mac.resume()
+        try await moment()
+
+        #expect((20...22).contains(mac.currentTime))
+        await mac.stop()
+        #expect((20...22).contains(server[book]?.time ?? 0))
+    }
+
+    @Test func aRefreshMovesWhatIsPaused() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = server.stub()
+        server.change(book.id) { $0.time = 5 }
+        let mac = Session(client: APIClient(credentials: stub.credentials(), store: InMemoryCredentialStore(), transport: stub.transport), storage: .temporary)
+        await mac.syncQueue()
+        await mac.player.play(book, paused: true)
+        #expect(mac.player.currentTime == 5)
+        try await iPhoneListensOn()
+
+        await mac.syncQueue()
+
+        #expect(mac.player.currentTime == server[book]?.time)
+        #expect(told(stub).isEmpty)
+        await mac.end()
+    }
+
+    /// Finished on the iPhone, with Mark as Played at the very place where the Mac is, or heard to
+    /// its end: it leaves the Mac's player and Queue, and stays finished.
+    @Test(arguments: [false, true], [false, true]) func whatWasFinishedElsewhereLeaves(isHeardToTheEnd: Bool, isPlayPressed: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await pausedMac()
+        server.change(key.itemID) { $0.isFinished = true; if isHeardToTheEnd { $0.time = 60 } }
+
+        if isPlayPressed {
+            mac.resume()
+            try await until { mac.currentKey?.itemID == books[1].id && mac.isPlaying }
+        } else {
+            await mac.catchUp()?.value
+            #expect(mac.loaded == nil)
+        }
+
+        #expect(mac.queue.entries.map(\.id.itemID) == [books[1].id])
+        #expect(mac.downloads.state(of: key) == .none)
+        await mac.stop()
+        #expect(server[book]?.isFinished == true)
+    }
+
+    /// The server takes a pause close to the end for the end. That is no reason to take the book
+    /// away from the one who paused it.
+    @Test func aPauseCloseToTheEndKeepsTheBook() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (mac, _) = try await pausedMac()
+        await mac.seek(to: 52)
+        try await until { server[book]?.isFinished == true }
+
+        await mac.catchUp()?.value
+        #expect(mac.currentKey == key)
+        mac.resume()
+        try await moment()
+
+        #expect(mac.isPlaying)
+        #expect((52...54).contains(mac.currentTime))
+        #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+}

@@ -36,7 +36,7 @@ struct PositionScrubber: View {
     }
 
     /// Sends the player where the scrubber says, if it says anywhere, and on to wherever the
-    /// scrubber has moved meanwhile. The whole run is one move in the log.
+    /// scrubber has moved meanwhile. The whole run is one move.
     private func go(to target: Double?) {
         guard let target else { return }
         Task {
@@ -45,7 +45,7 @@ struct PositionScrubber: View {
             if let next = scrub.arrived(at: target) {
                 go(to: next)
             } else if let start {
-                Player.logMove(from: start, to: target)
+                player.finishMove(from: start)
             }
         }
     }

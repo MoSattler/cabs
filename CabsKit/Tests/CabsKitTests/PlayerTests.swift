@@ -79,6 +79,18 @@ import Testing
         #expect(server.requests[0].jsonBody?["currentTime"] as? Double == 70.5)
         #expect(server.requests[0].jsonBody?["timeListened"] as? Double == 15)
     }
+
+    /// "Optionally provide sync data": without any, the server keeps the position it has.
+    @Test func closingWithNothingToReportSendsNoPosition() async throws {
+        let server = StubServer { _ in (200, Data("OK".utf8)) }
+        let client = APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport)
+
+        try await client.closeSession("s1")
+
+        #expect(server.requests[0].url?.path() == "/api/session/s1/close")
+        #expect(server.requests[0].httpMethod == "POST")
+        #expect(server.requests[0].httpBody == nil)
+    }
 }
 
 extension LiveServerTests {

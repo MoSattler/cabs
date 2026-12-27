@@ -41,9 +41,9 @@ enum TestMP3 {
         frame("CTOC", Data("toc".utf8) + Data([0, 3, UInt8(ids.count)]) + ids.reduce(Data()) { $0 + Data($1.utf8) + Data([0]) })
     }
 
-    static func png(side: Int) throws -> Data {
+    static func png(side: Int, red: CGFloat = 0.1) throws -> Data {
         let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(CGColor(red: 0.1, green: 0.5, blue: 0.4, alpha: 1))
+        context.setFillColor(CGColor(red: red, green: 0.5, blue: 0.4, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: side, height: side))
         let image = try #require(context.makeImage())
         let data = NSMutableData()

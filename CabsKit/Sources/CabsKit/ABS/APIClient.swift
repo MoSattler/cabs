@@ -77,15 +77,22 @@ public actor APIClient {
         try await send("api/items/\(id)", query: [URLQueryItem(name: "expanded", value: "1")]).decode(LibraryItem.self)
     }
 
-    /// Whether the book or episode is still on the server ("Get a Library Item", "Get a Podcast
-    /// Episode"): false once it was removed there, which the server answers with a 404.
-    public func exists(_ key: ProgressKey) async throws -> Bool {
-        let path = key.episodeID.map { "api/podcasts/\(key.itemID)/episode/\($0)" } ?? "api/items/\(key.itemID)"
+    /// What the server has for a `ProgressKey`.
+    enum Found: Equatable, Sendable {
+        case book(LibraryItem)
+        case episode(Episode)
+        /// It was removed there.
+        case nothing
+    }
+
+    /// The book or episode as it is on the server now, with its chapters ("Get a Library Item",
+    /// "Get a Podcast Episode"). The server answers with a 404 once it was removed there.
+    func find(_ key: ProgressKey) async throws -> Found {
         do {
-            _ = try await send(path)
-            return true
+            guard let episodeID = key.episodeID else { return .book(try await item(key.itemID)) }
+            return .episode(try await send("api/podcasts/\(key.itemID)/episode/\(episodeID)").decode(Episode.self))
         } catch CabsError.server(status: 404, _) {
-            return false
+            return .nothing
         }
     }
 

@@ -119,6 +119,24 @@ import Testing
         #expect(request.jsonBody?["isFinished"] as? Bool == true)
     }
 
+    /// A row that is still on screen, or a swipe under way, has an entry as it was before a sync
+    /// corrected it.
+    @Test func anEntryCorrectedMeanwhileIsTriagedAllTheSame() throws {
+        let inbox = InboxStore(fileURL: nil, shows: ShowSettingsStore(fileURL: nil)), queue = QueueStore(fileURL: nil)
+        inbox.file([], progress: [:], queue: queue)
+        inbox.file([episode(0, at: 10), episode(1, at: 20)], progress: [:], queue: queue)
+        let shown = inbox.entries
+        inbox.update(Dictionary(uniqueKeysWithValues: shown.map { ($0.id, MediaDetails(item: show.changed(at: 1_900_000_000_000), episode: $0.episode)) }))
+        #expect(inbox.entries.map(\.id) == shown.map(\.id))
+        #expect(inbox.entries != shown)
+
+        inbox.archive(shown[0])
+        #expect(inbox.entries.count == 1)
+        inbox.queue(shown[1], at: .last, in: queue, playing: nil)
+        #expect(inbox.entries.isEmpty)
+        #expect(inbox.lastTriage?.entries.count == 1)
+    }
+
     @Test func triageAndUndo() throws {
         let shows = ShowSettingsStore(fileURL: nil)
         let inbox = InboxStore(fileURL: nil, shows: shows)

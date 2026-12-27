@@ -10,9 +10,9 @@ import os
 @MainActor
 @Observable
 public final class DownloadManager {
-    public struct Download: Codable, Identifiable, Sendable {
-        public let entry: MediaEntry
-        let chapters: [Chapter]
+    public struct Download: Codable, Equatable, Identifiable, Sendable {
+        public internal(set) var entry: MediaEntry
+        var chapters: [Chapter]
         let duration: Double
         let folder: String
         var tracks: [Track]
@@ -22,7 +22,7 @@ public final class DownloadManager {
         public var isComplete: Bool { tracks.allSatisfy(\.isDone) }
         var bytes: Int64 { tracks.compactMap(\.size).reduce(0, +) }
 
-        struct Track: Codable, Sendable {
+        struct Track: Codable, Equatable, Sendable {
             let index: Int
             let startOffset: Double
             let duration: Double
@@ -236,6 +236,20 @@ public final class DownloadManager {
         downloads[key] = Download(entry: MediaEntry(item: item, episode: episode), chapters: chapters, duration: duration, folder: folder, tracks: tracks)
         save()
         await start(key)
+    }
+
+    /// Takes over what the server now says about the downloads: titles, covers, chapters.
+    func update(_ details: [ProgressKey: MediaDetails]) {
+        var updated = downloads
+        for (key, details) in details {
+            guard var download = updated[key] else { continue }
+            download.entry = details.entry
+            download.chapters = details.chapters(forFiles: download.tracks.map(\.duration)) ?? download.chapters
+            updated[key] = download
+        }
+        guard updated != downloads else { return }
+        downloads = updated
+        save()
     }
 
     /// Starts again what's left of a failed download.

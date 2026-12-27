@@ -443,11 +443,11 @@ extension LiveServerTests {
         let show = try #require(try await client.allItems(in: podcasts.id).first { $0.title == "Field Notes Radio" })
         let episode = try #require(try await client.item(show.id).media.episodes?.first)
 
-        #expect(try await client.exists(ProgressKey(itemID: show.id)))
-        #expect(try await client.exists(ProgressKey(itemID: show.id, episodeID: episode.id)))
-        #expect(try await !client.exists(ProgressKey(itemID: show.id, episodeID: "ep_gone")))
-        #expect(try await !client.exists(ProgressKey(itemID: "li_gone")))
-        #expect(try await !client.exists(ProgressKey(itemID: "li_gone", episodeID: episode.id)))
+        #expect(try await client.find(ProgressKey(itemID: show.id)) != .nothing)
+        #expect(try await client.find(ProgressKey(itemID: show.id, episodeID: episode.id)) != .nothing)
+        #expect(try await client.find(ProgressKey(itemID: show.id, episodeID: "ep_gone")) == .nothing)
+        #expect(try await client.find(ProgressKey(itemID: "li_gone")) == .nothing)
+        #expect(try await client.find(ProgressKey(itemID: "li_gone", episodeID: episode.id)) == .nothing)
     }
 
     /// An episode heard to the end goes back in the Queue: the server then has it unfinished

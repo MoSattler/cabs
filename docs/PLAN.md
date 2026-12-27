@@ -37,7 +37,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 6. **Podcast detail** — per-show routing (Inbox / Queue / Archive), speed, skip intro, episode list with status.
 7. **Connect** — server URL check, username + password, SSO.
 
-**Loading**, on every screen: the page opens at once in its final layout. What is known shows right away; what is still on its way has a grey stand-in of the same size (`redacted(reason: .placeholder)`), so nothing moves when it arrives. A cover is a plain square until its picture is there, and the title set in type only when there is no picture. What the server is doing (fetching an episode) is followed by the session, not by a page, so the Inbox gets a new episode by itself. Descriptions are shown without the page-builder codes some publishers leave in them (WordPress shortcodes).
+**Loading**, on every screen: the page opens at once in its final layout. What is known shows right away; what is still on its way has a grey stand-in of the same size (`redacted(reason: .placeholder)`), so nothing moves when it arrives. A cover is a plain square until its picture is there, and the title set in type only when there is no picture. When something has changed on the server, its last cover stays until the new one is there. What the server is doing (fetching an episode) is followed by the session, not by a page, so the Inbox gets a new episode by itself. Descriptions are shown without the page-builder codes some publishers leave in them (WordPress shortcodes).
 
 Built without a design: Search, Settings, Downloads, Bookmarks. Not built: CarPlay, widgets (M7).
 
@@ -60,7 +60,7 @@ Auth (ABS ≥ 2.26 issues short-lived access tokens + rotating refresh tokens; t
 Browse:
 
 - `GET /api/libraries` · `GET /api/libraries/:id/items` (paged, sort, filter) · `GET /api/libraries/:id/personalized` (shelves)
-- `GET /api/libraries/:id/recent-episodes` · `GET /api/items/:id?expanded=1` · `GET /api/items/:id/cover`
+- `GET /api/libraries/:id/recent-episodes` · `GET /api/items/:id?expanded=1` · `GET /api/podcasts/:id/episode/:episodeId` · `GET /api/items/:id/cover`
 
 Playback & progress:
 
@@ -98,6 +98,7 @@ Rules that keep it simple:
 - **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play".
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue. Formats that only stream, and accounts without download permission, are skipped.
 - **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished or off the server's Continue Listening list. What the server no longer has leaves the Queue, the Inbox and the device: each sync asks about every entry, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off that list, so it leaves every device's Queue and stays out until it is listened to or queued again. Something not started yet has no progress on the server, so queuing or removing it concerns this device only.
+- **Titles, covers and chapters are the server's.** The Queue, the Inbox and the downloads keep a copy, to work offline. Each sync brings the copies up to date, and with them what is loaded in the player. The answer about an episode says nothing about its show, so that comes from the list of its library. Chapters are times in the files: a download takes new ones only while its files are as long as the server's.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
 
 ## Mac

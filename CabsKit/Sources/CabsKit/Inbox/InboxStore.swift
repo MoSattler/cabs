@@ -79,6 +79,14 @@ public final class InboxStore {
         save()
     }
 
+    /// Takes over what the server now says about the entries: titles, covers.
+    func update(_ details: [ProgressKey: MediaDetails]) {
+        let updated = entries.map { details[$0.id]?.entry ?? $0 }
+        guard updated != entries else { return }
+        entries = updated
+        save()
+    }
+
     // MARK: Triage
 
     func queue(_ entry: MediaEntry, at position: QueueStore.Position, in queue: QueueStore, playing: ProgressKey?) {
@@ -112,8 +120,8 @@ public final class InboxStore {
     }
 
     private func take(_ taken: [MediaEntry], queued: Bool) {
-        let indexed = taken.compactMap { entry in entries.firstIndex(of: entry).map { (entry, $0) } }
-        entries.removeAll { taken.contains($0) }
+        let indexed = taken.compactMap { entry in entries.firstIndex { $0.id == entry.id }.map { (entry, $0) } }
+        entries.removeAll { entry in taken.contains { $0.id == entry.id } }
         lastTriage = Triage(entries: indexed, queued: queued)
         save()
     }

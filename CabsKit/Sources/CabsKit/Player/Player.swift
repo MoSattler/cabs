@@ -299,7 +299,7 @@ public final class Player {
             loadChapterArt(for: key)
         } catch {
             // A 404 can also mean a book without audio, so the server is asked whether it is gone.
-            if case CabsError.server(status: 404, _) = error, (try? await client.exists(key)) == false {
+            if case CabsError.server(status: 404, _) = error, case .nothing? = try? await client.find(key) {
                 await drop(key)
                 return
             }
@@ -492,6 +492,21 @@ public final class Player {
         reopening.remove(key)
         queue.remove(key)
         onDrop(key)
+    }
+
+    /// Takes over what the server now says about what is loaded: titles, cover, chapters.
+    func update(_ details: [ProgressKey: MediaDetails]) {
+        guard let loaded, let timeline, let details = details[loaded.key] else { return }
+        let entry = details.entry
+        let updated = Loaded(key: loaded.key, title: entry.title, author: entry.item.author, item: entry.item, isLocal: loaded.isLocal)
+        let chapters = details.chapters(forFiles: timeline.tracks.map(\.duration)) ?? timeline.chapters
+        guard updated != loaded || chapters != timeline.chapters else { return }
+        self.loaded = updated
+        if chapters != timeline.chapters {
+            self.timeline = Timeline(tracks: timeline.tracks, chapters: chapters, duration: timeline.duration)
+            aimSleepTimer(at: currentTime)
+        }
+        updateNowPlaying()
     }
 
     /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is

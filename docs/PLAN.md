@@ -140,7 +140,7 @@ Rules that keep it simple:
 - **Self-hosted networking:** plain-HTTP LAN servers (ATS `NSAllowsLocalNetworking`), self-signed certs, reverse-proxy subpaths (`/audiobookshelf`).
 
 - **Downloads finishing in the background:** the session (and its download manager) is created at launch by the app delegate, so a background relaunch can hand over finished downloads. Still to confirm on a real device.
-- **Offline listening, and syncs that failed:** kept as a local session and sent with `POST /api/session/local`, so the server counts the time listened and decides itself whether its position is newer. The last known position of each download is kept on the device, so offline playback starts in the right place.
+- **Offline listening, and syncs that failed:** kept as a local session and sent with `POST /api/session/local`, so the server counts the time listened and decides itself whether its position is newer. Each sync keeps the position of everything started on the device, so offline playback starts in the right place. A download that starts without a slow server's answer asks alongside, as Play does on something paused.
 
 ## Open decisions
 

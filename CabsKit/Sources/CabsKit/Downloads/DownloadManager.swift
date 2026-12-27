@@ -160,8 +160,6 @@ public final class DownloadManager {
         return nil
     }
 
-    var keys: [ProgressKey] { Array(downloads.keys) }
-
     public var completed: [Download] {
         downloads.values.filter(\.isComplete).sorted { $0.entry.title < $1.entry.title }
     }

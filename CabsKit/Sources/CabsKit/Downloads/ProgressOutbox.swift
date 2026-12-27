@@ -6,7 +6,7 @@ import os
 /// Each book or episode has at most one such session waiting. It is sent with
 /// `POST /api/session/local`, Audiobookshelf's way to sync sessions recorded on a device: the
 /// server adds the time listened to its history and updates the position unless it has a newer
-/// one. The outbox also remembers the last position this device knows for each download, so
+/// one. The outbox also remembers the last position this device knows for everything started, so
 /// offline playback starts in the right place. Stored per account.
 @MainActor
 @Observable
@@ -55,18 +55,14 @@ public final class ProgressOutbox {
         save()
     }
 
-    /// Notes the server's positions for `keys` (the downloads), for starting offline later.
-    /// A finished item starts over, as it does on the server.
-    func remember(_ progress: [ProgressKey: MediaProgress], for keys: some Sequence<ProgressKey>) {
-        var changed = false
-        for key in keys where pending[key] == nil {
-            let time = progress[key]?.resumeTime
-            if known[key] != time {
-                known[key] = time
-                changed = true
-            }
-        }
-        if changed { save() }
+    /// Notes the server's positions, for starting offline later. Listening still waiting here is
+    /// newer. A finished item starts over, as it does on the server.
+    func remember(_ progress: [ProgressKey: MediaProgress]) {
+        var positions = progress.mapValues(\.resumeTime).filter { $0.value > 0 }
+        for key in pending.keys { positions[key] = known[key] }
+        guard positions != known else { return }
+        known = positions
+        save()
     }
 
     /// Listening the server didn't get: `listened` more seconds, now at `currentTime`.

@@ -6,8 +6,8 @@ import os
 /// Each book or episode has at most one such session waiting. It is sent with
 /// `POST /api/session/local`, Audiobookshelf's way to sync sessions recorded on a device: the
 /// server adds the time listened to its history and updates the position unless it has a newer
-/// one. The outbox also remembers the last position this device knows for everything started, so
-/// offline playback starts in the right place. Stored per account.
+/// one. The outbox also knows where everything stands, from the server and from playing here: the
+/// screens show it, and offline playback starts there. Stored per account.
 @MainActor
 @Observable
 public final class ProgressOutbox {
@@ -30,6 +30,8 @@ public final class ProgressOutbox {
     private(set) var pending: [ProgressKey: LocalSession] = [:]
     /// Last known position per book or episode: from the server, or from playing here.
     private var known: [ProgressKey: Double] = [:]
+    /// Heard to the end or marked as played: it starts over, so it has no position. Not stored.
+    private(set) var finished: Set<ProgressKey> = []
     private let fileURL: URL?
 
     /// `fileURL` nil keeps the outbox in memory only (tests, previews).
@@ -42,24 +44,34 @@ public final class ProgressOutbox {
         }
     }
 
-    /// Where to start when the server can't be asked: what's waiting to be sent, else the last
-    /// known position.
+    /// Where listening picks up, as far as this device knows. nil for what wasn't started, or is
+    /// finished.
     func startPosition(for key: ProgressKey) -> Double? {
-        pending[key]?.currentTime ?? known[key]
+        known[key]
     }
 
-    /// The position the player just reached, whether or not it could be sent.
-    func note(_ key: ProgressKey, currentTime: Double) {
+    /// The position the player just reached, whether or not it could be sent; nil is the end.
+    func note(_ key: ProgressKey, currentTime: Double?) {
+        if currentTime == nil { finished.insert(key) } else { finished.remove(key) }
         guard known[key] != currentTime else { return }
         known[key] = currentTime
         save()
     }
 
-    /// Notes the server's positions, for starting offline later. Listening still waiting here is
-    /// newer. A finished item starts over, as it does on the server.
+    /// Asks the server where everything stands.
+    @discardableResult
+    func refresh(client: APIClient) async throws -> [ProgressKey: MediaProgress] {
+        let progress = try await client.mediaProgress()
+        remember(progress)
+        return progress
+    }
+
+    /// Notes what the server says. Listening still waiting here is newer. A finished item starts
+    /// over, as it does on the server.
     func remember(_ progress: [ProgressKey: MediaProgress]) {
         var positions = progress.mapValues(\.resumeTime).filter { $0.value > 0 }
         for key in pending.keys { positions[key] = known[key] }
+        finished = Set(progress.values.filter(\.isFinished).map(\.key)).subtracting(pending.keys).union(finished.intersection(pending.keys))
         guard positions != known else { return }
         known = positions
         save()
@@ -82,7 +94,7 @@ public final class ProgressOutbox {
         session.timeListening += listened
         session.updatedAt = timestamp
         pending[key] = session
-        known[key] = currentTime
+        if !finished.contains(key) { known[key] = currentTime }
         save()
     }
 

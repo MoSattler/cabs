@@ -227,6 +227,52 @@ final class AccountServer: Sendable {
         await mac.end()
     }
 
+    /// Time left and "Played", on every screen, are what the last refresh said.
+    @Test func aRefreshTellsWhereEverythingStands() async throws {
+        server.change(book.id) { $0.time = 25 }
+        let mac = session()
+        await mac.refresh()
+
+        server.change(book.id) { $0.time = 40 }
+        await mac.refresh()
+        #expect(mac.outbox.startPosition(for: key) == 40)
+        #expect(mac.outbox.finished.isEmpty)
+
+        server.change(book.id) { $0.isFinished = true }
+        await mac.refresh()
+        #expect(mac.outbox.startPosition(for: key) == nil)
+        #expect(mac.outbox.finished == [key])
+        await mac.end()
+    }
+
+    /// What is done here shows without asking the server again.
+    @Test func whatIsDoneHereShowsAtOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mac = try device("Mac", server.stub())
+        let other = ProgressKey(itemID: books[1].id), again = MediaEntry(item: books[2], episode: nil)
+
+        await mac.markPlayed(again.id).value
+        #expect(mac.outbox.finished == [again.id])
+        await mac.enqueue(again, at: .last).value
+        #expect(mac.outbox.finished.isEmpty)
+        #expect(again.remaining(from: mac.outbox.startPosition(for: again.id)) == again.duration, "starts over")
+        mac.queue.remove(again.id)
+
+        await mac.play(book)
+        await mac.seek(to: 20)
+        await mac.play(books[1])
+        #expect((20...22).contains(mac.outbox.startPosition(for: key) ?? 0), "where it was left for the other")
+
+        await mac.seek(to: 59.5)
+        try await until { mac.currentKey == key }
+        #expect(mac.outbox.finished == [other], "heard to the end")
+        await mac.seek(to: 59.5)
+        try await until { mac.queue.entries.isEmpty }
+        #expect(mac.currentKey == key, "stays in the player: nothing comes after it")
+        #expect(mac.outbox.finished == [other, key])
+        await mac.stop()
+    }
+
     /// Started without the server, the book is where the server says once it answers: the iPhone
     /// had reached 0:40, or had finished it.
     @Test(arguments: [false, true]) func aLateAnswerCounts(isFinished: Bool) async throws {
@@ -343,12 +389,13 @@ final class AccountServer: Sendable {
         server.change(book.id) { $0.time = 5 }
         let (mac, _) = try await pausedMac()
         server.change(book.id) { $0.isHidden = true }
+        let place = mac.currentTime
 
         mac.resume()
         await mac.catchUp()?.value
         #expect(mac.isPlaying)
         #expect(mac.currentKey == key)
-        try await moment()
+        try await until { mac.currentTime > place }
         mac.pause()
 
         try await until { server[book]?.isHidden == false }

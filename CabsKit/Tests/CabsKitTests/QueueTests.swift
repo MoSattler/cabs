@@ -58,14 +58,19 @@ import Testing
     /// Queuing a book heard to the end starts it over, so all of it is left, not "0s".
     @Test func timeLeftCountsSomethingFinishedAsStartingOver() throws {
         let entry = MediaEntry(item: books[0], episode: nil) // 135 s
+        let outbox = ProgressOutbox(fileURL: nil)
+        func remaining(after saved: MediaProgress?) -> Double? {
+            outbox.remember(saved.map { [$0.key: $0] } ?? [:])
+            return entry.remaining(from: outbox.startPosition(for: entry.id))
+        }
         let finished = try Fixture.progress(itemID: books[0].id, duration: 135, currentTime: 135, isFinished: true)
-        #expect(entry.remaining(after: finished) == 135)
+        #expect(remaining(after: finished) == 135)
         let halfway = try Fixture.progress(itemID: books[0].id, duration: 135, currentTime: 35, isFinished: false)
-        #expect(entry.remaining(after: halfway) == 100)
+        #expect(remaining(after: halfway) == 100)
         // Marked finished without being heard: the server records no length.
         let unheard = try Fixture.progress(itemID: books[0].id, duration: 0, currentTime: 0, isFinished: true)
-        #expect(entry.remaining(after: unheard) == 135)
-        #expect(entry.remaining(after: nil) == 135)
+        #expect(remaining(after: unheard) == 135)
+        #expect(remaining(after: nil) == 135)
     }
 
     @Test func whatIsInProgressJoinsAtTheTop() {

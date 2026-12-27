@@ -90,6 +90,7 @@ public final class Player {
     var errorMessage: String?
 
     var duration: Double { timeline?.duration ?? 0 }
+    private var isAtEnd: Bool { currentTime >= duration - 0.5 }
     var currentChapter: Chapter? { timeline?.chapter(at: currentTime) }
 
     let queue: QueueStore
@@ -327,7 +328,7 @@ public final class Player {
             Task { await load(at: currentTime); start() }
             return
         }
-        if currentTime >= duration - 0.5 {
+        if isAtEnd {
             // Finished: start over rather than sit at the end.
             Task { await seek(to: 0); start() }
             return
@@ -503,7 +504,8 @@ public final class Player {
         return Task {
             if currentKey == key { await stop() }
             downloads.delete(key) // what is finished leaves the device
-            try? await client.markFinished(key)
+            guard (try? await client.markFinished(key)) != nil else { return }
+            outbox.note(key, currentTime: nil)
         }
     }
 
@@ -522,6 +524,7 @@ public final class Player {
         for key in reopening {
             guard (try? await client.reopen(key)) != nil else { continue }
             reopening.remove(key)
+            if outbox.finished.contains(key) { outbox.note(key, currentTime: 0) }
         }
     }
 
@@ -734,7 +737,7 @@ public final class Player {
     /// session, no connection, or the server no longer has the session) goes to the outbox.
     private func sync() {
         guard let loaded else { return }
-        outbox.note(loaded.key, currentTime: currentTime)
+        outbox.note(loaded.key, currentTime: isAtEnd ? nil : currentTime)
         guard let news = takeNews() else { return }
         guard let session else { return keepForLater(news) }
         let previous = syncTask
@@ -765,7 +768,7 @@ public final class Player {
             countListening()
             isPlaying = false
         }
-        outbox.note(loaded.key, currentTime: currentTime)
+        outbox.note(loaded.key, currentTime: isAtEnd ? nil : currentTime)
         let news = takeNews()
         dropQuestion()
         listenedSinceSync = 0

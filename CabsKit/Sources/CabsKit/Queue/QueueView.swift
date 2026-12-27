@@ -5,13 +5,12 @@ import SwiftUI
 /// drag it to reorder, swipe to remove.
 struct QueueView: View {
     let client: APIClient
-    /// Brings the Queue in line with the server and returns its progress (`Session.syncQueue`).
-    let sync: () async -> [ProgressKey: MediaProgress]?
+    /// Brings the Queue in line with the server (`Session.syncQueue`).
+    let sync: () async -> Void
     /// Goes to the Library (the empty Queue's way out).
     let browse: () -> Void
 
     @Environment(Player.self) private var player
-    @State private var progress: [ProgressKey: MediaProgress] = [:]
     /// The entry whose actions are showing.
     @State private var expanded: ProgressKey?
 
@@ -80,8 +79,8 @@ struct QueueView: View {
                 }
             }
             .navigationTitle("Queue")
-            .task { await refreshProgress() }
-            .refreshable { await refreshProgress() }
+            .task { await sync() }
+            .refreshable { await sync() }
         }
     }
 
@@ -123,20 +122,16 @@ struct QueueView: View {
         return (count == 1 ? "1 item" : "\(count) items") + (total > 0 ? " · \(Format.duration(total))" : "")
     }
 
-    /// Seconds left: live for what's loaded, else from the server's saved progress.
+    /// Seconds left: live for what's loaded, else from the last known position.
     private func remaining(_ entry: MediaEntry) -> Double? {
         if player.currentKey == entry.id { return max(player.duration - player.currentTime, 0) }
-        return entry.remaining(after: progress[entry.id])
+        return entry.remaining(from: player.outbox.startPosition(for: entry.id))
     }
 
     private func fraction(_ entry: MediaEntry) -> Double? {
         if player.currentKey == entry.id, player.duration > 0 { return player.currentTime / player.duration }
-        guard let saved = progress[entry.id], saved.resumeTime > 0 else { return nil }
-        return saved.progress
-    }
-
-    private func refreshProgress() async {
-        if let fresh = await sync() { progress = fresh }
+        guard let position = player.outbox.startPosition(for: entry.id), position > 0, let duration = entry.duration, duration > 0 else { return nil }
+        return position / duration
     }
 }
 

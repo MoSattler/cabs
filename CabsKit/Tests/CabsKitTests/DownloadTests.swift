@@ -226,6 +226,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         ])
         #expect(outbox.startPosition(for: key) == 200)
         #expect(outbox.startPosition(for: finished) == nil, "finished items start over")
+        #expect(outbox.finished == [finished])
         #expect(outbox.startPosition(for: ProgressKey(itemID: "never-started")) == nil)
         #expect(outbox.startPosition(for: waiting) == 90, "what the server hasn't heard is newer")
         #expect(Array(outbox.pending.keys) == [waiting], "remembering is not something to send")
@@ -238,6 +239,26 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await outbox.flush(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), deviceID: "device-1")
         #expect(outbox.pending.isEmpty)
         #expect(outbox.startPosition(for: waiting) == 90, "still true once the server knows")
+    }
+
+    /// Heard to the end without the server, which for now has an older place, and then again
+    /// from the start.
+    @Test func theEndCountsBeforeTheServerKnows() {
+        let outbox = ProgressOutbox(fileURL: nil)
+        let old = [key: MediaProgress(id: "p1", libraryItemId: "item1", episodeId: nil, duration: 500, progress: 0.4, currentTime: 200, isFinished: false, lastUpdate: 1, hideFromContinueListening: false)]
+        outbox.remember(old)
+        outbox.note(key, currentTime: nil)
+        outbox.record(key, title: "Moby-Dick", startTime: 200, currentTime: 500, duration: 500, listened: 300)
+        outbox.remember(old)
+        #expect(outbox.finished == [key])
+        #expect(outbox.startPosition(for: key) == nil)
+        #expect(outbox.pending[key]?.currentTime == 500, "the server still has to hear it")
+
+        outbox.note(key, currentTime: 20)
+        outbox.record(key, title: "Moby-Dick", startTime: 0, currentTime: 20, duration: 500, listened: 20)
+        outbox.remember([key: MediaProgress(id: "p1", libraryItemId: "item1", episodeId: nil, duration: 500, progress: 1, currentTime: 500, isFinished: true, lastUpdate: 2, hideFromContinueListening: false)])
+        #expect(outbox.finished.isEmpty)
+        #expect(outbox.startPosition(for: key) == 20)
     }
 
     @Test func survivesRelaunch() {

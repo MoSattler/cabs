@@ -140,7 +140,6 @@ public struct MediaProgress: Decodable, Sendable, Hashable {
     /// Finished, or taken off that list before the end, until it is listened to or queued again.
     public var isPutAway: Bool { isFinished || currentTime > 0 && hideFromContinueListening == true }
     public var key: ProgressKey { ProgressKey(itemID: libraryItemId, episodeID: episodeId) }
-    public var remaining: Double { max(duration - currentTime, 0) }
     /// Where listening picks up: something heard to the end starts over, as it does on the server.
     public var resumeTime: Double { isFinished ? 0 : currentTime }
 }

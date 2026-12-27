@@ -4,7 +4,9 @@ import Testing
 @testable import CabsKit
 
 extension Player {
-    /// A player with an in-memory queue and outbox and downloads in a fresh temporary folder.
+    /// A player with an in-memory queue and outbox and downloads in a fresh temporary folder. On a
+    /// Mac it doesn't announce what it plays, and plays it, muted, to the built-in speaker. Otherwise
+    /// the Mac would take the headphones from an iPhone that plays to them, and stop it.
     static func forTests(
         _ client: APIClient, queue: QueueStore = QueueStore(fileURL: nil), downloads: DownloadManager? = nil,
         outbox: ProgressOutbox = ProgressOutbox(fileURL: nil), shows: ShowSettingsStore = ShowSettingsStore(fileURL: nil)
@@ -12,9 +14,12 @@ extension Player {
         let player = Player(
             client: client, queue: queue,
             downloads: downloads ?? DownloadManager.forTests(client),
-            outbox: outbox, shows: shows, deviceID: "cabs-tests"
+            outbox: outbox, shows: shows, deviceID: "cabs-tests", nowPlaying: nil
         )
         player.avPlayer.isMuted = true
+        #if os(macOS)
+        player.avPlayer.audioOutputDeviceUniqueID = "BuiltInSpeakerDevice"
+        #endif
         return player
     }
 

@@ -149,15 +149,17 @@ public final class Player {
     private(set) var reopening: Set<ProgressKey> = []
     private var nowPlayingChapterID: Int?
     private var nowPlayingSleepNote: String?
-    private let nowPlaying = NowPlaying()
+    /// Nil in tests: macOS may give the headphones to whatever says that it plays.
+    private let nowPlaying: NowPlaying?
 
-    init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, shows: ShowSettingsStore, deviceID: String) {
+    init(client: APIClient, queue: QueueStore, downloads: DownloadManager, outbox: ProgressOutbox, shows: ShowSettingsStore, deviceID: String, nowPlaying: NowPlaying? = NowPlaying()) {
         self.client = client
         self.queue = queue
         self.downloads = downloads
         self.outbox = outbox
         self.shows = shows
         self.deviceID = deviceID
+        self.nowPlaying = nowPlaying
         avPlayer.actionAtItemEnd = .advance
         #if os(iOS)
         announce = { [announcer] in await announcer.say($0) }
@@ -192,7 +194,7 @@ public final class Player {
                 MainActor.assumeIsolated { self?.itemEnded(finished, failed: failed, end: end, error: error) }
             }
         }
-        nowPlaying.connect(self)
+        nowPlaying?.connect(self)
         observeAudioSession()
     }
 
@@ -310,7 +312,7 @@ public final class Player {
             } else {
                 proceed()
             }
-            nowPlaying.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
+            nowPlaying?.loadArtwork(for: loaded?.item, own: await downloads.episodeArtwork(for: key), client: client)
             loadChapterArt(for: key)
         } catch {
             // A 404 can also mean a book without audio, so the server is asked whether it is gone.
@@ -583,7 +585,7 @@ public final class Player {
         let farewell = unload()
         sleepTimer = .off
         sleepAt = nil
-        nowPlaying.clear()
+        nowPlaying?.clear()
         await farewell?.value
         await outbox.flush(client: client, deviceID: deviceID)
     }
@@ -993,7 +995,7 @@ public final class Player {
     private func updateNowPlaying() {
         nowPlayingChapterID = currentChapter?.id
         nowPlayingSleepNote = sleepNote
-        nowPlaying.update(from: self)
+        nowPlaying?.update(from: self)
     }
 
     // MARK: Audio session (iOS)

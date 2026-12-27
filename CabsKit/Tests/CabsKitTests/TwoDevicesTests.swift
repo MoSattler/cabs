@@ -462,7 +462,7 @@ final class AccountServer: Sendable {
             mac.outbox.record(key, title: book.title, startTime: 5, currentTime: 9, duration: 60, listened: 4)
         } else {
             server.silence.withLock { $0 = "/play" }
-            Task { await mac.player.play(book) }
+            Task { await mac.player.play(book, paused: true) }
             try await until { mac.player.loadingKey == key }
         }
 

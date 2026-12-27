@@ -462,9 +462,10 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         await player.stop()
     }
 
-    /// A book starts as a stream and is on the device a little later. When the stream then
-    /// fails, playing again carries on from the download, where the stream stopped.
-    @Test func aStreamCarriesOnFromItsDownload() async throws {
+    /// A book starts as a stream and is on the device a little later. When the stream has failed
+    /// by then, playing again carries on from the download, where the stream stopped. If it waits
+    /// for a server that can't be reached, it does so by itself.
+    @Test(arguments: [false, true]) func aStreamCarriesOnFromItsDownload(waits: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
         defer {
             try? FileManager.default.removeItem(at: root)
@@ -476,7 +477,8 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         // and the session's audio, which AVPlayer fetches by itself, is nowhere.
         let address = URL(filePath: "/nowhere", directoryHint: .isDirectory)
         let server = StubServer { request in
-            switch request.url?.path().dropFirst(address.path().count) {
+            if waits, request.httpMethod == "HEAD" { throw URLError(.cannotConnectToHost) }
+            return switch request.url?.path().dropFirst(address.path().count) {
             case "api/authorize": (200, StubServer.json(["user": ["permissions": ["download": true, "delete": true]]]))
             case "api/items/\(book.id)": (200, item)
             case "api/items/\(book.id)/play": (200, session)
@@ -491,23 +493,38 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
         let downloads = DownloadManager(client: client, root: root, configuration: configuration)
         defer { downloads.stop() }
         let player = Player.forTests(client, downloads: downloads)
+        player.serverPatience = .milliseconds(200)
 
         await player.play(book)
         #expect(player.loaded?.isLocal == false)
-        for _ in 0..<100 where player.errorMessage == nil { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(player.errorMessage != nil)
-        #expect(!player.isPlaying)
+        for _ in 0..<100 where player.errorMessage == nil && !(waits && player.isBuffering) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect((player.errorMessage == nil) == waits)
+        #expect(player.isPlaying == waits)
 
         try await downloads.download(book)
         for _ in 0..<100 where downloads.state(of: ProgressKey(itemID: book.id)) != .done { try await Task.sleep(for: .milliseconds(50)) }
-        player.errorMessage = nil
-        player.resume()
+        if !waits {
+            player.errorMessage = nil
+            player.resume()
+        }
         for _ in 0..<100 where player.currentTime < 60.3 { try await Task.sleep(for: .milliseconds(50)) }
 
         #expect(player.loaded?.isLocal == true)
         #expect(player.isPlaying)
         #expect(player.errorMessage == nil)
         #expect((60.3...65).contains(player.currentTime), "plays on from 1:00, where the stream stopped: \(player.currentTime)")
+        await player.stop()
+    }
+
+    /// A download that can't be played says so.
+    @Test func aDamagedDownloadSaysSo() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("not audio".utf8).write(to: root.appending(path: "\(books[0].id)/1.mp3"))
+        let player = player(server())
+        await player.play(books[0])
+        for _ in 0..<100 where player.errorMessage == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(player.errorMessage != nil)
+        #expect(player.loaded?.isLocal == true && !player.isPlaying)
         await player.stop()
     }
 

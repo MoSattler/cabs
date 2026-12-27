@@ -77,6 +77,18 @@ extension APIClient {
         return try await send(path, method: "POST", json: body).decode(PlaybackSession.self)
     }
 
+    /// Whether the server still has the session ("Get an Open Session"). HEAD, because the answer
+    /// to GET holds the whole book, or the podcast with all its episodes. Only a 404 says that it
+    /// doesn't: a proxy in between may refuse the question.
+    public func hasSession(_ sessionID: String) async throws -> Bool {
+        do {
+            _ = try await send("api/session/\(sessionID)", method: "HEAD")
+            return true
+        } catch CabsError.server(let status, _) where (400..<500).contains(status) {
+            return status != 404
+        }
+    }
+
     /// Reports position and seconds actually listened since the last sync. The server stores
     /// progress and marks the item finished near the end.
     public func syncSession(_ sessionID: String, currentTime: Double, timeListened: Double, duration: Double) async throws {

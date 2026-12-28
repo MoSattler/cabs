@@ -6,7 +6,7 @@ import Testing
 
 /// Books played as streams, whose audio AVPlayer fetches from the server by itself.
 @MainActor
-@Suite struct StreamTests {
+@Suite(.takingTurns) struct StreamTests {
     private let books: [LibraryItem]
     /// Stands for the server's address.
     private let root = FileManager.default.temporaryDirectory.appending(path: "cabs-streams-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -356,7 +356,7 @@ import Testing
         ready.withLock { $0 = 60 }
         mood.withLock { $0 = .well }
         if outage == .short { try await until("it plays", within: 40) { player.currentTime > place + 0.2 } } else { try await plays(player, from: place) }
-        #expect(!player.isAwaitingAudio)
+        try await until("it doesn't wait any more") { !player.isAwaitingAudio }
         #expect(player.errorMessage == nil)
         #expect(asked(server).filter { $0 == "play" }.count == (outage == .restart ? 2 : 1))
         heard += clock() - place

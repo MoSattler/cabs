@@ -31,6 +31,26 @@ extension Player {
     }
 }
 
+/// Runs eight tests at a time, for suites whose tests each play something. While dozens of players
+/// start together, AVPlayer holds up the main thread for up to half a second again and again, and
+/// what a test waits for comes too late.
+struct TakingTurns: TestTrait, SuiteTrait, TestScoping {
+    @MainActor private static var free = 8
+    @MainActor private static var waiting: [CheckedContinuation<Void, Never>] = []
+
+    var isRecursive: Bool { true }
+
+    @MainActor func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable @concurrent () async throws -> Void) async throws {
+        if Self.free > 0 { Self.free -= 1 } else { await withCheckedContinuation { Self.waiting.append($0) } }
+        defer { if Self.waiting.isEmpty { Self.free += 1 } else { Self.waiting.removeFirst().resume() } }
+        try await function()
+    }
+}
+
+extension Trait where Self == TakingTurns {
+    static var takingTurns: Self { Self() }
+}
+
 extension DownloadManager {
     static func forTests(_ client: APIClient, root: URL = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")) -> DownloadManager {
         DownloadManager(client: client, root: root, configuration: .default)
@@ -333,7 +353,7 @@ final class SilentFiles: URLProtocol, @unchecked Sendable {
 
 /// Downloads played with a stub for the server. The audio is a minute of silence.
 @MainActor
-@Suite struct DownloadPlaybackTests {
+@Suite(.takingTurns) struct DownloadPlaybackTests {
     let books: [LibraryItem]
     let root = FileManager.default.temporaryDirectory.appending(path: "cabs-downloads-\(UUID().uuidString)")
     /// Switched off, the server is silent: a request ends when it is given up, as URLSession's

@@ -99,7 +99,7 @@ final class AccountServer: Sendable {
 /// One account on two devices: what the Mac, with a book paused in its player, makes of what the
 /// iPhone does with that book.
 @MainActor
-@Suite struct TwoDevicesTests {
+@Suite(.takingTurns) struct TwoDevicesTests {
     let books = try! Fixture.decode(ItemsPage.self, "items-page").results
     let server = AccountServer()
     let root = FileManager.default.temporaryDirectory.appending(path: "cabs-devices-\(UUID().uuidString)")

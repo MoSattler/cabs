@@ -791,8 +791,8 @@ public final class Player {
         if currentChapter?.id != nowPlayingChapterID || sleepNote != nowPlayingSleepNote { updateNowPlaying() }
     }
 
-    /// For the log: `end` is where AVPlayer was in the file when it said the file ended, and the
-    /// file's length as AVPlayer knows it; `error` is what AVFoundation said about a failure.
+    /// `end` is where AVPlayer was in the file when it said the file ended, and the file's length as
+    /// AVPlayer knows it; `error` is what AVFoundation said about a failure, for the log.
     private func itemEnded(_ id: ObjectIdentifier?, failed: Bool, end: (reached: Double, length: Double)? = nil, error: String? = nil) {
         guard let id, let position = trackOfItem[id], let timeline else { return }
         let at = end.map { " at \(Log.seconds($0.reached)) of AVPlayer's \(Log.seconds($0.length)) and the server's \(Log.seconds(timeline.tracks[position].duration))" } ?? ""
@@ -800,6 +800,14 @@ public final class Player {
             Logger.playback.error("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) failed\(at, privacy: .public): \(error ?? "no reason given", privacy: .public)")
             emptyQueue() // or AVPlayer goes on with the next file
             if streamed == nil { giveUp() } else { recover(failed: true) }
+            return
+        }
+        let track = timeline.tracks[position], length = min(track.duration, end?.length ?? .infinity)
+        if isSilent, currentTime < track.startOffset + length - 0.5 {
+            // Only AVPlayer's clock ran on to the end. What comes after the place is still to be heard.
+            Logger.playback.notice("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) went on to its end\(at, privacy: .public) without sound: on from \(Log.seconds(self.currentTime), privacy: .public)")
+            emptyQueue()
+            audioChanged()
             return
         }
         Logger.playback.notice("File \(position) of \(self.currentKey?.logID ?? "", privacy: .public) ended\(at, privacy: .public), \(self.loaded?.isLocal == true ? "from the download" : "streamed", privacy: .public)")
@@ -866,7 +874,7 @@ public final class Player {
         if isPlaying, let lastTick {
             listenedSinceSync += min(now.timeIntervalSince(lastTick), 5)
         }
-        let isMoving = (avPlayer.currentItem?.timebase?.rate ?? 0) > 0 && !isWaitingForAudio
+        let isMoving = (avPlayer.currentItem?.timebase?.rate ?? 0) > 0 && !isSilent
         lastTick = isPlaying && isMoving ? now : nil
     }
 

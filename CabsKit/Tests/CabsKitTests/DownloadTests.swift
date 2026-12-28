@@ -186,7 +186,7 @@ final class HeldFiles: URLProtocol, @unchecked Sendable {
 
 /// Stands in for the server's files: answers each request with a minute of silence.
 final class SilentFiles: URLProtocol, @unchecked Sendable {
-    private static let minute = try! Data(contentsOf: TestMP3.file(seconds: 60, frames: []))
+    private static let minute = TestMP3.data(seconds: 60, frames: [])
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

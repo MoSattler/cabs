@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Small MP3 files made in the tests, tagged the way podcast files are.
 enum TestMP3 {
     /// `seconds` of silence after an ID3 tag holding `frames`.
-    static func file(seconds: Int = 1, frames: [Data]) throws -> URL {
+    static func data(seconds: Int, frames: [Data]) -> Data {
         var file = Data()
         if !frames.isEmpty {
             let body = frames.reduce(Data(), +)
@@ -16,8 +16,13 @@ enum TestMP3 {
         }
         // MPEG-1 Layer III, 128 kbit/s, 44.1 kHz: a header and 413 zero bytes is a silent frame of 26 ms.
         for _ in 0..<(seconds * 39) { file += Data([0xFF, 0xFB, 0x90, 0x00]) + Data(count: 413) }
+        return file
+    }
+
+    /// The same in a temporary file, which the test removes.
+    static func file(seconds: Int = 1, frames: [Data]) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "cabs-test-\(UUID().uuidString).mp3")
-        try file.write(to: url)
+        try data(seconds: seconds, frames: frames).write(to: url)
         return url
     }
 

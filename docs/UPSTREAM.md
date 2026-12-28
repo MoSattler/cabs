@@ -170,10 +170,25 @@ starts wherever the clock is by then: after 60 s without a connection, 45 s of a
 All that time `AVPlayerItem.isPlaybackBufferEmpty` is true. It never was in about 1,900 checks while
 there was sound, with files on the device, streams and a converted one.
 
+If the address refuses (404, 503) or can't be reached for only a second or two, just as AVPlayer asks
+for a place it hasn't fetched, AVPlayer mostly goes on within 5 s. Now and then it has given up all
+the same: in 2 of 360 moves, and with 7 of 32 MP3s and FLACs that were refused while it opened them
+at a place inside. Then it waits without an error, for all of the 50 s measured, while the address
+answers everyone else. Sent to the same place again, it asks for nothing.
+
+`AVPlayerItem.loadedTimeRanges` tells this from an address that is slow. As long as anything came
+after a move in an opened file, at 4 to 60 kB/s, it changed from every half second to the next. With
+an address that took 8 s to begin, it stood still for 8.5 s at most. While AVPlayer opens a file it's
+empty, for up to 28 s with an M4B of an hour. The access log is of no use there: it says 0 bytes all
+that time. Audio that comes too late, because the clock has run on past it, doesn't show in the
+ranges. But AVPlayer can't play it any more either.
+
 So a stream never played again after a restart of the server or a minute without a connection, and
 said nothing. Now playing with an empty buffer counts as waiting, and the server is asked about the
-session for as long as a stream has no audio. When it answers, the audio is fetched again from the
-same place, in a new session if the old one is gone.
+session for as long as a stream has no audio. When it answers after it didn't, the audio is fetched
+again from the same place, in a new session if the old one is gone. When it answers all along, that
+happens once nothing more of an opened file has come for eleven answers in a row. That takes about
+36 s, so AVPlayer's own second attempt comes first.
 
 ## Proposed upstream reports
 

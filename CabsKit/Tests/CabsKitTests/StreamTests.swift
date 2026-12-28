@@ -273,12 +273,16 @@ import Testing
         player.serverPatience = .milliseconds(50)
         await player.play(books[0])
         try await until("it waits, in the session it has") { player.isBuffering && asked(server) == ["play", "session-1"] }
+        let item = player.avPlayer.currentItem
+        try await until("the server has answered for long") { asked(server).count > 15 }
+        #expect(player.avPlayer.currentItem === item, "a file can take long to open")
 
         player.pause()
         mood.withLock { $0 = .down }
         player.resume()
         player.avPlayer.pause() // it can say so for a second after changes in quick succession
-        try await until("the server is asked again") { asked(server).count { $0 == "session-1" } > 3 }
+        let questions = asked(server).count
+        try await until("the server is asked again") { asked(server).count > questions + 2 }
         #expect(player.isBuffering)
         try restart()
         mood.withLock { $0 = .well }
@@ -313,8 +317,8 @@ import Testing
     /// Moved beyond what it has fetched while the server can't be reached, AVPlayer says that it
     /// plays, and its clock runs on in silence. That is waiting too: the place stays, and the audio
     /// goes on from there once the server is back, in a new session if it was restarted. After a
-    /// short outage AVPlayer goes on by itself, without a word: mostly at once, or else within half
-    /// a minute.
+    /// short outage AVPlayer mostly goes on by itself, without a word. If it doesn't, the audio is
+    /// fetched again.
     @Test(arguments: Outage.allCases) func aStreamDoesNotRunOnInSilence(_ outage: Outage) async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), ready = OSAllocatedUnfairLock<Int?>(initialState: 40)
@@ -363,6 +367,64 @@ import Testing
         await player.stop()
         let listened = server.requests.compactMap { ($0.jsonBody?["timeListened"] ?? $0.jsonBody?["timeListening"]) as? Double }.max() ?? 0
         #expect(listened < heard + 0.5, "silence isn't listening")
+    }
+
+    /// Now and then AVPlayer gives up on a file after a short outage. The audio is fetched again when
+    /// nothing more of it has come for eleven answers of the server, and so on.
+    @Test func aStreamThatGetsNothingMoreIsFetchedAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let address = try SilentAddress(), isWhole = OSAllocatedUnfairLock(initialState: true)
+        defer { address.close() }
+        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { request in
+            isWhole.withLock(\.self) || request.contains("bytes=0-") ? 40 : nil
+        }
+        let server = try server(), player = player(server, at: address.url)
+        player.serverPatience = .milliseconds(100)
+        await player.play(books[0], from: 65)
+        try await until("it plays") { player.currentTime > 65.2 }
+
+        isWhole.withLock { $0 = false }
+        await player.seek(to: 110)
+        for _ in 1...3 {
+            let item = player.avPlayer.currentItem, questions = asked(server).count
+            try await until("it is fetched again") { player.avPlayer.currentItem !== item }
+            #expect((11..<20).contains(asked(server).count - questions))
+        }
+        isWhole.withLock { $0 = true }
+        let place = player.currentTime
+        #expect((110..<112).contains(place))
+        try await plays(player, from: place)
+        #expect(asked(server).filter { $0 == "play" } == ["play"], "it still has its session")
+        #expect(player.errorMessage == nil)
+        await player.stop()
+    }
+
+    /// As long as more of the audio comes, however slowly, it isn't fetched again.
+    @Test func aSlowStreamIsLeftAlone() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let address = try SilentAddress(), isSlow = OSAllocatedUnfairLock(initialState: false)
+        defer { address.close() }
+        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { _ in
+            if isSlow.withLock(\.self) { usleep(100_000) }
+            return 40
+        }
+        let server = try server(), player = player(server, at: address.url)
+        player.serverPatience = .milliseconds(150)
+        await player.play(books[0], from: 98)
+        try await until("it plays") { player.currentTime > 98.2 }
+
+        isSlow.withLock { $0 = true }
+        try await until("it has played what came at once") { player.isBuffering }
+        let item = player.avPlayer.currentItem, questions = asked(server).count
+        var fetched = item?.loadedTimeRanges, lastNews = questions
+        try await until("the server has answered for long") {
+            guard player.avPlayer.currentItem === item else { return true }
+            if item?.loadedTimeRanges != fetched { (fetched, lastNews) = (item?.loadedTimeRanges, asked(server).count) }
+            return asked(server).count > questions + 15
+        }
+        // Now and then AVPlayer's clock runs on ahead of the audio. What comes then is no news to it.
+        #expect(player.avPlayer.currentItem === item || asked(server).count - lastNews > 5)
+        await player.stop()
     }
 
     /// The server's answer about a session can be late. By then the audio may be there, or

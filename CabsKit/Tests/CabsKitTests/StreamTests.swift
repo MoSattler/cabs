@@ -27,8 +27,8 @@ import Testing
 
     /// A server that has every book, in two files of a minute each, at 0:05. Its audio has an
     /// address of its own for each session.
-    private func server() throws -> StubServer {
-        let minute = try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))
+    private func server() -> StubServer {
+        let minute = TestMP3.data(seconds: 60, frames: [])
         return StubServer { [sessions, forgotten, mood, root] request in
             if request.httpMethod == "HEAD", mood.withLock(\.self) == .silent {
                 while mood.withLock(\.self) == .silent { try await Task.sleep(for: .milliseconds(10)) }
@@ -104,7 +104,7 @@ import Testing
     /// AVPlayer never says that it got to its place in audio that fails. Nothing waits for that.
     @Test func aStreamPlaysAfterOthersFailed() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let player = player(try server())
+        let player = player(server())
         await player.play(books[0])
         try await until("the first plays") { player.currentTime > 5.2 }
 
@@ -126,7 +126,7 @@ import Testing
     /// on the server. Play tries again, also with the message still on the screen.
     @Test func aStreamThatFailsKeepsItsPlace() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         await player.play(books[0])
         try await until("the first plays") { player.currentTime > 5.2 }
         try refuseAudio()
@@ -154,7 +154,7 @@ import Testing
     /// can go on.
     @Test func movingInAStreamThatFailedOnlyMoves() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         await player.play(books[0])
         try await until("the first plays") { player.currentTime > 5.2 }
         try refuseAudio()
@@ -181,7 +181,7 @@ import Testing
     /// session, by itself while it plays, else on Play, and the server first hears where it is.
     @Test func aStreamGoesOnAfterTheServerRestarted() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         player.serverPatience = .seconds(30)
         await player.play(books[0])
         try await until("it plays") { player.currentTime > 5.2 }
@@ -216,7 +216,7 @@ import Testing
     /// That doesn't open another: the server would close the first.
     @Test func aStreamGetsOneNewSession() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         await player.play(books[0])
         try await until("it plays") { player.currentTime > 5.2 }
 
@@ -238,7 +238,7 @@ import Testing
     /// the same place. Nothing has to be pressed.
     @Test func aStreamWaitsForAServerOutOfReach() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         player.serverPatience = .milliseconds(500)
         await player.play(books[0], from: 80)
         try await until("it plays") { player.currentTime > 80.2 }
@@ -269,7 +269,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let silent = try SilentAddress()
         defer { silent.close() }
-        let server = try server(), player = player(server, at: silent.url)
+        let server = server(), player = player(server, at: silent.url)
         player.serverPatience = .milliseconds(50)
         await player.play(books[0])
         try await until("it waits, in the session it has") { player.isBuffering && asked(server) == ["play", "session-1"] }
@@ -323,10 +323,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), ready = OSAllocatedUnfairLock<Int?>(initialState: 40)
         defer { address.close() }
-        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { [forgotten] request in
+        address.send(TestMP3.data(seconds: 60, frames: [])) { [forgotten] request in
             request.contains("session-1.") && forgotten.withLock(\.self) == 1 ? nil : ready.withLock(\.self)
         }
-        let server = try server(), player = player(server, at: address.url)
+        let server = server(), player = player(server, at: address.url)
         func clock() -> Double { 60 + player.avPlayer.currentTime().seconds }
         player.serverPatience = .milliseconds(50)
         await player.play(books[0], from: 65)
@@ -375,10 +375,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), isWhole = OSAllocatedUnfairLock(initialState: true)
         defer { address.close() }
-        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { request in
+        address.send(TestMP3.data(seconds: 60, frames: [])) { request in
             isWhole.withLock(\.self) || request.contains("bytes=0-") ? 40 : nil
         }
-        let server = try server(), player = player(server, at: address.url)
+        let server = server(), player = player(server, at: address.url)
         player.serverPatience = .milliseconds(100)
         await player.play(books[0], from: 65)
         try await until("it plays") { player.currentTime > 65.2 }
@@ -405,10 +405,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), ready = OSAllocatedUnfairLock<Int?>(initialState: 40)
         defer { address.close() }
-        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { request in
+        address.send(TestMP3.data(seconds: 60, frames: [])) { request in
             ready.withLock(\.self) ?? (request.contains("bytes=0-") ? 40 : nil)
         }
-        let server = try server(), player = player(server, at: address.url)
+        let server = server(), player = player(server, at: address.url)
         player.serverPatience = .seconds(1)
         await player.play(books[0], from: place - 50)
         try await until("it plays") { player.currentTime > place - 49.8 }
@@ -438,11 +438,11 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), isSlow = OSAllocatedUnfairLock(initialState: false)
         defer { address.close() }
-        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { _ in
+        address.send(TestMP3.data(seconds: 60, frames: [])) { _ in
             if isSlow.withLock(\.self) { usleep(100_000) }
             return 40
         }
-        let server = try server(), player = player(server, at: address.url)
+        let server = server(), player = player(server, at: address.url)
         player.serverPatience = .milliseconds(150)
         await player.play(books[0], from: 98)
         try await until("it plays") { player.currentTime > 98.2 }
@@ -467,11 +467,11 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let address = try SilentAddress(), hasAudio = OSAllocatedUnfairLock(initialState: false)
         defer { address.close() }
-        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { _ in
+        address.send(TestMP3.data(seconds: 60, frames: [])) { _ in
             while !hasAudio.withLock(\.self) { usleep(10_000) }
             return 60
         }
-        let server = try server(), player = player(server, at: address.url)
+        let server = server(), player = player(server, at: address.url)
         player.serverPatience = .milliseconds(50)
         mood.withLock { $0 = .silent }
         await player.play(books[0])
@@ -501,7 +501,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let silent = try SilentAddress()
         defer { silent.close() }
-        let server = try server(), player = player(server, at: silent.url)
+        let server = server(), player = player(server, at: silent.url)
         player.serverPatience = .milliseconds(50)
         await player.play(books[0])
 
@@ -531,7 +531,7 @@ import Testing
 
     @Test func aSessionWithoutAudioIsClosed() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let server = try server(), player = player(server)
+        let server = server(), player = player(server)
         mood.withLock { $0 = .withoutAudio }
         await player.play(books[0])
         #expect(player.loaded == nil)
@@ -548,7 +548,7 @@ import Testing
         let download = DownloadManager.Download(entry: MediaEntry(item: books[0], episode: nil), chapters: [], duration: 120, folder: "book", tracks: [track])
         try FileManager.default.createDirectory(at: device, withIntermediateDirectories: true)
         try JSONEncoder().encode([download]).write(to: device.appending(path: "downloads.json"))
-        let player = player(try server(), downloads: device)
+        let player = player(server(), downloads: device)
         await player.play(books[0])
         #expect(player.downloads.state(of: download.id) != .none)
 
@@ -572,7 +572,7 @@ import Testing
         try DownloadManager.storeSilence(for: [books[0]], in: device)
         let silent = try SilentAddress()
         defer { silent.close() }
-        let server = try server(), player = player(server, at: silent.url, downloads: device)
+        let server = server(), player = player(server, at: silent.url, downloads: device)
         await player.play(books[0])
         try await until("the download plays") { player.currentTime > 5.2 }
 

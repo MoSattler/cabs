@@ -66,7 +66,7 @@ Playback & progress:
 
 - `POST /api/items/:id/play[/:episodeId]` → playback session (tracks, chapters, start time)
 - `POST /api/session/:id/sync` every ~15 s, on pause and on a move while paused · `POST /api/session/:id/close`, with a position only if the server hasn't heard it
-- `HEAD /api/session/:id` when a stream fails, and every 3 seconds while it has no audio: once the server can be reached again, the audio is fetched from the same place, in a new session if the server no longer has the old one (it restarted, or 36 hours went by)
+- `HEAD /api/session/:id` when a stream fails, and every 3 seconds while it has no audio: once the server can be reached again, the audio is fetched from the same place, in a new session if the server no longer has the old one (it restarted, or 36 hours went by). If the server answers all along, it's fetched again after about 36 seconds in which nothing more came
 - `GET /api/me/progress/:id[/:episodeId]` for what is paused here, on Play and on each refresh: listened to elsewhere since?
 - Without a session (started offline, or the server took over 3 seconds to answer) or when it no longer has ours: `POST /api/session/local`, just as often, with one id for as long as the item stays in the player
 - `PATCH /api/me/progress/:id[/:episodeId]` for mark finished / reset · `POST /api/me/item/:id/bookmark`

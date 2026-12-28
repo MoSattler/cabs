@@ -694,16 +694,23 @@ public final class Player {
     /// Asks the server about the session for as long as the audio is late. The server forgets its
     /// sessions when it restarts, and drops one that wasn't used for 36 hours. AVPlayer doesn't
     /// notice; and when it can't reach the server, it tries once more half a minute later, or runs
-    /// on in silence. So the audio is fetched again as soon as the server answers.
+    /// on in silence. So the audio is fetched again as soon as the server answers. If the server was
+    /// away only for a moment, AVPlayer may have given up as well: then nothing more of a file that
+    /// it had opened has come after that half minute.
     private func waitForAudio() async {
+        var fetched: [NSValue] = [], quiet = 0
         while !hasDownloadToMoveTo, (try? await Task.sleep(for: serverPatience)) != nil, isBuffering, let session = streamed {
             let isThere = try? await client.hasSession(session.id)
             guard !Task.isCancelled, isBuffering else { continue }
+            let before = fetched
+            fetched = avPlayer.currentItem?.loadedTimeRanges ?? []
+            quiet = fetched.isEmpty || fetched != before ? 0 : quiet + 1
             switch isThere {
             case nil: emptyQueue()
             case false: await replace(session)
-            default: if trackOfItem.isEmpty { reload() }
+            default: if trackOfItem.isEmpty || quiet > 10 { reload() } else { continue }
             }
+            quiet = 0
         }
     }
 

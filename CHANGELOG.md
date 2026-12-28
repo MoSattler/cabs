@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.5](https://github.com/MoSattler/cabs/compare/v1.10.4...v1.10.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* Books and episodes that aren't downloaded no longer end early when your connection is slow or gone ([#74](https://github.com/MoSattler/cabs/issues/74)) ([72aceb2](https://github.com/MoSattler/cabs/commit/72aceb2e2714eff02ad92a29e420479536785060))
+* Books and episodes that aren't downloaded no longer stay silent after your server was away for a moment ([#72](https://github.com/MoSattler/cabs/issues/72)) ([52cd7f5](https://github.com/MoSattler/cabs/commit/52cd7f5c739713f0f9e30cf3f2ce6993b32f8e17))
+
 ## [1.10.4](https://github.com/MoSattler/cabs/compare/v1.10.3...v1.10.4) (2026-12-27)
 
 

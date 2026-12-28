@@ -167,8 +167,12 @@ Moved during that time to a place it hadn't fetched, it either waits, and asks a
 says that it plays (`.playing`) while its clock runs on without a sound, at about three quarters of
 the speed. Then it asks every half second, so the audio is there soon after the server is, but
 starts wherever the clock is by then: after 60 s without a connection, 45 s of a book were left out.
-All that time `AVPlayerItem.isPlaybackBufferEmpty` is true. It never was in about 1,900 checks while
-there was sound, with files on the device, streams and a converted one.
+If the clock gets to the end of the file, and about 1.5 s past it, AVPlayer says that it has played
+the file to its end (`didPlayToEndTimeNotification`) and goes on with the next. All that time
+`AVPlayerItem.isPlaybackBufferEmpty` is true. It never was in about 1,900 checks while there was
+sound, with files on the device, streams and a converted one, but it was at 6 of 177 real ends, where
+the last of the audio had come just in time. A WAV that comes more slowly than it plays also runs on
+without a sound, and nothing says so.
 
 If the address refuses (404, 503) or can't be reached for only a second or two, just as AVPlayer asks
 for a place it hasn't fetched, AVPlayer mostly goes on within 5 s. Now and then it has given up all
@@ -184,11 +188,12 @@ that time. Audio that comes too late, because the clock has run on past it, does
 ranges. But AVPlayer can't play it any more either.
 
 So a stream never played again after a restart of the server or a minute without a connection, and
-said nothing. Now playing with an empty buffer counts as waiting, and the server is asked about the
-session for as long as a stream has no audio. When it answers after it didn't, the audio is fetched
-again from the same place, in a new session if the old one is gone. When it answers all along, that
-happens once nothing more of an opened file has come for eleven answers in a row. That takes about
-36 s, so AVPlayer's own second attempt comes first.
+said nothing. Now playing with an empty buffer counts as waiting: the place stands still, and if
+AVPlayer gets to the end of the file like that, with more than half a second left after the place, it
+isn't the end. The server is asked about the session for as long as a stream has no audio. When it
+answers after it didn't, the audio is fetched again from the same place, in a new session if the old
+one is gone. When it answers all along, that happens once nothing more of an opened file has come for
+eleven answers in a row. That takes about 36 s, so AVPlayer's own second attempt comes first.
 
 ## Proposed upstream reports
 

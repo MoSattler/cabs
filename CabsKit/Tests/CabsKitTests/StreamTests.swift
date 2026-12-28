@@ -399,6 +399,40 @@ import Testing
         await player.stop()
     }
 
+    /// In silence AVPlayer's clock runs on to the end of the file too. That finishes nothing, and the
+    /// next file doesn't start: once there is audio, it goes on from its place, and to the real end.
+    @Test(arguments: [58.0, 118]) func silenceEndsNothing(_ place: Double) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let address = try SilentAddress(), ready = OSAllocatedUnfairLock<Int?>(initialState: 40)
+        defer { address.close() }
+        address.send(try Data(contentsOf: TestMP3.file(seconds: 60, frames: []))) { request in
+            ready.withLock(\.self) ?? (request.contains("bytes=0-") ? 40 : nil)
+        }
+        let server = try server(), player = player(server, at: address.url)
+        player.serverPatience = .seconds(1)
+        await player.play(books[0], from: place - 50)
+        try await until("it plays") { player.currentTime > place - 49.8 }
+
+        ready.withLock { $0 = nil }
+        await player.seek(to: place)
+        let questions = asked(server).count
+        try await until("AVPlayer says that it's at the end, or waits", within: 20) { player.avPlayer.items().isEmpty || asked(server).count > questions + 7 }
+        #expect(player.isBuffering)
+        let stopped = player.currentTime
+        #expect((place..<place + 1.5).contains(stopped))
+
+        ready.withLock { $0 = 60 }
+        try await plays(player, from: stopped)
+        #expect(player.queue.entries.count == 1)
+        if place < 60 {
+            try await until("the next file plays") { player.currentTime > 60.2 }
+        } else {
+            try await until("it ends") { player.queue.entries.isEmpty }
+        }
+        #expect(player.errorMessage == nil)
+        await player.stop()
+    }
+
     /// As long as more of the audio comes, however slowly, it isn't fetched again.
     @Test func aSlowStreamIsLeftAlone() async throws {
         defer { try? FileManager.default.removeItem(at: root) }

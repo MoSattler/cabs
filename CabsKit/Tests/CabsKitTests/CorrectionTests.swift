@@ -13,7 +13,7 @@ extension LibraryItem {
 /// What is corrected on the server (titles, covers, chapters) reaches everything this device
 /// keeps of it. The server has a book in three files and a podcast with two episodes.
 @MainActor
-@Suite struct CorrectionTests {
+@Suite(.takingTurns) struct CorrectionTests {
     let book = try! Fixture.decode(LibraryItem.self, "book-expanded") // Pride and Prejudice, 3 chapters
     let show = try! Fixture.decode(LibraryItem.self, "podcast-expanded") // Signal and Noise, 2 episodes
     /// The server's answers, by path.
@@ -40,7 +40,9 @@ extension LibraryItem {
         listed["media"] = media
         answer(showsPath, ["results": [listed], "total": 1])
         answer(bookPath, try JSONSerialization.jsonObject(with: Fixture.data("book-expanded")))
-        answer("\(bookPath)/play", try JSONSerialization.jsonObject(with: Fixture.data("play-session")))
+        let session = try JSONSerialization.jsonObject(with: Fixture.data("play-session")) as! [String: Any]
+        answer("\(bookPath)/play", session)
+        answer("api/session/\(session["id"]!)", session)
         answer("api/me", ["mediaProgress": []])
         answer("api/authorize", ["user": ["permissions": ["download": true]]])
     }

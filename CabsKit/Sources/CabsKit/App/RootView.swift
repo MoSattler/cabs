@@ -102,6 +102,9 @@ struct MainTabView: View {
         }
         .task { await session.refresh() }
         .onComingToFront { await session.refresh() }
+        #if os(iOS)
+        .onLeavingFront { await session.sendQueue() }
+        #endif
         .alert("Can't play this", isPresented: Binding(get: { player.errorMessage != nil }, set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

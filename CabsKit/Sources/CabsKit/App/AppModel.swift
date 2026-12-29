@@ -53,10 +53,12 @@ public final class AppModel {
         phase = .signedOut(notice: nil)
     }
 
-    /// Stops playback and tells the server where, before the Mac app quits.
+    /// Stops playback and tells the server where, and what was changed in the Queue, before the Mac
+    /// app quits.
     public func stopPlayback() async {
         guard case .signedIn(let session) = phase else { return }
         await session.player.stop()
+        await session.sendQueue()
     }
 
     private func makeSession(_ credentials: Credentials) -> Session {

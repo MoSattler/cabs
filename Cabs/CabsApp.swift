@@ -34,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// Quits once the server knows where playback stopped, or after three seconds if it doesn't answer.
+    /// Quits once the server knows where playback stopped and what is in the Queue, or after three
+    /// seconds if it doesn't answer.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await app.stopPlayback()

@@ -26,6 +26,7 @@ here and reported upstream instead of being patched over in the app.
 | Notice that what is paused here was listened to elsewhere: its progress, asked for on Play and on each refresh | API reference, "Get a Media Progress"; the official apps ask on Play too |
 | Offline listening sent as a session with `POST /api/session/local` | API reference, "Sync a Local Session" |
 | Take a started item off the Queue everywhere, and put it back: `remove-from-continue-listening`, and `hideFromContinueListening` in `PATCH /api/me/progress/<item>` | API reference, "Remove an Item From Continue Listening", "Create/Update Media Progress" |
+| The same Queue on every device of an account: a playlist in each library, with the places of its entries in the description | API reference, "Get a Library's User Playlists", "Get a Playlist", "Create a Playlist", "Add an Item to a Playlist", "Remove an Item From a Playlist", "Update a Playlist" |
 | Bookmarks | API reference, "Create a Bookmark", "Remove a Bookmark" |
 | Unsubscribe: `DELETE /api/items/<item>`, with `hard=1` to delete the files too, after checking `permissions.delete` | API reference, "Delete a Library Item" |
 | Notice a book or episode removed from the server: 404 from `GET /api/items/<item>` or `GET /api/podcasts/<item>/episode/<episode>` | API reference, "Get a Library Item", "Get a Podcast Episode" |
@@ -94,6 +95,16 @@ Checked against Audiobookshelf 2.38.0.
    episode arriving, or after 10 minutes without it arriving ("Your server hasn't fetched this
    episode yet."). Reported as [#5802](https://github.com/advplyr/audiobookshelf/issues/5802). Up to 1.5.0 it read the stale list as "done": the episode was reported as
    failed, and when it arrived it went to the Inbox instead of the Queue.
+10. **`PATCH /api/playlists/<id>`** (`PlaylistController.update`). The reference calls `items` "the
+   items in the playlist". They only set the order:
+   - With more or fewer entries than the playlist has, the server answers 400. By then it has
+     saved the new `description`.
+   - With a wrong entry among them it answers 200, and the one that is missing goes to the top.
+
+   So Cabs adds and removes entries one by one, sets the order last, and looks at the answer. It
+   doesn't use `batch/add` and `batch/remove`: in the code, the first runs into an error it doesn't
+   catch when an episode is gone, and the second leaves gaps in the server's own numbering, so what
+   is added later can end up in the wrong place.
 
 ## Why Cabs has the server convert Ogg and Opus
 

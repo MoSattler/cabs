@@ -122,6 +122,27 @@ extension LiveServerTests {
         try await client.removePlaylists(in: library)
     }
 
+    /// A playlist tells the Queue as much about a book or an episode as asking for each of them.
+    @Test func aPlaylistHasAllTheQueueShows() async throws {
+        let client = try await signedIn()
+        try await client.removeQueue()
+        for library in try await client.libraries() {
+            var asked: [ProgressKey: MediaDetails] = [:]
+            for item in try await client.allItems(in: library.id) {
+                let full = try await client.item(item.id)
+                let all = library.mediaType == .book ? [MediaDetails(item: full, episode: nil)] : full.media.episodes?.map { MediaDetails(item: item, episode: $0) }
+                for details in all ?? [] { asked[details.entry.id] = details }
+            }
+            let playlist = try await client.createPlaylist(in: library.id, name: "Cabs Queue", description: "1", of: Array(asked.keys))
+
+            #expect(playlist.items.count == asked.count)
+            for item in playlist.items {
+                #expect(MediaDetails(item: item.libraryItem, episode: item.episode) == asked[item.key])
+            }
+        }
+        try await client.removeQueue()
+    }
+
     /// A book that is taken off the server leaves its playlists. The numbers in the description stay.
     @Test func whatIsRemovedFromTheServerLeavesItsPlaylists() async throws {
         let client = try await signedIn()
@@ -154,5 +175,10 @@ extension APIClient {
         for playlist in try await playlists(in: libraryID) where playlist.name == "Cabs Queue" {
             _ = try await send("api/playlists/\(playlist.id)", method: "DELETE")
         }
+    }
+
+    /// Takes the Queue that a test left behind off the server.
+    func removeQueue() async throws {
+        for library in try await libraries() { try await removePlaylists(in: library.id) }
     }
 }

@@ -27,7 +27,7 @@ public struct MediaEntry: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// A book or an episode as the server has it now: its entry, and its chapters.
-struct MediaDetails: Sendable {
+struct MediaDetails: Sendable, Equatable {
     let entry: MediaEntry
     private let chapters: [Chapter]
     private let fileLengths: [Double]
@@ -46,22 +46,39 @@ struct MediaDetails: Sendable {
 }
 
 /// The ordered list of what plays next. The first entry is what's playing (or plays next).
-/// Stored on this device, one file per account: Audiobookshelf playlists belong to a single
-/// library, so they can't hold books and episodes together.
+/// It is the same on every device of the account: `Session.syncQueue` brings it together with the
+/// one on the server (`ServerQueue`). Stored on this device too, one file per account, so it is
+/// there and can be changed without a connection.
 @MainActor
 @Observable
 public final class QueueStore {
     public enum Position { case next, last }
 
     public private(set) var entries: [MediaEntry] = []
-    /// Called after every change (the session keeps the Queue's entries downloaded).
+    /// The server's Queue as this device last read or wrote it; nil before the first sync. What
+    /// `entries` has differently still has to be sent.
+    private(set) var synced: [ProgressKey]?
+    /// The playlist with each library's part of the Queue, by library, as far as it is known.
+    private(set) var playlists: [String: String] = [:]
+    /// Called after every change made here (the session keeps the Queue's entries downloaded, and
+    /// tells the server).
     @ObservationIgnored var onChange: (() -> Void)?
     private let fileURL: URL?
+
+    private struct Stored: Codable {
+        var entries: [MediaEntry]
+        var synced: [ProgressKey]?
+        var playlists: [String: String]
+    }
 
     /// `fileURL` nil keeps the queue in memory only (tests, previews).
     public init(fileURL: URL?) {
         self.fileURL = fileURL
-        if let fileURL, let data = try? Data(contentsOf: fileURL) {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
+        if let stored = try? JSONDecoder().decode(Stored.self, from: data) {
+            (entries, synced, playlists) = (stored.entries, stored.synced, stored.playlists)
+        } else {
+            // Up to 1.10.5 the file was the entries alone.
             entries = (try? JSONDecoder().decode([MediaEntry].self, from: data)) ?? []
         }
     }
@@ -89,16 +106,6 @@ public final class QueueStore {
         save()
     }
 
-    /// What is in progress on the server belongs in the Queue. Those not yet here go to the
-    /// top in the order given, below `playing` (the entry loaded in the player) if that is first.
-    func add(inProgress arrivals: [MediaEntry], playing: ProgressKey?) {
-        var seen = Set(entries.map(\.id))
-        let missing = arrivals.filter { seen.insert($0.id).inserted }
-        guard !missing.isEmpty else { return }
-        entries.insert(contentsOf: missing, at: playing != nil && entries.first?.id == playing ? 1 : 0)
-        save()
-    }
-
     /// Playing something from anywhere puts it at the top.
     func moveToTop(_ item: LibraryItem, episode: Episode?) {
         add(item, episode: episode, at: .next)
@@ -122,19 +129,35 @@ public final class QueueStore {
         save()
     }
 
-    /// Drops entries finished or removed anywhere (another device, the web app).
-    func removePutAway(_ progress: [ProgressKey: MediaProgress]) {
-        let before = entries.count
-        entries.removeAll { progress[$0.id]?.isPutAway == true }
-        if entries.count != before { save() }
+    // MARK: Syncing
+
+    /// Whether the server doesn't know yet what was changed here.
+    var hasNews: Bool { entries.map(\.id) != synced }
+
+    /// Whether it was taken off here since the server's Queue was last read or written.
+    func isTakenOff(_ id: ProgressKey) -> Bool {
+        synced?.contains(id) == true && !contains(id)
+    }
+
+    /// What a sync came to: the Queue, and with it the server's as it is known now. Nothing was
+    /// changed here by that, so `onChange` isn't called.
+    func take(_ merged: [MediaEntry], synced: [ProgressKey], playlists: [String: String]) {
+        guard (merged, synced, playlists) != (entries, self.synced, self.playlists) else { return }
+        if merged != entries { entries = merged }
+        (self.synced, self.playlists) = (synced, playlists)
+        store()
     }
 
     private func save() {
         onChange?()
+        store()
+    }
+
+    private func store() {
         guard let fileURL else { return }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
+            try JSONEncoder().encode(Stored(entries: entries, synced: synced, playlists: playlists)).write(to: fileURL, options: .atomic)
         } catch {
             // The queue still works for this launch; the next change tries again.
         }
@@ -147,7 +170,7 @@ extension LibraryItem {
         let media = Media(
             metadata: media.metadata, coverPath: media.coverPath, duration: media.duration,
             numChapters: media.chapters?.count ?? media.numChapters,
-            numEpisodes: media.episodes?.count ?? media.numEpisodes,
+            numEpisodes: nil, // in a playlist the server says 0
             chapters: nil, episodes: nil, tracks: nil
         )
         return LibraryItem(id: id, libraryId: libraryId, mediaType: mediaType, addedAt: addedAt, updatedAt: updatedAt, media: media, recentEpisode: nil)

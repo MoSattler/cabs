@@ -41,7 +41,7 @@ import Testing
         #expect(queue.entries[0].item.media.episodes == nil, "stored without the episode list")
     }
 
-    @Test func moveRemoveAndFinished() {
+    @Test func moveAndRemove() {
         let queue = QueueStore(fileURL: nil)
         for book in books { queue.add(book, at: .last) }
         queue.move(fromOffsets: [3], toOffset: 0)
@@ -49,10 +49,6 @@ import Testing
         queue.remove(queue.entries[0].id)
         queue.remove(queue.entries[0].id)
         #expect(titles(queue) == ["A Study in Scarlet", "Moby-Dick"])
-
-        let finished = try! Fixture.decode(MediaProgress.self, "finished-progress", replacing: books[1].id)
-        queue.removePutAway([finished.key: finished])
-        #expect(titles(queue) == ["Moby-Dick"])
     }
 
     /// Queuing a book heard to the end starts it over, so all of it is left, not "0s".
@@ -71,25 +67,6 @@ import Testing
         let unheard = try Fixture.progress(itemID: books[0].id, duration: 0, currentTime: 0, isFinished: true)
         #expect(remaining(after: unheard) == 135)
         #expect(remaining(after: nil) == 135)
-    }
-
-    @Test func whatIsInProgressJoinsAtTheTop() {
-        let queue = QueueStore(fileURL: nil)
-        queue.add(books[0], at: .last) // loaded in the player
-        queue.add(books[1], at: .last)
-        let playing = queue.entries[0].id
-        // Moby-Dick and Frankenstein are new here; A Study in Scarlet is already queued.
-        let arrivals = [books[2], books[1], books[3]].map { MediaEntry(item: $0, episode: nil) }
-
-        queue.add(inProgress: arrivals, playing: playing)
-        #expect(titles(queue) == ["Pride and Prejudice", "Moby-Dick", "Frankenstein", "A Study in Scarlet"], "below what's playing, in the order given")
-        queue.add(inProgress: arrivals, playing: playing)
-        #expect(queue.entries.count == 4, "nothing twice")
-
-        let idle = QueueStore(fileURL: nil)
-        idle.add(books[0], at: .last)
-        idle.add(inProgress: [MediaEntry(item: books[2], episode: nil)], playing: nil)
-        #expect(titles(idle) == ["Moby-Dick", "Pride and Prejudice"], "nothing loaded: the top")
     }
 
     @Test func tellsWhenItChanges() {
@@ -114,16 +91,30 @@ import Testing
         let relaunched = QueueStore(fileURL: file)
         #expect(relaunched.entries == queue.entries)
         #expect(relaunched.entries.map(\.title) == ["Moby-Dick", "Ep. 87: Why Bridges Hum"])
+        #expect(relaunched.hasNews, "the server hasn't heard of it")
+
+        relaunched.take([relaunched.entries[1]], synced: queue.entries.map(\.id), playlists: ["library": "playlist"])
+        let again = QueueStore(fileURL: file)
+        #expect(titles(again) == ["Ep. 87: Why Bridges Hum"])
+        #expect(again.isTakenOff(ProgressKey(itemID: books[2].id)) && again.hasNews)
+        #expect(again.playlists == ["library": "playlist"])
+    }
+
+    /// Up to 1.10.5 the file had the entries alone.
+    @Test func theQueueOfAnOlderVersionIsKept() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "cabs-queue-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let entries = [MediaEntry(item: books[2], episode: nil), MediaEntry(item: podcast, episode: podcast.media.episodes?.first)]
+        try JSONEncoder().encode(entries).write(to: file)
+
+        let queue = QueueStore(fileURL: file)
+        #expect(queue.entries == entries)
+        #expect(queue.synced == nil && queue.playlists.isEmpty)
+        #expect(!queue.isTakenOff(entries[0].id) && queue.hasNews)
     }
 }
 
 extension Fixture {
-    /// A finished-progress record for `itemID`.
-    static func decode(_ type: MediaProgress.Type, _ name: String, replacing itemID: String) throws -> MediaProgress {
-        let json = #"{"id":"progress-\#(itemID)","libraryItemId":"\#(itemID)","episodeId":null,"duration":50,"progress":1,"currentTime":50,"isFinished":true}"#
-        return try JSONDecoder().decode(MediaProgress.self, from: Data(json.utf8))
-    }
-
     /// A progress record for `itemID` as the server sends it.
     static func progress(itemID: String, duration: Double, currentTime: Double, isFinished: Bool) throws -> MediaProgress {
         let fraction = isFinished ? 1 : (duration > 0 ? currentTime / duration : 0)
@@ -135,39 +126,17 @@ extension Fixture {
 /// The server owns progress; the Queue follows it.
 @MainActor
 @Suite struct QueueSyncTests {
-    /// An account 60 s into Pride and Prejudice (the "me" fixture). `hidden` is set once that
-    /// book has been removed from Continue Listening. Every book and episode is on the server
-    /// except those with an id in `removed`.
-    private func server(hidden: Flag = Flag(), removed: [String] = []) -> StubServer {
-        StubServer { request in
-            switch request.url!.path() {
-            case let path where path.hasPrefix("/api/items/") || path.hasPrefix("/api/podcasts/"):
-                return removed.contains { path.hasSuffix("/\($0)") } ? (404, Data()) : (200, Data())
-            case "/api/me":
-                var me = try JSONSerialization.jsonObject(with: Fixture.data("me")) as! [String: Any]
-                var progress = me["mediaProgress"] as! [[String: Any]]
-                progress[0]["hideFromContinueListening"] = hidden.isSet
-                me["mediaProgress"] = progress
-                return (200, StubServer.json(me))
-            case "/api/me/items-in-progress":
-                let page = try JSONSerialization.jsonObject(with: Fixture.data("items-page")) as! [String: Any]
-                return (200, StubServer.json(["libraryItems": [(page["results"] as! [[String: Any]])[0]]]))
-            case let path where path.hasSuffix("/remove-from-continue-listening"):
-                hidden.set()
-                return (200, try Fixture.data("me"))
-            default:
-                return (404, Data())
-            }
-        }
-    }
+    let server = AccountServer()
+    let books = Fixture.entries // Pride, Study, Moby, Frankenstein, and two episodes
+    private var pride: ProgressKey { books[0].id }
 
     private func session(_ server: StubServer) -> Session {
         Session(client: APIClient(credentials: server.credentials(), store: InMemoryCredentialStore(), transport: server.transport), storage: .temporary)
     }
 
     @Test func whatIsInProgressOnTheServerIsInTheQueue() async {
-        let server = server()
-        let session = session(server)
+        server.change(pride) { $0.time = 25 }
+        let stub = server.stub(), session = session(stub)
         #expect(session.queue.entries.isEmpty)
 
         let progress = await session.syncQueue()
@@ -176,21 +145,20 @@ extension Fixture {
 
         // Already there: the server isn't asked for the list again.
         await session.syncQueue()
-        let listRequests = server.requests(to: "/api/me/items-in-progress")
+        let listRequests = stub.requests(to: "/api/me/items-in-progress")
         #expect(listRequests.count == 1)
         #expect(listRequests.first?.url?.query() == "limit=1")
     }
 
     @Test func removingFromTheQueueTellsTheServer() async throws {
-        let server = server()
-        let session = session(server)
+        server.change(pride) { $0.time = 25 }
+        let session = session(server.stub())
         await session.syncQueue()
-        let key = try #require(session.queue.entries.first?.id)
-        let progressID = try #require(try Fixture.decode(MePayload.self, "me").mediaProgress.first?.id)
 
-        await session.player.removeFromQueue(key).value
+        await session.player.removeFromQueue(pride).value
         #expect(session.queue.entries.isEmpty)
-        #expect(server.requests(to: "/api/me/progress/\(progressID)/remove-from-continue-listening").count == 1)
+        #expect(server[pride]?.isHidden == true)
+        #expect(server[pride]?.time == 25)
 
         // The server no longer counts it as in progress, so it stays out.
         await session.syncQueue()
@@ -198,89 +166,63 @@ extension Fixture {
     }
 
     @Test func markingAsPlayedTellsTheServerItIsFinished() async throws {
-        let server = server()
-        let session = session(server)
+        server.change(pride) { $0.time = 25 }
+        let session = session(server.stub())
         await session.syncQueue()
-        let key = try #require(session.queue.entries.first?.id)
 
-        await session.player.markPlayed(key).value
+        await session.player.markPlayed(pride).value
         #expect(session.queue.entries.isEmpty)
-        let request = try #require(server.requests(to: "/api/me/progress/\(key.itemID)").first)
-        #expect(request.httpMethod == "PATCH")
-        #expect(request.jsonBody?["isFinished"] as? Bool == true)
+        #expect(server[pride]?.isFinished == true)
     }
 
     /// Something heard to the end can be queued again. The server is told it is unfinished,
     /// and until it knows, a sync leaves it in the Queue although the server calls it finished.
     @Test func queuingSomethingPlayedAgainTellsTheServer() async throws {
-        let pride = try Fixture.decode(ItemsPage.self, "items-page").results[0]
-        let key = ProgressKey(itemID: pride.id)
-        let reopened = Flag(), down = Flag()
-        let server = StubServer { request in
-            var record = (try JSONSerialization.jsonObject(with: Fixture.data("me")) as! [String: Any])["mediaProgress"] as! [[String: Any]]
-            record[0]["isFinished"] = !reopened.isSet
-            switch (request.httpMethod ?? "GET", request.url!.path()) {
-            case ("GET", "/api/me"): return (200, StubServer.json(["mediaProgress": record]))
-            case ("GET", "/api/items/\(pride.id)"): return (200, Data())
-            case (_, "/api/me/progress/\(pride.id)") where down.isSet: return (503, Data())
-            case ("GET", "/api/me/progress/\(pride.id)"): return (200, StubServer.json(record[0]))
-            case ("PATCH", "/api/me/progress/\(pride.id)"):
-                reopened.set()
-                return (200, Data())
-            default: return (404, Data())
-            }
-        }
-        let session = session(server)
+        server.change(pride) { $0.time = 60; $0.isFinished = true }
+        let down = Flag()
+        let session = session(server.stub { down.isSet && $0.url?.path().hasPrefix("/api/me/progress") == true ? .request : nil })
 
         // The server can't be reached: the entry waits in the Queue.
         down.set()
-        await session.player.enqueue(MediaEntry(item: pride, episode: nil), at: .last).value
+        await session.player.enqueue(books[0], at: .last).value
         await session.syncQueue()
-        #expect(session.queue.contains(key))
-        #expect(session.player.reopening == [key])
+        #expect(session.queue.contains(pride))
+        #expect(session.player.reopening == [pride])
 
         // The next sync tells it, and from then on the server's word counts again.
         down.clear()
         await session.syncQueue()
-        let update = try #require(server.requests(to: "/api/me/progress/\(pride.id)").last)
-        #expect(update.httpMethod == "PATCH")
-        #expect(update.jsonBody?["isFinished"] as? Bool == false)
-        #expect(session.queue.contains(key))
+        #expect(server[pride]?.isFinished == false)
+        #expect(session.queue.contains(pride))
         #expect(session.player.reopening.isEmpty)
     }
 
     /// Queuing what was never finished changes nothing on the server.
     @Test func queuingSomethingUnfinishedLeavesTheServerAlone() async throws {
-        let server = server()
-        let session = session(server)
-        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
+        let stub = server.stub(), session = session(stub)
 
-        await session.player.enqueue(MediaEntry(item: moby, episode: nil), at: .last).value
-        #expect(session.queue.contains(ProgressKey(itemID: moby.id)))
+        await session.player.enqueue(books[2], at: .last).value
+        #expect(session.queue.contains(books[2].id))
         #expect(session.player.reopening.isEmpty)
-        #expect(server.requests.allSatisfy { $0.httpMethod != "PATCH" })
+        #expect(stub.requests.allSatisfy { $0.httpMethod != "PATCH" })
     }
 
     /// A sync or refresh asked for while one runs waits for it instead of asking the server
     /// again; the next one, once it is done, asks again.
     @Test func overlappingRefreshesShareOneRun() async throws {
-        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
-        let server = server()
-        let session = session(server)
-        session.queue.add(moby, at: .last)
+        let stub = server.stub(), session = session(stub)
 
         async let first = session.syncQueue()
         async let second = session.syncQueue()
         let (a, b) = await (first, second)
         #expect(a != nil && a == b)
-        #expect(server.requests(to: "/api/me").count == 1)
-        #expect(server.requests(to: "/api/items/\(moby.id)").count == 1)
+        #expect(stub.requests(to: "/api/me").count == 1)
 
         async let third: Void = session.refresh()
         async let fourth: Void = session.refresh()
         _ = await (third, fourth)
-        #expect(server.requests(to: "/api/me").count == 2)
-        #expect(server.requests(to: "/api/libraries").count == 1)
+        #expect(stub.requests(to: "/api/me").count == 2)
+        #expect(stub.requests(to: "/api/libraries").count == 3, "for the Queue twice, for the Inbox once")
     }
 
     /// Episodes that arrive on the server while a refresh runs are looked for again after it: the
@@ -298,27 +240,24 @@ extension Fixture {
         let session = session(server)
 
         async let first: Void = session.refresh()
-        while server.requests(to: "/api/libraries").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        while server.requests(to: "/api/libraries").count < 2 { try await Task.sleep(for: .milliseconds(5)) }
         await session.fetcher.onArrival?()
-        #expect(server.requests(to: "/api/libraries").count == 2)
+        #expect(server.requests(to: "/api/libraries").count == 4, "each time for the Queue, and then for the Inbox")
         await first
     }
 
     /// The server owns what exists: what it no longer has leaves the Queue and the Inbox.
     @Test func whatTheServerNoLongerHasLeaves() async throws {
-        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
-        let show = try Fixture.decode(LibraryItem.self, "podcast-expanded")
-        let episodes = try #require(show.media.episodes)
-        let server = server(removed: [moby.id, episodes[0].id])
-        let session = session(server)
-        session.queue.add(moby, at: .last)
-        session.queue.add(show, episode: episodes[1], at: .last)
+        let session = session(server.stub())
+        for entry in [books[2], books[5]] { session.queue.add(entry.item, episode: entry.episode, at: .last) }
         session.inbox.file([], progress: [:], queue: session.queue)
-        session.inbox.file([(MediaEntry(item: show, episode: episodes[0]), 1)], progress: [:], queue: session.queue)
+        session.inbox.file([(books[4], 1)], progress: [:], queue: session.queue)
         #expect(session.inbox.entries.count == 1)
 
-        await session.syncQueue()
-        #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice", episodes[1].title])
+        server.lose(books[2].id)
+        server.lose(books[4].id)
+        await session.refresh()
+        #expect(session.queue.entries.map(\.title) == [books[5].title])
         #expect(session.inbox.entries.isEmpty)
     }
 
@@ -388,14 +327,12 @@ extension Fixture {
     }
 
     @Test func removingSomethingNeverStartedNeedsNoServer() async throws {
-        let server = server()
-        let session = session(server)
-        let moby = try Fixture.decode(ItemsPage.self, "items-page").results[2]
-        session.queue.add(moby, at: .last)
+        let stub = server.stub(), session = session(stub)
+        session.queue.add(books[2].item, at: .last)
 
-        await session.player.removeFromQueue(ProgressKey(itemID: moby.id)).value
+        await session.player.removeFromQueue(books[2].id).value
         #expect(session.queue.entries.isEmpty)
-        #expect(server.requests.allSatisfy { $0.url?.path().hasSuffix("/remove-from-continue-listening") == false })
+        #expect(stub.requests.allSatisfy { $0.url?.path().hasSuffix("/remove-from-continue-listening") == false })
     }
 }
 
@@ -410,6 +347,7 @@ extension LiveServerTests {
         let frankenstein = try #require(try await client.allItems(in: books.id).first { $0.title == "Frankenstein" })
         let key = ProgressKey(itemID: frankenstein.id)
         try await client.setProgress(itemID: frankenstein.id, currentTime: 20, duration: 60)
+        try await client.removeQueue()
 
         let session = Session(client: client, storage: .temporary), other = Session(client: client, storage: .temporary)
         await session.syncQueue()
@@ -428,11 +366,55 @@ extension LiveServerTests {
         await session.syncQueue()
         #expect(session.queue.contains(key), "queued again elsewhere: back")
         await session.player.removeFromQueue(key).value
+        await session.sendQueue()
 
         try await client.setProgress(itemID: frankenstein.id, currentTime: 25, duration: 60)
         await session.syncQueue()
         #expect(session.queue.contains(key), "listened to again: back")
         await session.player.removeFromQueue(key).value
+        for device in [session, other] { await device.end() }
+        try await client.removeQueue()
+    }
+
+    /// Books and episodes mixed, and changed on one device after the other.
+    @MainActor
+    @Test func theQueueIsTheSameOnTwoDevices() async throws {
+        let credentials = try await auth.login(server: config.url, username: config.username, password: config.password)
+        let client = APIClient(credentials: credentials, store: InMemoryCredentialStore(credentials))
+        try await client.removeQueue()
+        var books: [MediaEntry] = [], episodes: [MediaEntry] = []
+        for library in try await client.libraries() {
+            for item in try await client.allItems(in: library.id) {
+                if library.mediaType == .book { books.append(MediaEntry(item: item, episode: nil)) }
+                episodes += try await library.mediaType == .podcast ? client.item(item.id).media.episodes?.map { MediaEntry(item: item, episode: $0) } ?? [] : []
+            }
+        }
+        // Nothing is in progress, so the Queue is what is put in it.
+        for progress in try await client.mediaProgress().values where progress.isInProgress { try await client.removeFromContinueListening(progressID: progress.id) }
+        let phone = Session(client: client, storage: .temporary), mac = Session(client: client, storage: .temporary)
+
+        for entry in [episodes[0], episodes[1], books[0], episodes[2]] { await phone.player.enqueue(entry, at: .last).value }
+        await phone.sendQueue()
+        await mac.syncQueue()
+        #expect(mac.queue.entries.map(\.id) == [episodes[0], episodes[1], books[0], episodes[2]].map(\.id))
+
+        await mac.player.enqueue(books[1], at: .next).value
+        mac.queue.move(fromOffsets: [3], toOffset: 0)
+        await mac.player.removeFromQueue(episodes[1].id).value
+        await mac.sendQueue()
+        await phone.syncQueue()
+        #expect(phone.queue.entries.map(\.id) == [books[0], books[1], episodes[0], episodes[2]].map(\.id))
+        #expect(!phone.queue.hasNews && !mac.queue.hasNews)
+        let read = try await ServerQueue(from: client, known: [:])
+        #expect(read.addsUp && read.keys(last: []) == phone.queue.entries.map(\.id))
+
+        // As it was: no playlists, once the Queue is empty.
+        for entry in phone.queue.entries { phone.queue.remove(entry.id) }
+        await phone.sendQueue()
+        await mac.syncQueue()
+        #expect(mac.queue.entries.isEmpty)
+        #expect(try await ServerQueue(from: client, known: [:]).libraries.allSatisfy(\.playlists.isEmpty))
+        for device in [phone, mac] { await device.end() }
     }
 
     /// The server says which books and episodes it no longer has.
@@ -461,6 +443,7 @@ extension LiveServerTests {
         let oldest = try #require(try await client.item(show.id).media.episodes?.min { ($0.publishedAt ?? 0) < ($1.publishedAt ?? 0) })
         let entry = MediaEntry(item: show, episode: oldest)
         try await client.markFinished(entry.id)
+        try await client.removeQueue()
 
         let session = Session(client: client, storage: .temporary)
         await session.player.enqueue(entry, at: .last).value
@@ -472,6 +455,8 @@ extension LiveServerTests {
 
         // As it was: played.
         await session.player.markPlayed(entry.id).value
+        await session.end()
+        try await client.removeQueue()
     }
 
     /// The Queue and nothing else is kept on the device: entering the Queue downloads, leaving it
@@ -487,6 +472,7 @@ extension LiveServerTests {
         let moby = try #require(items.first { $0.title == "Moby-Dick" })
         let opus = try #require(items.first { $0.title == "The Time Machine" })
         let queued = ProgressKey(itemID: frankenstein.id), outside = ProgressKey(itemID: moby.id)
+        try await client.removeQueue()
 
         let session = Session(client: client, storage: .temporary)
         try await session.downloads.download(moby)
@@ -502,6 +488,7 @@ extension LiveServerTests {
         session.queue.remove(queued)
         #expect(session.downloads.state(of: queued) == .none, "left the Queue: its download goes with it")
         await session.end()
+        try await client.removeQueue()
     }
 
     /// Reordering the Queue so that another entry is first hands the player to that entry:

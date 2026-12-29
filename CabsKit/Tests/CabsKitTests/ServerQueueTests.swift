@@ -93,7 +93,7 @@ import Testing
         (here: "A C", last: "A B C", server: "A B C X", playing: "", queue: "A C X"), // B was taken off here
         (here: "D A B", last: "A B", server: "X A B", playing: "", queue: "D X A B"), // Play Next on both
         (here: "A B C D", last: "A B C", server: "A B", playing: "", queue: "A B D"), // what was above it has gone there
-        (here: "X A B", last: "A B", server: "A B X", playing: "", queue: "A B X"), // added on both: the place there
+        (here: "X A B", last: "A B", server: "A B X", playing: "", queue: "X A B"), // added on both: the place here
         (here: "C A B", last: "A B C", server: "A B", playing: "", queue: "A B"), // moved here, taken off there
         (here: "A B C", last: "A B C", server: "B C", playing: "A", queue: "A B C"), // plays here, taken off there
         (here: "A B C", last: "A B C", server: "B C A", playing: "A", queue: "A B C"), // plays here, moved there

@@ -1,100 +1,6 @@
 import Foundation
-import os
 import Testing
 @testable import CabsKit
-
-/// Stands in for the server and keeps one account's progress on it, by the rules read in
-/// Audiobookshelf 2.38.0 (`syncSession`, `closeSession`, `syncLocalSession`,
-/// `MediaProgress.applyProgressUpdate`).
-/// Every item is a minute long.
-final class AccountServer: Sendable {
-    struct Record {
-        var time = 0.0
-        var isFinished = false
-        /// Taken off Continue Listening.
-        var isHidden = false
-        /// When it last changed: by the server's clock, or, from a session recorded on a device,
-        /// by the device's.
-        var lastUpdate = 0.0
-    }
-
-    private let records = OSAllocatedUnfairLock(initialState: [String: Record]())
-    /// The server's clock, in milliseconds. It moves on by one with each change, so it is behind
-    /// the devices' clocks.
-    private let clock = OSAllocatedUnfairLock(initialState: Date().timeIntervalSince1970 * 1000)
-    /// While set, requests whose path ends in it get no answer. "" is all of them.
-    let silence = OSAllocatedUnfairLock<String?>(initialState: nil)
-    /// Since it was restarted, it knows none of the sessions it opened before.
-    let isRestarted = OSAllocatedUnfairLock(initialState: false)
-    private let page = try! Fixture.data("items-page")
-
-    subscript(_ item: LibraryItem) -> Record? { records.withLock { $0[item.id] } }
-
-    func change(_ id: String, at date: Double? = nil, _ change: @Sendable (inout Record) -> Void) {
-        let now = clock.withLock { $0 += 1; return $0 }
-        records.withLock { records in
-            change(&records[id, default: Record()])
-            records[id]?.lastUpdate = date ?? now
-        }
-    }
-
-    private func json(_ id: String, _ record: Record) -> [String: Any] {
-        [
-            "id": "progress-\(id)", "libraryItemId": id, "episodeId": NSNull(), "duration": 60, "progress": record.time / 60,
-            "currentTime": record.time, "isFinished": record.isFinished, "lastUpdate": record.lastUpdate, "hideFromContinueListening": record.isHidden,
-        ]
-    }
-
-    /// `date` comes with a session recorded on a device; what changed later than that stays.
-    private func reach(_ time: Double, in id: String, at date: Double? = nil) {
-        let record = self.records.withLock { $0[id] }
-        guard record?.time != time, date.map({ $0 >= record?.lastUpdate ?? 0 }) ?? true else { return }
-        change(id, at: date) { $0.time = time; $0.isFinished = 60 - time < 10; $0.isHidden = false }
-    }
-
-    func stub() -> StubServer {
-        StubServer { [self] request in
-            while let end = silence.withLock({ $0 }), request.url?.path().hasSuffix(end) == true { try await Task.sleep(for: .milliseconds(10)) }
-            let path = request.url?.pathComponents ?? [], body = request.jsonBody
-            let all = records.withLock { $0 }
-            switch (request.httpMethod, path.dropFirst(2).first, path.last) {
-            case (_, "me", "me"):
-                return (200, StubServer.json(["mediaProgress": all.map { json($0.key, $0.value) }]))
-            case (_, "me", "items-in-progress"):
-                let items = try JSONSerialization.jsonObject(with: page) as? [String: Any]
-                let started = (items?["results"] as? [[String: Any]])?.filter { all[$0["id"] as? String ?? ""].map { !$0.isFinished && $0.time > 0 } == true }
-                return (200, StubServer.json(["libraryItems": started ?? []]))
-            case (_, "me", "remove-from-continue-listening"):
-                change(String(path[4].dropFirst("progress-".count))) { $0.isHidden = true }
-                return (200, Data())
-            case ("PATCH", "me", let id?):
-                let isFinished = body?["isFinished"] as? Bool, isHidden = body?["hideFromContinueListening"] as? Bool
-                change(id) {
-                    if isFinished == false, $0.isFinished { $0.time = 0 }
-                    $0.isFinished = isFinished ?? $0.isFinished
-                    $0.isHidden = isHidden ?? $0.isHidden
-                }
-                return (200, Data())
-            case ("GET", "me", let id?):
-                return records.withLock { $0[id] }.map { (200, StubServer.json(json(id, $0))) } ?? (404, Data())
-            case (_, "items", "play"):
-                let record = all[path[3]] ?? Record()
-                return (200, StubServer.json([
-                    "id": path[3], "libraryItemId": path[3], "displayTitle": "A book", "duration": 60, "currentTime": record.isFinished ? 0 : record.time,
-                    "chapters": [], "audioTracks": [["index": 1, "startOffset": 0, "duration": 60]], "playMethod": 0,
-                ] as [String: Any]))
-            case (_, "session", let last):
-                let isLocal = last == "local"
-                guard isLocal || !isRestarted.withLock({ $0 }) else { return (404, Data()) }
-                let id = isLocal ? body?["libraryItemId"] as? String : path[3]
-                if let id, let time = body?["currentTime"] as? Double { reach(time, in: id, at: body?["updatedAt"] as? Double) }
-                return (200, Data())
-            default:
-                return (200, Data())
-            }
-        }
-    }
-}
 
 /// One account on two devices: what the Mac, with a book paused in its player, makes of what the
 /// iPhone does with that book.
@@ -117,8 +23,8 @@ final class AccountServer: Sendable {
         return player
     }
 
-    private func session() -> Session {
-        let stub = server.stub()
+    private func session(loses: @escaping @Sendable (URLRequest) -> AccountServer.Loss? = { _ in nil }) -> Session {
+        let stub = server.stub(loses: loses)
         return Session(client: APIClient(credentials: stub.credentials(), store: InMemoryCredentialStore(), transport: stub.transport), storage: .temporary)
     }
 
@@ -402,6 +308,7 @@ final class AccountServer: Sendable {
         if isLoaded { await mac.player.play(book, paused: true) }
 
         await phone.player.removeFromQueue(key).value
+        await phone.sendQueue()
         await mac.syncQueue()
         #expect(mac.queue.entries.isEmpty)
         #expect(mac.player.loaded == nil)
@@ -456,7 +363,7 @@ final class AccountServer: Sendable {
     /// still being opened, or was heard without a connection.
     @Test(arguments: [false, true]) func aSyncKeepsWhatWasPlayedSince(isOffline: Bool) async throws {
         server.change(book.id) { $0.time = 5; $0.isHidden = true }
-        let mac = session()
+        let mac = session { $0.url?.path().hasSuffix("/session/local") == true ? .request : nil }
         if isOffline {
             mac.queue.add(book, at: .last)
             mac.outbox.record(key, title: book.title, startTime: 5, currentTime: 9, duration: 60, listened: 4)
@@ -492,6 +399,31 @@ final class AccountServer: Sendable {
         #expect(mac.isPlaying)
         #expect((52...54).contains(mac.currentTime))
         #expect(mac.queue.contains(key))
+        await mac.stop()
+    }
+
+    /// Another entry is first on the iPhone, and the book is still in the Queue, or not. What plays
+    /// here goes on. What is paused makes way.
+    @Test(arguments: [false, true]) func thePlayerFollowsTheQueueOnlyWhilePaused(isBookQueued: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mac = try device("Mac", server.stub()), before = mac.queue.entries
+        await mac.play(book)
+        mac.queue.take(isBookQueued ? before.reversed() : [before[1]], synced: [], playlists: [:])
+
+        mac.followQueue(from: before.map(\.id))
+        try await moment()
+        #expect(mac.isPlaying && mac.currentKey == key)
+
+        mac.pause()
+        mac.followQueue(from: before.map(\.id))
+        if isBookQueued {
+            try await until { mac.currentKey == before[1].id && !mac.isLoading }
+            #expect(mac.queue.entries == before.reversed())
+        } else {
+            try await until { mac.loaded == nil }
+            #expect(mac.queue.entries == [before[1]])
+        }
+        #expect(!mac.isPlaying)
         await mac.stop()
     }
 

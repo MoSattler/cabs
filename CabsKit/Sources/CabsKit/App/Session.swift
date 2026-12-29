@@ -32,6 +32,10 @@ public final class Session: Identifiable {
     /// asking the server again.
     private var refreshing: Task<Void, Never>?
     private var syncing: Task<[ProgressKey: MediaProgress]?, Never>?
+    /// How long nothing has to change until a change counts as done: here, before the server hears
+    /// of it, and in the server's playlists, while another device is writing.
+    var pause: Duration = .seconds(2)
+    private var pausing: Task<Void, Never>?
 
     init(client: APIClient, storage: Storage) {
         self.client = client
@@ -71,8 +75,11 @@ public final class Session: Identifiable {
             await self?.refreshing?.value
             await self?.refresh()
         }
-        // Everything in the Queue is on the device, as in Castro.
-        queue.onChange = { [weak self] in self?.keepQueueDownloaded() }
+        // Everything in the Queue is on the device, as in Castro, and on the server.
+        queue.onChange = { [weak self] in
+            self?.keepQueueDownloaded()
+            self?.sendQueueAfterPause()
+        }
         // What the server no longer has leaves the Inbox too.
         player.onDrop = { [weak self] in self?.inbox.remove($0) }
         // A serial goes on: the episode after one finished in the Queue joins it.
@@ -82,7 +89,7 @@ public final class Session: Identifiable {
         keepQueueDownloaded()
     }
 
-    /// On launch and whenever the app comes to the front: sends what was listened to offline,
+    /// On launch and whenever the app comes to the front: brings the Queue in line with the server,
     /// then looks for new books and episodes. Offline, both simply wait for the next time.
     func refresh() async {
         // Alongside the rest, which doesn't depend on it.
@@ -90,38 +97,65 @@ public final class Session: Identifiable {
         if let refreshing { return await refreshing.value }
         let run = Task {
             defer { refreshing = nil }
-            await outbox.flush(client: client, deviceID: deviceID)
             guard let progress = await syncQueue() else { return }
+            await refreshEntries(inbox.entries)
             try? await inbox.refresh(client: client, queue: queue, progress: progress)
         }
         refreshing = run
         await run.value
     }
 
-    /// Brings the Queue in line with the server, which owns progress and what exists: what the
-    /// server no longer has leaves the Queue and the Inbox, the rest takes over its titles, covers
-    /// and chapters, what is finished or was removed elsewhere leaves, and what is in progress
-    /// (started here or anywhere else) is in the Queue.
-    /// What is paused in the player catches up with it too. Returns the server's progress, or nil
-    /// when it can't be reached.
+    /// Makes the Queue the same here and on the server, where the account's other devices find it:
+    /// reads it there, puts what was changed here on top, and writes back what is different. What
+    /// is finished or was removed elsewhere leaves, and what is in progress (started here or
+    /// anywhere else) is in the Queue. If the server has something else by then than what was read,
+    /// all of it starts over. What can't be sent waits for the next time.
+    /// What is paused in the player catches up with the server too. Returns the server's progress,
+    /// or nil when it can't be reached.
     @discardableResult
     func syncQueue() async -> [ProgressKey: MediaProgress]? {
         if let syncing { return await syncing.value }
         let run = Task { () -> [ProgressKey: MediaProgress]? in
             defer { syncing = nil }
-            await player.reopenQueued()
-            await player.catchUp()?.value
-            guard let progress = try? await outbox.refresh(client: client) else { return nil }
-            await refreshEntries()
-            // What was played or queued here is newer than that, until the server has heard of it.
-            queue.removePutAway(progress.filter { key, _ in
-                key != player.currentKey && key != player.loadingKey && !player.reopening.contains(key) && outbox.pending[key] == nil
-            })
-            let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) }
-            // The server's list is cut at `limit`, newest first; every unfinished record covers it.
-            if !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) {
-                let arrivals = items.map { MediaEntry(item: $0, episode: $0.recentEpisode) }.filter { missing.contains($0.id) }
-                queue.add(inProgress: arrivals, playing: player.currentKey)
+            var progress: [ProgressKey: MediaProgress]?, hasPaused = false, isRefused = false
+            do {
+                for _ in 1...3 {
+                    // The server hears what was listened to and queued again before it hears of the
+                    // Queue, and is asked for them the other way round. So nobody takes something
+                    // off the Queue as finished that was just put back in it.
+                    await outbox.flush(client: client, deviceID: deviceID)
+                    await player.reopenQueued()
+                    await player.catchUp()?.value
+                    let server = try await ServerQueue(from: client, known: queue.playlists)
+                    let listened = try await outbox.refresh(client: client)
+                    progress = listened
+                    if !server.addsUp, !hasPaused {
+                        hasPaused = true
+                        try await Task.sleep(for: pause)
+                        continue
+                    }
+                    // It may be gone from the server.
+                    if isRefused { await refreshEntries(queue.entries.filter { !server.contains($0.id) }) }
+                    let arrivals = await arrivals(listened, server)
+                    // Taken off here, what is in progress would come back.
+                    var told: Set<ProgressKey> = []
+                    while let left = listened.values.first(where: { $0.isInProgress && queue.isTakenOff($0.key) && !told.contains($0.key) }) {
+                        try await client.removeFromContinueListening(progressID: left.id)
+                        told.insert(left.key)
+                    }
+                    let merged = merge(server, progress: listened, arrivals: arrivals)
+                    await player.reopenQueued()
+                    if try await server.write(merged, with: client) {
+                        queue.take(queue.entries, synced: merged.map(\.id), playlists: queue.playlists)
+                        break
+                    }
+                    isRefused = true
+                }
+            } catch CabsError.network {
+                // No connection, say.
+            } catch {
+                // The server is there, but not with the Queue. The Inbox can do without it.
+                if progress == nil { progress = try? await outbox.refresh(client: client) }
             }
             return progress
         }
@@ -129,14 +163,63 @@ public final class Session: Identifiable {
         return await run.value
     }
 
-    /// Asks the server about every entry of the Queue and the Inbox at once. One it no longer has
-    /// leaves both, the others take over what it says. One it can't answer for stays as it is.
-    private func refreshEntries() async {
+    /// What is in progress, but not in the Queue here or on the server.
+    private func arrivals(_ progress: [ProgressKey: MediaProgress], _ server: ServerQueue) async -> [MediaEntry] {
+        let missing = Set(progress.values.filter(\.isInProgress).map(\.key)).filter { !queue.contains($0) && !queue.isTakenOff($0) && !server.contains($0) }
+        // The server's list is cut at `limit`, newest first; every unfinished record covers it.
+        guard !missing.isEmpty, let items = try? await client.itemsInProgress(limit: progress.values.count { !$0.isFinished }) else { return [] }
+        return items.map { MediaEntry(item: $0, episode: $0.recentEpisode) }.filter { missing.contains($0.id) }
+    }
+
+    /// Puts the server's Queue and what was changed here together. The Queue is that from then on,
+    /// with the titles, covers and chapters the server has now. Nothing in here waits, so nothing
+    /// can change meanwhile.
+    private func merge(_ server: ServerQueue, progress: [ProgressKey: MediaProgress], arrivals: [MediaEntry]) -> [MediaEntry] {
+        let here = queue.entries.map(\.id), there = server.keys(last: queue.synced ?? []), details = server.details
+        var keys = here.rebased(from: queue.synced, onto: there, playing: player.loadingKey ?? (player.isPlaying ? player.currentKey : nil))
+        // What was played or queued here is newer than that, until the server has heard of it.
+        keys.removeAll {
+            progress[$0]?.isPutAway == true && $0 != player.currentKey && $0 != player.loadingKey && !player.reopening.contains($0) && outbox.pending[$0] == nil
+        }
+        // What is in progress joins at the top, the latest first, below what is loaded in the player.
+        let started = progress.values.filter { $0.isInProgress && !keys.contains($0.key) && !queue.isTakenOff($0.key) }
+            .sorted { ($0.lastUpdate ?? 0) > ($1.lastUpdate ?? 0) }.map(\.key)
+        keys.insert(contentsOf: started, at: !keys.isEmpty && keys.first == player.currentKey ? 1 : 0)
+
+        let known = Dictionary((queue.entries + arrivals).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let merged = keys.compactMap { details[$0]?.entry ?? known[$0] }
+        queue.take(merged, synced: there, playlists: server.known)
+        downloads.update(details)
+        player.update(details)
+        if merged.map(\.id) != here {
+            keepQueueDownloaded()
+            player.followQueue(from: here)
+        }
+        return merged
+    }
+
+    /// Every answer about a playlist holds all of it, so changes made in a row go out together.
+    private func sendQueueAfterPause() {
+        pausing?.cancel()
+        pausing = Task {
+            guard (try? await Task.sleep(for: pause)) != nil else { return }
+            await sendQueue()
+        }
+    }
+
+    /// Tells the server what was changed in the Queue here, unless it knows.
+    func sendQueue() async {
+        await syncing?.value // it may have begun before the change
+        if queue.hasNews { await syncQueue() }
+    }
+
+    /// Asks the server about `entries`. One it no longer has leaves the Queue and the Inbox, the
+    /// others take over what it says. One it can't answer for stays as it is.
+    private func refreshEntries(_ entries: [MediaEntry]) async {
         let client = self.client
-        let entries = Dictionary((queue.entries + inbox.entries).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // An episode's answer says nothing about its show. The list of the show's library does,
         // without every show's episodes.
-        let libraries = Set(entries.values.filter { $0.episode != nil }.map(\.item.libraryId))
+        let libraries = Set(entries.filter { $0.episode != nil }.map(\.item.libraryId))
         async let listed = {
             var shows: [String: LibraryItem] = [:]
             for library in libraries {
@@ -145,8 +228,8 @@ public final class Session: Identifiable {
             return shows
         }()
         let answers = await withTaskGroup(of: (MediaEntry, APIClient.Found?).self) { group in
-            for (key, entry) in entries {
-                group.addTask { (entry, try? await client.find(key)) }
+            for entry in entries {
+                group.addTask { (entry, try? await client.find(entry.id)) }
             }
             var answers: [(MediaEntry, APIClient.Found?)] = []
             for await answer in group { answers.append(answer) }
@@ -172,9 +255,12 @@ public final class Session: Identifiable {
         downloads.keepDownloaded(queue.entries, playing: player.currentKey)
     }
 
-    /// Saves the position and stops playback and transfers (sign-out, or the session expired).
+    /// Saves the position and the Queue, and stops playback and transfers (sign-out, or the session
+    /// expired).
     func end() async {
         await player.stop()
+        pausing?.cancel()
+        await sendQueue()
         downloads.stop()
     }
 

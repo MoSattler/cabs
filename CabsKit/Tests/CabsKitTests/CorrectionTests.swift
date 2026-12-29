@@ -45,6 +45,22 @@ extension LibraryItem {
         answer("api/session/\(session["id"]!)", session)
         answer("api/me", ["mediaProgress": []])
         answer("api/authorize", ["user": ["permissions": ["download": true]]])
+        answer("api/libraries", ["libraries": [["id": book.libraryId, "name": "Audiobooks", "mediaType": "book"], ["id": show.libraryId, "name": "Podcasts", "mediaType": "podcast"]]])
+        try answerQueue()
+    }
+
+    /// The Queue as the server has it: the book, then the first episode.
+    private func answerQueue() throws {
+        func object(_ path: String) throws -> [String: Any] { try JSONSerialization.jsonObject(with: answer(path)) as! [String: Any] }
+        let listed = try (object(showsPath)["results"] as! [[String: Any]])[0]
+        let parts = try [(book.libraryId, ["libraryItem": object(bookPath)]), (show.libraryId, ["libraryItem": listed, "episode": object(path(episodes[0]))])]
+        for (index, (library, item)) in parts.enumerated() {
+            let playlist: [String: Any] = [
+                "id": "playlist-\(index)", "libraryId": library, "name": "Cabs Queue", "description": "Places in the Cabs Queue: \(index + 1)", "createdAt": 1, "items": [item],
+            ]
+            let one = StubServer.json(playlist), all = StubServer.json(["results": [playlist]])
+            answers.withLock { $0["api/playlists/playlist-\(index)"] = one; $0["api/libraries/\(library)/playlists"] = all }
+        }
     }
 
     private func answer(_ path: String) throws -> Data {
@@ -56,6 +72,7 @@ extension LibraryItem {
         var object = try JSONSerialization.jsonObject(with: answer(path)) as! [String: Any]
         change(&object)
         answers.withLock { [data = StubServer.json(object)] in $0[path] = data }
+        try answerQueue()
     }
 
     /// Gives a book or a podcast another title. Any change to one, also to its cover alone, moves
@@ -117,7 +134,7 @@ extension LibraryItem {
 
         try correctBook()
         try correctPodcast()
-        await session.syncQueue()
+        await session.refresh()
 
         #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice (Annotated)", "Ep. 87: Why Bridges Sing"])
         #expect(session.queue.entries.map(\.subtitle) == ["Jane Austen", "Signal & Noise"])
@@ -185,14 +202,15 @@ extension LibraryItem {
     @Test func whatTheServerCannotAnswerForStays() async throws {
         let session = try await session()
         try correctPodcast()
-        let (bookPath, showsPath) = (bookPath, showsPath)
-        answers.withLock { $0[bookPath] = Data("<html>".utf8); $0[showsPath] = nil }
-        await session.syncQueue()
+        let library = book.libraryId, showsPath = showsPath
+        answers.withLock { $0["api/libraries/\(library)/playlists"] = Data("<html>".utf8); $0[showsPath] = nil }
+        await session.refresh()
 
-        #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice", "Ep. 87: Why Bridges Sing"])
-        #expect(session.queue.entries.map(\.subtitle) == ["Jane Austen", "Signal and Noise"])
+        #expect(session.queue.entries.map(\.title) == ["Pride and Prejudice", "Ep. 87: Why Bridges Hum"])
         #expect(session.player.loaded?.title == "Pride and Prejudice")
         #expect(session.downloads.downloads[key]?.chapters == book.media.chapters)
+        #expect(session.inbox.entries.map(\.title) == ["Ep. 88: The Sound of an Empty Mall"])
+        #expect(session.inbox.entries.map(\.subtitle) == ["Signal and Noise"])
         await session.end()
     }
 

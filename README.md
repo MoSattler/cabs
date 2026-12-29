@@ -40,7 +40,7 @@ Nothing plays until you choose it. If you know Castro, you already know Cabs.
 - **Find and follow podcasts.** Search for a show, or paste its feed's address (private feeds too), and subscribe. Your server fetches new episodes, and they land in your Inbox.
 - **Settings for each show.** Send a show's new episodes to the Inbox, straight to the Queue, or skip them. Give each show its own speed and skip its intro.
 - **Your whole library.** Your podcasts and your books, each in an A–Z list with search and a letter index.
-- **Progress that follows you.** Where you are is saved to your server, so you can carry on in the Audiobookshelf web app or on another device.
+- **Progress that follows you.** Where you are and what is in your Queue are saved to your server, so you can carry on in the Audiobookshelf web app or on another device.
 - **Only your server.** No extra account, no ads, no tracking. Cabs talks to your own server and nothing else, apart from artwork in the podcast search. Sign in with a password or single sign-on; the sign-in stays in the Keychain.
 
 <p align="center">

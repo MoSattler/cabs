@@ -253,6 +253,18 @@ public final class Player {
         await play(first.item, episode: first.episode, paused: !isPlaying)
     }
 
+    /// The Queue is what it is on the account's other devices now; `before` is what it was. What
+    /// plays or is being loaded here goes on. What is paused leaves with its entry, or makes way
+    /// for the one that is first now.
+    func followQueue(from before: [ProgressKey]) {
+        guard !isPlaying, !isLoading, let currentKey else { return }
+        if before.contains(currentKey), !queue.contains(currentKey) {
+            Task { await leave(currentKey) }
+        } else if queue.entries.first?.id != before.first {
+            Task { await followQueueOrder() }
+        }
+    }
+
     private func begin(_ item: LibraryItem, episode: Episode?, from time: Double? = nil, paused: Bool = false) async {
         if isCurrent(item, episode: episode) {
             if let time { move(to: time) }
@@ -522,7 +534,8 @@ public final class Player {
 
     /// Takes an entry off the Queue for good. What is in progress is in the Queue, so if it is
     /// the one loaded here it stops, and the server is told to drop it from what's in progress;
-    /// otherwise the next sync would bring it back. If the server can't be reached, it will.
+    /// otherwise the next sync would bring it back. If the server can't be reached, that sync
+    /// tells it.
     @discardableResult
     func removeFromQueue(_ key: ProgressKey) -> Task<Void, Never> {
         queue.remove(key)
@@ -559,8 +572,8 @@ public final class Player {
     }
 
     /// Marks an entry as played: it stops if it is the one loaded here, the server is told it is
-    /// finished, and finished entries leave the Queue. If the server can't be reached, the next
-    /// sync brings it back. `inQueue`: marked on the Queue's screen, which finishes it there.
+    /// finished, and finished entries leave the Queue. If the server can't be reached, it only
+    /// leaves the Queue. `inQueue`: marked on the Queue's screen, which finishes it there.
     @discardableResult
     func markPlayed(_ key: ProgressKey, inQueue: Bool = false) -> Task<Void, Never> {
         queue.remove(key)

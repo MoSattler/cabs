@@ -11,7 +11,7 @@ We borrow Castro's interaction model, not its brand: own name, icon, colours and
 | Castro idea | Cabs | Backed by in ABS |
 |---|---|---|
 | Inbox | New podcast episodes + books newly added to a library | `recent-episodes`, library items sorted by `addedAt` |
-| Queue | One ordered list of books and episodes. Whatever is in progress on the server is in it | The order is local (ABS playlists belong to one library, so one playlist can't hold books and episodes together). Membership follows the server: `GET /api/me/items-in-progress` adds, finishing removes, and removing an entry calls `remove-from-continue-listening`, which removes it everywhere. Queuing something finished or removed puts it back in progress on the server (`PATCH /api/me/progress/…` with `isFinished` and `hideFromContinueListening` both `false`); a finished one goes back to its start |
+| Queue | One ordered list of books and episodes, the same on every device of the account. Whatever is in progress on the server is in it | Playlists of the account. One belongs to a single library, so it can't hold books and episodes together: each library with something in the Queue has its own, "Cabs Queue", and the description says which places its entries have in the whole Queue ("Places in the Cabs Queue: 1, 2, 4", and the 3 is in another library's). Progress counts too: `GET /api/me/items-in-progress` adds, finishing removes, and removing an entry calls `remove-from-continue-listening`, which removes it everywhere. Queuing something finished or removed puts it back in progress on the server (`PATCH /api/me/progress/…` with `isFinished` and `hideFromContinueListening` both `false`); a finished one goes back to its start |
 | Bookmarks | Add, jump to and remove bookmarks in a book | `POST`/`DELETE /api/me/item/:id/bookmark`, `GET /api/me` |
 | Archive | Hidden from Inbox; still in Library | Local only (v1) |
 | Subscription settings | Per show: new episodes go to Inbox / Queue / Archive, speed, skip intro. Below them, what the server does for the podcast (admins): download new episodes, how often it checks, how many per check, how many it keeps, and a check right now | The first three are local (v1), `shows-<user>.json`. The server's are its own: `PATCH /api/items/:id/media` (`autoDownloadEpisodes`, `autoDownloadSchedule`, `maxNewEpisodesToDownload`, `maxEpisodesToKeep`) and `GET /api/podcasts/:id/checknew` |
@@ -45,7 +45,7 @@ Built without a design: Search, Settings, Downloads, Bookmarks. Not built: CarPl
 
 - **SwiftUI, iOS 17+**, Swift concurrency, `@Observable` models.
 - **AVFoundation** for playback; **MediaPlayer** for lock screen / Control Center / remote commands; **AVAudioSession** `.spokenAudio`.
-- **JSON files in Application Support** for local state, one per account (the queue now; inbox triage and show settings next). Small ordered lists don't need a database.
+- **JSON files in Application Support** for local state, one per account (Inbox triage, show settings, and a copy of the Queue). Small ordered lists don't need a database.
 - **URLSession** (async/await; background session for downloads). No third-party networking.
 - **Keychain** for tokens.
 
@@ -71,6 +71,11 @@ Playback & progress:
 - Without a session (started offline, or the server took over 3 seconds to answer) or when it no longer has ours: `POST /api/session/local`, just as often, with one id for as long as the item stays in the player
 - `PATCH /api/me/progress/:id[/:episodeId]` for mark finished / reset · `POST /api/me/item/:id/bookmark`
 
+Queue:
+
+- `GET /api/playlists/:id`, and `GET /api/libraries/:id/playlists` only to find a playlist: it answers with all of the person's
+- `POST /api/playlists` · `POST /api/playlists/:id/item` · `DELETE /api/playlists/:id/item/:itemId[/:episodeId]` · `PATCH /api/playlists/:id` for the order and the places
+
 Live updates: Socket.IO (`user_item_progress_updated`, `item_added`, …) — later; poll on foreground first.
 
 ## Architecture
@@ -83,7 +88,7 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 ├─ ABS/          APIClient (endpoints, token refresh) · AuthService · SSOSignIn · models
 ├─ Player/       Player (AVQueuePlayer over files, downloads or the server's HLS stream)
 │                Timeline (one time line over several files) · NowPlaying · player screens
-├─ Queue/        QueueStore (ordered list) · Queue screen
+├─ Queue/        QueueStore (ordered list) · ServerQueue (the playlists) · Queue screen
 ├─ Inbox/        InboxStore (new-item detection, triage) · ShowSettingsStore · Inbox screen
 ├─ Downloads/    DownloadManager (background URLSession) · ProgressOutbox (unsent listening, where everything stands)
 ├─ Library/      library, book and podcast screens · Search/ · Settings/ · Connect/
@@ -93,13 +98,14 @@ CabsKit/         Swift package with everything below; builds for iOS and macOS
 
 Rules that keep it simple:
 
-- **One source of truth per fact.** Progress, finished state and bookmarks live on the server; queue, triage and show settings live on the device.
+- **One source of truth per fact.** Progress, finished state, bookmarks and the Queue live on the server; triage and show settings live on the device.
 - **Every screen shows the same place.** `ProgressOutbox` has it: the server's last answer, and what was heard, finished or queued again here since. No screen keeps a copy, so a refresh reaches all of them.
 - **What is paused here follows the server.** Listened to elsewhere since, it moves to the place reached there; finished or removed there, it leaves the player and the Queue. "Since" goes by the date the server has for the progress (`lastUpdate`): any other than the one after this device's last word. The dates aren't compared with a clock or for which is later, since a session recorded on a device brings that device's date. Play starts the audio at once and asks alongside; until the answer is there, nothing is sent. Without anything listened to or moved here, no place is ever sent.
-- **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play". What was heard to its end leaves the Queue. With nothing after it, it stays in the player, and Play starts it over, at the top of the Queue again.
+- **The engine plays whatever is at the top of the Queue.** Play-from-anywhere = "move to top, then play". What was heard to its end leaves the Queue. With nothing after it, it stays in the player, and Play starts it over, at the top of the Queue again. When a sync puts another entry first, what plays goes on, and what is paused makes way for it.
+- **One Queue per account.** A sync reads the playlists, puts what was changed here on top, and writes back what is different. The device keeps the server's Queue as it last read or wrote it, so whatever its own has differently was changed here: no clocks, no list of changes, and what two devices did without a connection is all there afterwards. No answer never counts as an empty Queue, since what leaves the Queue loses its download. If another device writes at the same moment, the sync starts over from reading, at most twice. Nothing gets lost by that, but if both set the order, it can come out as neither had it. Every answer about a playlist holds all of it (550 KB with 50 episodes), so a change goes out once there was none for two seconds, or when the app is left.
 - **The Queue is on the device.** Every entry is downloaded without asking (on Wi-Fi only unless Settings allows mobile data, and never in Low Data Mode), and a download made that way is removed when its entry leaves the Queue, or, if it is in the player, when it leaves that. Formats that only stream, and accounts without download permission, are skipped.
-- **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished or off the server's Continue Listening list. What the server no longer has leaves the Queue, the Inbox and the device: each sync asks about every entry, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off that list, so it leaves every device's Queue and stays out until it is listened to or queued again. Something not started yet has no progress on the server, so queuing or removing it concerns this device only.
-- **Titles, covers and chapters are the server's.** The Queue, the Inbox and the downloads keep a copy, to work offline. Each sync brings the copies up to date, and with them what is loaded in the player. The answer about an episode says nothing about its show, so that comes from the list of its library. Chapters are times in the files: a download takes new ones only while its files are as long as the server's.
+- **In progress means in the Queue.** Each sync adds what the server lists as in progress (started here or on any other client) and drops what is finished or off the server's Continue Listening list. What the server no longer has leaves the Queue, the Inbox and the device: it is gone from the playlists, each refresh asks about every entry of the Inbox, and so does a play that the server answers with a 404. Taking an entry off the Queue stops it if it is playing and takes it off that list, so it leaves every device's Queue and stays out until it is listened to or queued again.
+- **Titles, covers and chapters are the server's.** The Queue, the Inbox and the downloads keep a copy, to work offline. Each refresh brings the copies up to date, and with them what is loaded in the player. For the Queue, all of it comes with the playlists. For the Inbox, the answer about an episode says nothing about its show, so that comes from the list of its library. Chapters are times in the files: a download takes new ones only while its files are as long as the server's.
 - **Book time is global.** A multi-file book maps global time ⇄ (track, offset) in one place; chapters and the scrubber use global time.
 
 ## Mac
@@ -149,7 +155,7 @@ Rules that keep it simple:
 ## Open decisions
 
 - An iPad layout too?
-- Sync queue, triage and show settings across devices later? (Per-library ABS playlists can mirror the queue only partly.)
+- Sync triage and show settings across devices later? Until then each device files what is new by itself. So with a show that goes straight to the Queue, an episode taken off on one device can come back once, when another sees it for the first time.
 - Minimum ABS version: 2.26 (refresh tokens) or 2.36 (security fix)?
 - App Transport Security: `NSAllowsArbitraryLoads` is on so `http://` servers work (the Connect screen warns). `NSAllowsLocalNetworking` would limit plain http to local addresses.
 - Live updates and transcode readiness through the documented Socket.IO events would need a Socket.IO client (a dependency).

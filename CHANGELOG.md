@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/MoSattler/cabs/compare/v1.10.5...v1.11.0) (2026-12-29)
+
+
+### Features
+
+* Your Queue is the same on all your devices ([#86](https://github.com/MoSattler/cabs/issues/86)) ([de5c535](https://github.com/MoSattler/cabs/commit/de5c5355705889e9e83e57e2d885dddb8e4b5e4a))
+
 ## [1.10.5](https://github.com/MoSattler/cabs/compare/v1.10.4...v1.10.5) (2026-12-28)
 
 
